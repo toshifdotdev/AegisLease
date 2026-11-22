@@ -1,0 +1,167 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum EnvironmentName {
+  dev
+  staging
+  prod
+}
+
+enum LeaseScope {
+  READ_ONLY
+  READ_WRITE
+}
+
+enum LeaseStatus {
+  ACTIVE
+  EXPIRED
+  REVOKED
+}
+
+enum LeaseType {
+  POSTGRES_DYNAMIC
+  STATIC_ENV_BUNDLE
+  SCOPED_PROXY
+}
+
+enum AuditAction {
+  PROJECT_CREATED
+  SECRET_CREATED
+  SECRET_ROTATED
+  KEK_ROTATED
+  LEASE_ISSUED
+  LEASE_EXPIRED
+  LEASE_REVOKED
+  KILL_SWITCH_TRIGGERED
+  BURN_LINK_CREATED
+  BURN_LINK_CONSUMED
+  SANDBOX_QUERY_EXECUTED
+}
+
+model Project {
+  id          String   @id @default(uuid())
+  name        String   @unique
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  environments    Environment[]
+  databaseTargets DatabaseTarget[]
+  leases          Lease[]
+  auditLogs       AuditLog[]
+}
+
+model Environment {
+  id        String          @id @default(uuid())
+  projectId String
+  name      EnvironmentName
+  createdAt DateTime        @default(now())
+
+  project Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  secrets Secret[]
+  leases  Lease[]
+
+  @@unique([projectId, name])
+}
+
+model Secret {
+  id             String   @id @default(uuid())
+  environmentId  String
+  key            String
+  currentVersion Int      @default(1)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  environment Environment     @relation(fields: [environmentId], references: [id], onDelete: Cascade)
+  versions    SecretVersion[]
+
+  @@unique([environmentId, key])
+}
+
+model SecretVersion {
+  id           String   @id @default(uuid())
+  secretId     String
+  version      Int
+  ciphertext   String
+  iv           String
+  authTag      String
+  encryptedDek String
+  dekIv        String
+  dekAuthTag   String
+  kekVersion   Int      @default(1)
+  createdBy    String   @default("owner")
+  createdAt    DateTime @default(now())
+
+  secret Secret @relation(fields: [secretId], references: [id], onDelete: Cascade)
+
+  @@unique([secretId, version])
+  @@index([kekVersion])
+}
+
+model DatabaseTarget {
+  id           String   @id @default(uuid())
+  projectId    String
+  name         String
+  ciphertext   String
+  iv           String
+  authTag      String
+  encryptedDek String
+  dekIv        String
+  dekAuthTag   String
+  kekVersion   Int      @default(1)
+  isSandbox    Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  leases  Lease[]
+
+  @@unique([projectId, name])
+}
+
+model Lease {
+  id               String      @id @default(uuid())
+  projectId        String
+  environmentId    String
+  databaseTargetId String?
+  type             LeaseType
+  scope            LeaseScope  @default(READ_ONLY)
+  status           LeaseStatus @default(ACTIVE)
+  pgRoleName       String?     @unique
+  issuedTo         String
+  ttlSeconds       Int
+  expiresAt        DateTime
+  revokedAt        DateTime?
+  revocationReason String?
+  createdAt        DateTime    @default(now())
+
+  project        Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  environment    Environment     @relation(fields: [environmentId], references: [id], onDelete: Cascade)
+  databaseTarget DatabaseTarget? @relation(fields: [databaseTargetId], references: [id], onDelete: SetNull)
+
+  @@index([status, expiresAt])
+  @@index([projectId, status])
+}
+
+model AuditLog {
+  id        String      @id @default(uuid())
+  sequence  Int         @unique @default(autoincrement())
+  projectId String?
+  actor     String
+  action    AuditAction
+  targetId  String?
+  metadata  Json        @default("{}")
+  prevHash  String
+  entryHash String
+  createdAt DateTime    @default(now())
+
+  project Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+
+  @@index([projectId, sequence])
+}
