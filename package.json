@@ -1,0 +1,21 @@
+{
+  "name": "aegislease",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AegisLease — Zero-Trust Secret Vault & Ephemeral Credential Lease Broker",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "infra:up": "docker compose up -d",
+    "infra:down": "docker compose down",
+    "infra:logs": "docker compose logs -f",
+    "db:validate": "npm --workspace=@aegislease/api run db:validate",
+    "db:generate": "npm --workspace=@aegislease/api run db:generate",
+    "db:migrate": "npm --workspace=@aegislease/api run db:migrate",
+    "test": "npm --workspace=@aegislease/api run test",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "build": "npm run build --workspaces --if-present"
+  }
+}
