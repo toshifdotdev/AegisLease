@@ -3,6 +3,10 @@ import type { Prisma } from "@prisma/client";
 import type { AuditAction } from "@aegislease/shared";
 import { prisma } from "../../config/prisma";
 import { redis } from "../../config/redis";
+import {
+  assertOrgRole,
+  type AuthenticatedPrincipal,
+} from "../auth/auth.middleware";
 
 export const GENESIS_AUDIT_HASH =
   "0000000000000000000000000000000000000000000000000000000000000000";
@@ -17,6 +21,32 @@ export interface RecordAuditParams {
   metadata?: Record<string, unknown>;
 }
 
+/**
+ * Deterministically serializes JSON objects with sorted keys so PostgreSQL JSONB
+ * round-trips always produce the exact same canonical string during verification.
+ */
+export function canonicalJsonStringify(value: unknown): string {
+  if (value === null || typeof value !== "object") {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => canonicalJsonStringify(item)).join(",")}]`;
+  }
+  const record = value as Record<string, unknown>;
+  const sortedKeys = Object.keys(record).sort();
+  const entries = sortedKeys
+    .filter((k) => record[k] !== undefined)
+    .map((k) => `${JSON.stringify(k)}:${canonicalJsonStringify(record[k])}`);
+  return `{${entries.join(",")}}`;
+}
+
+function computeChainLockId(organizationId: string | null): number {
+  const key = `aegis:audit:lock:${organizationId ?? "global"}`;
+  const digest = crypto.createHash("sha256").update(key).digest();
+  // Positive 31-bit signed int for pg_advisory_xact_lock
+  return digest.readInt32BE(0) & 0x7fffffff;
+}
+
 export function computeAuditEntryHash(input: {
   prevHash: string;
   organizationId: string | null;
@@ -24,7 +54,7 @@ export function computeAuditEntryHash(input: {
   actor: string;
   action: string;
   targetId: string | null;
-  metadataJson: string;
+  canonicalMetadataJson: string;
   createdAtIso: string;
 }): string {
   const payload = [
@@ -34,23 +64,25 @@ export function computeAuditEntryHash(input: {
     input.actor,
     input.action,
     input.targetId ?? "",
-    input.metadataJson,
+    input.canonicalMetadataJson,
     input.createdAtIso,
   ].join("|");
 
   return crypto.createHash("sha256").update(payload, "utf8").digest("hex");
 }
 
-/**
- * Appends a tamper-evident SHA-256 hash-chained audit entry and publishes
- * the event to Redis Pub/Sub for live SSE dashboard streaming.
- */
-export async function recordAuditEvent(
-  params: RecordAuditParams,
-  tx?: Prisma.TransactionClient
+async function insertChainedAuditRow(
+  tx: Prisma.TransactionClient,
+  params: RecordAuditParams
 ) {
-  const client = tx ?? prisma;
-  const latest = await client.auditLog.findFirst({
+  const orgId = params.organizationId ?? null;
+  const lockId = computeChainLockId(orgId);
+
+  // Serialize chain appends per organization so concurrent requests never fork prevHash
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(${lockId});`;
+
+  const latest = await tx.auditLog.findFirst({
+    where: { organizationId: orgId },
     orderBy: { sequence: "desc" },
     select: { entryHash: true },
   });
@@ -58,22 +90,22 @@ export async function recordAuditEvent(
   const prevHash = latest?.entryHash ?? GENESIS_AUDIT_HASH;
   const createdAt = new Date();
   const metadataObj = params.metadata ?? {};
-  const metadataJson = JSON.stringify(metadataObj);
+  const canonicalMetadataJson = canonicalJsonStringify(metadataObj);
 
   const entryHash = computeAuditEntryHash({
     prevHash,
-    organizationId: params.organizationId ?? null,
+    organizationId: orgId,
     projectId: params.projectId ?? null,
     actor: params.actor,
     action: params.action,
     targetId: params.targetId ?? null,
-    metadataJson,
+    canonicalMetadataJson,
     createdAtIso: createdAt.toISOString(),
   });
 
-  const entry = await client.auditLog.create({
+  return tx.auditLog.create({
     data: {
-      organizationId: params.organizationId ?? null,
+      organizationId: orgId,
       projectId: params.projectId ?? null,
       actor: params.actor,
       action: params.action,
@@ -84,10 +116,127 @@ export async function recordAuditEvent(
       createdAt,
     },
   });
+}
+
+/**
+ * Appends a tamper-evident SHA-256 hash-chained audit entry (per organization)
+ * and publishes the event to Redis Pub/Sub for live SSE dashboard streaming.
+ */
+export async function recordAuditEvent(
+  params: RecordAuditParams,
+  tx?: Prisma.TransactionClient
+) {
+  const entry = tx
+    ? await insertChainedAuditRow(tx, params)
+    : await prisma.$transaction((innerTx) =>
+        insertChainedAuditRow(innerTx, params)
+      );
 
   redis
     .publish(AUDIT_STREAM_CHANNEL, JSON.stringify(entry))
     .catch(() => undefined);
 
   return entry;
+}
+
+export interface AuditIntegrityReport {
+  valid: boolean;
+  organizationId: string;
+  totalEntries: number;
+  headHash: string;
+  verifiedAt: string;
+  brokenAtSequence?: number;
+  brokenEntryId?: string;
+  reason?: "PREV_HASH_MISMATCH" | "ENTRY_HASH_TAMPERED";
+  expectedHash?: string;
+  actualHash?: string;
+}
+
+/**
+ * Recomputes every SHA-256 hash from GENESIS_AUDIT_HASH in sequence order to
+ * mathematically detect any modified column or deleted audit row.
+ */
+export async function verifyOrganizationAuditChain(
+  principal: AuthenticatedPrincipal,
+  organizationId: string
+): Promise<AuditIntegrityReport> {
+  await assertOrgRole(principal, organizationId, "READER");
+
+  const logs = await prisma.auditLog.findMany({
+    where: { organizationId },
+    orderBy: { sequence: "asc" },
+  });
+
+  let expectedPrevHash = GENESIS_AUDIT_HASH;
+
+  for (const row of logs) {
+    if (row.prevHash !== expectedPrevHash) {
+      return {
+        valid: false,
+        organizationId,
+        totalEntries: logs.length,
+        headHash: logs[logs.length - 1]?.entryHash ?? GENESIS_AUDIT_HASH,
+        verifiedAt: new Date().toISOString(),
+        brokenAtSequence: row.sequence,
+        brokenEntryId: row.id,
+        reason: "PREV_HASH_MISMATCH",
+        expectedHash: expectedPrevHash,
+        actualHash: row.prevHash,
+      };
+    }
+
+    const recomputed = computeAuditEntryHash({
+      prevHash: row.prevHash,
+      organizationId: row.organizationId,
+      projectId: row.projectId,
+      actor: row.actor,
+      action: row.action,
+      targetId: row.targetId,
+      canonicalMetadataJson: canonicalJsonStringify(row.metadata),
+      createdAtIso: row.createdAt.toISOString(),
+    });
+
+    if (recomputed !== row.entryHash) {
+      return {
+        valid: false,
+        organizationId,
+        totalEntries: logs.length,
+        headHash: logs[logs.length - 1]?.entryHash ?? GENESIS_AUDIT_HASH,
+        verifiedAt: new Date().toISOString(),
+        brokenAtSequence: row.sequence,
+        brokenEntryId: row.id,
+        reason: "ENTRY_HASH_TAMPERED",
+        expectedHash: recomputed,
+        actualHash: row.entryHash,
+      };
+    }
+
+    expectedPrevHash = row.entryHash;
+  }
+
+  return {
+    valid: true,
+    organizationId,
+    totalEntries: logs.length,
+    headHash: expectedPrevHash,
+    verifiedAt: new Date().toISOString(),
+  };
+}
+
+export async function listOrganizationAuditLogs(
+  principal: AuthenticatedPrincipal,
+  organizationId: string,
+  options: { limit?: number; projectId?: string }
+) {
+  await assertOrgRole(principal, organizationId, "READER");
+  const limit = Math.min(Math.max(options.limit ?? 50, 1), 200);
+
+  return prisma.auditLog.findMany({
+    where: {
+      organizationId,
+      ...(options.projectId ? { projectId: options.projectId } : {}),
+    },
+    orderBy: { sequence: "desc" },
+    take: limit,
+  });
 }
