@@ -6,6 +6,8 @@ import { auditRouter } from "./modules/audit/audit.routes";
 import { authRouter } from "./modules/auth/auth.routes";
 import { burnRouter } from "./modules/burn/burn.routes";
 import { leaseRouter } from "./modules/leases/lease.routes";
+import { proxyRouter } from "./modules/proxy/proxy.routes";
+import { sandboxRouter } from "./modules/sandbox/sandbox.routes";
 import { vaultRouter } from "./modules/vault/vault.routes";
 
 export function createApp() {
@@ -29,6 +31,8 @@ export function createApp() {
 
   app.use("/api", authRouter);
   app.use("/api", burnRouter);
+  app.use("/api", sandboxRouter);
+  app.use("/api", proxyRouter);
   app.use("/api", auditRouter);
   app.use("/api", vaultRouter);
   app.use("/api", leaseRouter);
