@@ -1,0 +1,383 @@
+import { Client } from "pg";
+import request from "supertest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createApp } from "../src/app";
+import { env } from "../src/config/env";
+import { prisma } from "../src/config/prisma";
+import { isLeaseRevokedInRedis, redis } from "../src/config/redis";
+import { reapOrRevokeLease } from "../src/modules/leases/lease.service";
+import {
+  leaseReaperQueue,
+  startLeaseReaperRuntime,
+} from "../src/modules/reaper/reaper.queue";
+
+const app = createApp();
+
+describe("Phase 2 — Multi-Tenant Auth, RBAC, Dynamic Postgres Leases & BullMQ Reaper", () => {
+  let reaperHandle: ReturnType<typeof startLeaseReaperRuntime>;
+  const runSuffix = Date.now().toString(36);
+
+  let ownerToken = "";
+  let orgId = "";
+  let devToken = "";
+  let devPatToken = "";
+  let readerToken = "";
+  let readerPersonalOrgId = "";
+  let projectId = "";
+
+  beforeAll(async () => {
+    // Seed a real demo table in the target Sandbox PostgreSQL (:5433)
+    const adminClient = new Client({
+      connectionString: env.SANDBOX_TARGET_DATABASE_URL,
+    });
+    await adminClient.connect();
+    try {
+      await adminClient.query(`
+        CREATE TABLE IF NOT EXISTS sandbox_orders (
+          id SERIAL PRIMARY KEY,
+          order_code TEXT NOT NULL,
+          amount_cents INTEGER NOT NULL
+        );
+        TRUNCATE TABLE sandbox_orders RESTART IDENTITY;
+        INSERT INTO sandbox_orders (order_code, amount_cents)
+        VALUES ('ORD-101', 4900), ('ORD-102', 12900);
+      `);
+    } finally {
+      await adminClient.end();
+    }
+
+    reaperHandle = startLeaseReaperRuntime(reapOrRevokeLease, 1000);
+  }, 20_000);
+
+  afterAll(async () => {
+    if (reaperHandle) {
+      await reaperHandle.stop();
+    }
+    await leaseReaperQueue.close();
+    await redis.quit();
+    await prisma.$disconnect();
+  });
+
+  it("enforces SPARK seat limits, upgrades to SHIELD, and scopes CLI PAT tokens per org", async () => {
+    const ownerRes = await request(app)
+      .post("/api/auth/register")
+      .send({
+        email: `owner-${runSuffix}@aegislease.dev`,
+        password: "StrongPassword123!",
+        name: "Acme Founder",
+        organizationName: `Acme-${runSuffix}`,
+      })
+      .expect(201);
+
+    ownerToken = ownerRes.body.accessToken;
+    orgId = ownerRes.body.organization.id;
+    expect(ownerRes.body.organization.planTier).toBe("SPARK");
+
+    const devRes = await request(app)
+      .post("/api/auth/register")
+      .send({
+        email: `dev-${runSuffix}@aegislease.dev`,
+        password: "StrongPassword123!",
+        name: "Aman Developer",
+      })
+      .expect(201);
+    devToken = devRes.body.accessToken;
+
+    const readerRes = await request(app)
+      .post("/api/auth/register")
+      .send({
+        email: `reader-${runSuffix}@aegislease.dev`,
+        password: "StrongPassword123!",
+        name: "Riya Auditor",
+      })
+      .expect(201);
+    readerToken = readerRes.body.accessToken;
+    readerPersonalOrgId = readerRes.body.organization.id;
+
+    // SPARK tier allows only 1 seat -> inviting 2nd seat must fail with 403
+    const sparkInvite = await request(app)
+      .post(`/api/orgs/${orgId}/members`)
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .send({ email: `dev-${runSuffix}@aegislease.dev`, role: "DEVELOPER" })
+      .expect(403);
+    expect(sparkInvite.body.error).toBe("PLAN_QUOTA_EXCEEDED");
+
+    // Upgrade organization to SHIELD tier (15 seats)
+    await prisma.organization.update({
+      where: { id: orgId },
+      data: { planTier: "SHIELD" },
+    });
+
+    await request(app)
+      .post(`/api/orgs/${orgId}/members`)
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .send({ email: `dev-${runSuffix}@aegislease.dev`, role: "DEVELOPER" })
+      .expect(201);
+
+    await request(app)
+      .post(`/api/orgs/${orgId}/members`)
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .send({ email: `reader-${runSuffix}@aegislease.dev`, role: "READER" })
+      .expect(201);
+
+    // Issue CLI Personal Access Token (agl_pat_...) for Developer
+    const patRes = await request(app)
+      .post(`/api/orgs/${orgId}/tokens`)
+      .set("Authorization", `Bearer ${devToken}`)
+      .send({ name: "aman-macbook-cli", expiresInDays: 30 })
+      .expect(201);
+
+    devPatToken = patRes.body.rawToken;
+    expect(devPatToken.startsWith("agl_pat_")).toBe(true);
+
+    const meRes = await request(app)
+      .get("/api/auth/me")
+      .set("x-api-key", devPatToken)
+      .expect(200);
+    expect(meRes.body.authType).toBe("API_TOKEN");
+    expect(meRes.body.scopedOrgId).toBe(orgId);
+
+    // Scoped CLI token must be blocked from touching another org
+    await request(app)
+      .post("/api/projects")
+      .set("x-api-key", devPatToken)
+      .send({
+        organizationId: readerPersonalOrgId,
+        name: "cross-tenant-attempt",
+      })
+      .expect(403);
+  });
+
+  it("registers an envelope-encrypted DB target, enforces RBAC scopes, and caps TTL by policy", async () => {
+    const projRes = await request(app)
+      .post("/api/projects")
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .send({
+        organizationId: orgId,
+        name: `payments-${runSuffix}`,
+        description: "Core billing service",
+      })
+      .expect(201);
+
+    projectId = projRes.body.id;
+    expect(projRes.body.environments).toHaveLength(3);
+
+    const targetRes = await request(app)
+      .post(`/api/projects/${projectId}/db-targets`)
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .send({
+        name: "staging-postgres",
+        adminConnectionUrl: env.SANDBOX_TARGET_DATABASE_URL,
+        defaultSchema: "public",
+        maxLeaseTtlSeconds: 600,
+      })
+      .expect(201);
+
+    expect(targetRes.body.ciphertext).toBeUndefined();
+    expect(targetRes.body.adminConnectionUrl).toBeUndefined();
+
+    const storedTarget = await prisma.databaseTarget.findUniqueOrThrow({
+      where: { id: targetRes.body.id },
+    });
+    expect(storedTarget.ciphertext).not.toContain("aegis_admin_dev");
+
+    // READER cannot request READ_WRITE
+    await request(app)
+      .post("/api/leases")
+      .set("Authorization", `Bearer ${readerToken}`)
+      .send({
+        projectId,
+        environment: "dev",
+        scope: "READ_WRITE",
+        ttlSeconds: 60,
+      })
+      .expect(403);
+
+    // DEVELOPER cannot request READ_WRITE in prod
+    await request(app)
+      .post("/api/leases")
+      .set("x-api-key", devPatToken)
+      .send({
+        projectId,
+        environment: "prod",
+        scope: "READ_WRITE",
+        ttlSeconds: 60,
+      })
+      .expect(403);
+
+    // Requesting 3600s gets capped to target policy ceiling (600s)
+    const cappedRes = await request(app)
+      .post("/api/leases")
+      .set("x-api-key", devPatToken)
+      .send({
+        projectId,
+        environment: "dev",
+        scope: "READ_ONLY",
+        ttlSeconds: 3600,
+      })
+      .expect(201);
+
+    expect(cappedRes.body.credentials.ttlSeconds).toBe(600);
+    expect(cappedRes.body.credentials.cappedByPolicy).toBe(true);
+
+    // Clean up this lease via self-revoke (simulating CLI Ctrl+C)
+    await request(app)
+      .post(`/api/leases/${cappedRes.body.lease.id}/revoke`)
+      .set("x-api-key", devPatToken)
+      .send({ reason: "cli_sigint_exit" })
+      .expect(200);
+  });
+
+  it("enforces live PostgreSQL wire-level READ_ONLY vs READ_WRITE permissions", async () => {
+    const roRes = await request(app)
+      .post("/api/leases")
+      .set("Authorization", `Bearer ${readerToken}`)
+      .send({
+        projectId,
+        environment: "staging",
+        scope: "READ_ONLY",
+        ttlSeconds: 120,
+      })
+      .expect(201);
+
+    const roClient = new Client({
+      connectionString: roRes.body.credentials.connectionUrl,
+    });
+    await roClient.connect();
+    try {
+      const selectRes = await roClient.query(
+        "SELECT order_code, amount_cents FROM sandbox_orders ORDER BY id ASC;"
+      );
+      expect(selectRes.rows).toHaveLength(2);
+      expect(selectRes.rows[0]?.order_code).toBe("ORD-101");
+
+      await expect(
+        roClient.query(
+          "INSERT INTO sandbox_orders (order_code, amount_cents) VALUES ('ORD-999', 100);"
+        )
+      ).rejects.toThrow(/permission denied/i);
+
+      await expect(
+        roClient.query("DROP TABLE sandbox_orders;")
+      ).rejects.toThrow();
+    } finally {
+      await roClient.end().catch(() => undefined);
+    }
+
+    const rwRes = await request(app)
+      .post("/api/leases")
+      .set("x-api-key", devPatToken)
+      .send({
+        projectId,
+        environment: "dev",
+        scope: "READ_WRITE",
+        ttlSeconds: 120,
+      })
+      .expect(201);
+
+    const rwClient = new Client({
+      connectionString: rwRes.body.credentials.connectionUrl,
+    });
+    await rwClient.connect();
+    try {
+      const ins = await rwClient.query(
+        "INSERT INTO sandbox_orders (order_code, amount_cents) VALUES ('ORD-103', 8500) RETURNING id;"
+      );
+      expect(ins.rowCount).toBe(1);
+
+      // Even READ_WRITE cannot DROP TABLE because role is not table owner/superuser
+      await expect(
+        rwClient.query("DROP TABLE sandbox_orders;")
+      ).rejects.toThrow();
+    } finally {
+      await rwClient.end().catch(() => undefined);
+    }
+  });
+
+  it("terminates live TCP sessions and drops all active roles on Emergency Kill Switch", async () => {
+    const leaseRes = await request(app)
+      .post("/api/leases")
+      .set("x-api-key", devPatToken)
+      .send({
+        projectId,
+        environment: "dev",
+        scope: "READ_ONLY",
+        ttlSeconds: 300,
+      })
+      .expect(201);
+
+    const leaseId: string = leaseRes.body.lease.id;
+    const connUrl: string = leaseRes.body.credentials.connectionUrl;
+
+    const liveClient = new Client({ connectionString: connUrl });
+    // Swallow expected fatal connection termination event emitted by pg_terminate_backend
+    liveClient.on("error", () => undefined);
+    await liveClient.connect();
+
+    const okRes = await liveClient.query("SELECT 1 AS ok;");
+    expect(okRes.rows[0]?.ok).toBe(1);
+
+    const killRes = await request(app)
+      .post(`/api/projects/${projectId}/kill-switch`)
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .send({ reason: "suspected_credential_leak" })
+      .expect(200);
+
+    expect(killRes.body.revokedCount).toBeGreaterThanOrEqual(1);
+    expect(await isLeaseRevokedInRedis(leaseId)).toBe(true);
+
+    // Active connection must now be dead
+    await expect(liveClient.query("SELECT 1;")).rejects.toThrow();
+    await liveClient.end().catch(() => undefined);
+
+    // Reconnecting with the leaked credentials must fail authentication immediately
+    const reconnectClient = new Client({ connectionString: connUrl });
+    await expect(reconnectClient.connect()).rejects.toThrow();
+    await reconnectClient.end().catch(() => undefined);
+  });
+
+  it("automatically expires and drops dynamic Postgres roles via BullMQ delayed reaper", async () => {
+    const shortRes = await request(app)
+      .post("/api/leases")
+      .set("x-api-key", devPatToken)
+      .send({
+        projectId,
+        environment: "dev",
+        scope: "READ_ONLY",
+        ttlSeconds: 5,
+      })
+      .expect(201);
+
+    const leaseId: string = shortRes.body.lease.id;
+    const connUrl: string = shortRes.body.credentials.connectionUrl;
+
+    // Works immediately at t = 0s
+    const initialClient = new Client({ connectionString: connUrl });
+    await initialClient.connect();
+    const countRes = await initialClient.query(
+      "SELECT COUNT(*)::int AS total FROM sandbox_orders;"
+    );
+    expect(countRes.rows[0]?.total).toBeGreaterThanOrEqual(2);
+    await initialClient.end();
+
+    // Wait for BullMQ delayed job (5s TTL + buffer) to reap the role
+    await new Promise((resolve) => setTimeout(resolve, 6500));
+
+    const updatedLease = await prisma.lease.findUniqueOrThrow({
+      where: { id: leaseId },
+    });
+    expect(updatedLease.status).toBe("EXPIRED");
+
+    // Role is dropped in Postgres -> connection fails
+    const expiredClient = new Client({ connectionString: connUrl });
+    await expect(expiredClient.connect()).rejects.toThrow();
+    await expiredClient.end().catch(() => undefined);
+
+    // Verify SHA-256 audit log chain recorded LEASE_EXPIRED
+    const expiryAudit = await prisma.auditLog.findFirst({
+      where: { targetId: leaseId, action: "LEASE_EXPIRED" },
+    });
+    expect(expiryAudit).not.toBeNull();
+    expect(expiryAudit?.entryHash).toHaveLength(64);
+  }, 15_000);
+});
