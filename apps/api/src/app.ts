@@ -2,8 +2,11 @@ import cors from "cors";
 import express from "express";
 import { env } from "./config/env";
 import { errorHandler } from "./middlewares/error-handler";
+import { auditRouter } from "./modules/audit/audit.routes";
 import { authRouter } from "./modules/auth/auth.routes";
+import { burnRouter } from "./modules/burn/burn.routes";
 import { leaseRouter } from "./modules/leases/lease.routes";
+import { vaultRouter } from "./modules/vault/vault.routes";
 
 export function createApp() {
   const app = express();
@@ -25,6 +28,9 @@ export function createApp() {
   });
 
   app.use("/api", authRouter);
+  app.use("/api", burnRouter);
+  app.use("/api", auditRouter);
+  app.use("/api", vaultRouter);
   app.use("/api", leaseRouter);
 
   app.use(errorHandler);
