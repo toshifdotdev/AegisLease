@@ -1,0 +1,81 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ==========================================================================
+   DESIGN 1: OBSIDIAN TERMINAL (Precision Dark Infra — Linear / Warp / Vault)
+   ========================================================================== */
+:root,
+[data-design="obsidian"] {
+  --bg-canvas: #090a0d;
+  --bg-surface: #111319;
+  --bg-elevated: #171a22;
+  --bg-code: #060709;
+  --border-subtle: #232734;
+  --border-strong: #343a4d;
+  --text-primary: #f3f5f8;
+  --text-secondary: #9ba3b5;
+  --text-muted: #667085;
+  --accent-primary: #10b981;
+  --accent-hover: #059669;
+  --accent-fg: #031911;
+  --accent-soft: rgba(16, 185, 129, 0.12);
+  --radius-card: 0.5rem;
+  --radius-btn: 0.375rem;
+}
+
+/* ==========================================================================
+   DESIGN 2: SWISS PAPER & INK (Crisp Daylight Enterprise — Stripe / Cal.com)
+   ========================================================================== */
+[data-design="swiss"] {
+  --bg-canvas: #f8f8f7;
+  --bg-surface: #ffffff;
+  --bg-elevated: #f1f2f4;
+  --bg-code: #111318;
+  --border-subtle: #e3e5e8;
+  --border-strong: #c8ccd2;
+  --text-primary: #0f1115;
+  --text-secondary: #4a505c;
+  --text-muted: #767e8d;
+  --accent-primary: #111318;
+  --accent-hover: #272b35;
+  --accent-fg: #ffffff;
+  --accent-soft: rgba(17, 19, 24, 0.07);
+  --radius-card: 0.75rem;
+  --radius-btn: 0.5rem;
+}
+
+/* ==========================================================================
+   DESIGN 3: COBALT BASTION (Cyber Command Slate — Cloudflare / Raycast)
+   ========================================================================== */
+[data-design="bastion"] {
+  --bg-canvas: #070d19;
+  --bg-surface: #0d1628;
+  --bg-elevated: #132038;
+  --bg-code: #050912;
+  --border-subtle: #1e2f4d;
+  --border-strong: #2d4673;
+  --text-primary: #eef4ff;
+  --text-secondary: #94a8cc;
+  --text-muted: #5d749c;
+  --accent-primary: #38bdf8;
+  --accent-hover: #0ea5e9;
+  --accent-fg: #041321;
+  --accent-soft: rgba(56, 189, 248, 0.13);
+  --radius-card: 0.875rem;
+  --radius-btn: 0.625rem;
+}
+
+body {
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Subtle architectural grid background per design */
+.aegis-grid-bg {
+  background-image: linear-gradient(to right, var(--border-subtle) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--border-subtle) 1px, transparent 1px);
+  background-size: 48px 48px;
+}
