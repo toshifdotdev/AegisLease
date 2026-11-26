@@ -179,6 +179,13 @@ export const CreateProjectSchema = z.object({
 });
 export type CreateProjectInput = z.infer<typeof CreateProjectSchema>;
 
+export const UpdateEnvironmentPolicySchema = z.object({
+  maxLeaseTtlSeconds: z.number().int().min(10).max(604800),
+});
+export type UpdateEnvironmentPolicyInput = z.infer<
+  typeof UpdateEnvironmentPolicySchema
+>;
+
 export const RegisterDatabaseTargetSchema = z.object({
   projectId: z.string().uuid(),
   name: z
@@ -218,9 +225,21 @@ export const CreateSecretSchema = z.object({
     .max(128)
     .regex(/^[A-Z][A-Z0-9_]*$/, "Secret key must be UPPER_SNAKE_CASE"),
   value: z.string().min(1).max(32768),
-  actor: z.string().trim().min(1).max(120).default("owner"),
 });
 export type CreateSecretInput = z.infer<typeof CreateSecretSchema>;
+
+export const RollbackSecretSchema = z.object({
+  targetVersion: z.number().int().positive(),
+});
+export type RollbackSecretInput = z.infer<typeof RollbackSecretSchema>;
+
+export const RotateMasterKekSchema = z.object({
+  newMasterKekHex: z
+    .string()
+    .regex(/^[0-9a-fA-F]{64}$/, "New KEK must be 64 hexadecimal characters")
+    .optional(),
+});
+export type RotateMasterKekInput = z.infer<typeof RotateMasterKekSchema>;
 
 export const CreateLeaseSchema = z.object({
   projectId: z.string().uuid(),
@@ -233,9 +252,20 @@ export const CreateLeaseSchema = z.object({
 });
 export type CreateLeaseInput = z.infer<typeof CreateLeaseSchema>;
 
+export const CreateEnvBundleLeaseSchema = z.object({
+  projectId: z.string().uuid(),
+  environment: EnvironmentNameSchema.default("dev"),
+  ttlSeconds: z.number().int().min(10).max(604800).default(3600),
+  issuedTo: z.string().trim().min(1).max(120).optional(),
+});
+export type CreateEnvBundleLeaseInput = z.infer<
+  typeof CreateEnvBundleLeaseSchema
+>;
+
 export const CreateBurnLinkSchema = z.object({
   payload: z.string().min(1).max(65536),
   ttlSeconds: z.number().int().min(30).max(86400).default(900),
   label: z.string().trim().max(120).optional(),
+  organizationId: z.string().uuid().optional(),
 });
 export type CreateBurnLinkInput = z.infer<typeof CreateBurnLinkSchema>;

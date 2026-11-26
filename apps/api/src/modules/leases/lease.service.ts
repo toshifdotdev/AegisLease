@@ -4,7 +4,6 @@ import {
   type CreateProjectInput,
   type RegisterDatabaseTargetInput,
 } from "@aegislease/shared";
-import { env } from "../../config/env";
 import { prisma } from "../../config/prisma";
 import {
   markLeaseRevokedInRedis,
@@ -18,6 +17,7 @@ import {
   type AuthenticatedPrincipal,
 } from "../auth/auth.middleware";
 import { decryptSecret, encryptSecret } from "../crypto/envelope";
+import { keyring } from "../crypto/keyring";
 import {
   cancelScheduledLeaseExpiryJob,
   scheduleLeaseExpiryJob,
@@ -139,10 +139,11 @@ export async function registerDatabaseTarget(
     );
   }
 
+  const activeKek = keyring.getActiveKek();
   const envelope = encryptSecret(
     input.adminConnectionUrl,
-    env.AEGIS_MASTER_KEK,
-    env.AEGIS_KEK_VERSION
+    activeKek.hex,
+    activeKek.version
   );
 
   const dbTarget = await prisma.databaseTarget.create({
@@ -263,7 +264,7 @@ export async function issueDynamicPostgresLease(
       dekAuthTag: target.dekAuthTag,
       kekVersion: target.kekVersion,
     },
-    env.AEGIS_MASTER_KEK
+    keyring.getKekForVersion(target.kekVersion)
   );
 
   const creds = generatePostgresLeaseCredentials();
@@ -359,7 +360,7 @@ export async function reapOrRevokeLease(
         dekAuthTag: lease.databaseTarget.dekAuthTag,
         kekVersion: lease.databaseTarget.kekVersion,
       },
-      env.AEGIS_MASTER_KEK
+      keyring.getKekForVersion(lease.databaseTarget.kekVersion)
     );
 
     pgRevokeResult = await revokeDynamicPostgresRole({
