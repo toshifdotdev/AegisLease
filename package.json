@@ -1,5 +1,5 @@
 {
-  "name": "aegislease",
+  "name": "aegislease-monorepo",
   "version": "0.1.0",
   "private": true,
   "description": "AegisLease — Zero-Trust Secret Vault & Ephemeral Credential Lease Broker",
@@ -14,6 +14,7 @@
     "db:validate": "npm --workspace=@aegislease/api run db:validate",
     "db:generate": "npm --workspace=@aegislease/api run db:generate",
     "db:migrate": "npm --workspace=@aegislease/api run db:migrate",
+    "cli": "npm --workspace=@aegislease/cli run start --",
     "test": "npm --workspace=@aegislease/api run test",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "build": "npm run build --workspaces --if-present"

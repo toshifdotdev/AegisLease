@@ -262,6 +262,54 @@ export type CreateEnvBundleLeaseInput = z.infer<
   typeof CreateEnvBundleLeaseSchema
 >;
 
+export const CreateScopedProxyLeaseSchema = z.object({
+  projectId: z.string().uuid(),
+  environment: EnvironmentNameSchema.default("dev"),
+  secretKey: z
+    .string()
+    .trim()
+    .min(1)
+    .max(128)
+    .regex(/^[A-Z][A-Z0-9_]*$/, "Secret key must be UPPER_SNAKE_CASE"),
+  upstreamBaseUrl: z
+    .string()
+    .trim()
+    .url()
+    .refine(
+      (u) => u.startsWith("https://") || u.startsWith("http://"),
+      "Upstream base URL must start with http:// or https://"
+    ),
+  headerName: z
+    .string()
+    .trim()
+    .min(1)
+    .max(64)
+    .regex(/^[A-Za-z0-9-]+$/, "Invalid HTTP header name")
+    .default("Authorization"),
+  headerPrefix: z.string().max(32).default("Bearer "),
+  maxRequests: z.number().int().min(1).max(100000).default(100),
+  ttlSeconds: z.number().int().min(10).max(604800).default(1800),
+  issuedTo: z.string().trim().min(1).max(120).optional(),
+});
+export type CreateScopedProxyLeaseInput = z.infer<
+  typeof CreateScopedProxyLeaseSchema
+>;
+
+export const IssueSandboxLeaseSchema = z.object({
+  ttlSeconds: z.number().int().min(10).max(120).default(30),
+});
+export type IssueSandboxLeaseInput = z.infer<typeof IssueSandboxLeaseSchema>;
+
+export const ExecuteSandboxQuerySchema = z.object({
+  leaseId: z.string().uuid(),
+  username: z
+    .string()
+    .regex(/^lease_[a-z0-9]{12}$/, "Invalid sandbox lease username"),
+  password: z.string().min(8).max(128),
+  sql: z.string().trim().min(1).max(4000),
+});
+export type ExecuteSandboxQueryInput = z.infer<typeof ExecuteSandboxQuerySchema>;
+
 export const CreateBurnLinkSchema = z.object({
   payload: z.string().min(1).max(65536),
   ttlSeconds: z.number().int().min(30).max(86400).default(900),
