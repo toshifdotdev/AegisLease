@@ -7,6 +7,20 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+enum PlanTier {
+  SPARK
+  WARD
+  SHIELD
+  CITADEL
+}
+
+enum OrgRole {
+  OWNER
+  ADMIN
+  DEVELOPER
+  READER
+}
+
 enum EnvironmentName {
   dev
   staging
@@ -31,7 +45,12 @@ enum LeaseType {
 }
 
 enum AuditAction {
+  ORG_CREATED
+  MEMBER_ADDED
+  API_TOKEN_CREATED
+  API_TOKEN_REVOKED
   PROJECT_CREATED
+  DB_TARGET_REGISTERED
   SECRET_CREATED
   SECRET_ROTATED
   KEK_ROTATED
@@ -44,24 +63,104 @@ enum AuditAction {
   SANDBOX_QUERY_EXECUTED
 }
 
-model Project {
-  id          String   @id @default(uuid())
-  name        String   @unique
-  description String?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  name         String
+  passwordHash String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 
+  memberships     OrgMember[]
+  refreshSessions RefreshSession[]
+  apiTokens       ApiToken[]
+  issuedLeases    Lease[]          @relation("LeaseCreatedBy")
+}
+
+model RefreshSession {
+  id        String    @id @default(uuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Organization {
+  id        String   @id @default(uuid())
+  name      String
+  slug      String   @unique
+  planTier  PlanTier @default(SPARK)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  members   OrgMember[]
+  apiTokens ApiToken[]
+  projects  Project[]
+  leases    Lease[]
+  auditLogs AuditLog[]
+}
+
+model OrgMember {
+  id             String   @id @default(uuid())
+  organizationId String
+  userId         String
+  role           OrgRole  @default(DEVELOPER)
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, userId])
+  @@index([userId])
+}
+
+model ApiToken {
+  id             String    @id @default(uuid())
+  organizationId String
+  userId         String
+  name           String
+  tokenPrefix    String
+  tokenHash      String    @unique
+  lastUsedAt     DateTime?
+  expiresAt      DateTime
+  revokedAt      DateTime?
+  createdAt      DateTime  @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
+}
+
+model Project {
+  id             String   @id @default(uuid())
+  organizationId String
+  name           String
+  description    String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization    Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   environments    Environment[]
   databaseTargets DatabaseTarget[]
   leases          Lease[]
   auditLogs       AuditLog[]
+
+  @@unique([organizationId, name])
+  @@index([organizationId])
 }
 
 model Environment {
-  id        String          @id @default(uuid())
-  projectId String
-  name      EnvironmentName
-  createdAt DateTime        @default(now())
+  id                 String          @id @default(uuid())
+  projectId          String
+  name               EnvironmentName
+  maxLeaseTtlSeconds Int             @default(3600)
+  createdAt          DateTime        @default(now())
 
   project Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
   secrets Secret[]
@@ -105,19 +204,21 @@ model SecretVersion {
 }
 
 model DatabaseTarget {
-  id           String   @id @default(uuid())
-  projectId    String
-  name         String
-  ciphertext   String
-  iv           String
-  authTag      String
-  encryptedDek String
-  dekIv        String
-  dekAuthTag   String
-  kekVersion   Int      @default(1)
-  isSandbox    Boolean  @default(false)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id                 String   @id @default(uuid())
+  projectId          String
+  name               String
+  defaultSchema      String   @default("public")
+  maxLeaseTtlSeconds Int      @default(3600)
+  ciphertext         String
+  iv                 String
+  authTag            String
+  encryptedDek       String
+  dekIv              String
+  dekAuthTag         String
+  kekVersion         Int      @default(1)
+  isSandbox          Boolean  @default(false)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
 
   project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
   leases  Lease[]
@@ -127,9 +228,11 @@ model DatabaseTarget {
 
 model Lease {
   id               String      @id @default(uuid())
+  organizationId   String
   projectId        String
   environmentId    String
   databaseTargetId String?
+  createdByUserId  String?
   type             LeaseType
   scope            LeaseScope  @default(READ_ONLY)
   status           LeaseStatus @default(ACTIVE)
@@ -141,27 +244,33 @@ model Lease {
   revocationReason String?
   createdAt        DateTime    @default(now())
 
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   project        Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
   environment    Environment     @relation(fields: [environmentId], references: [id], onDelete: Cascade)
   databaseTarget DatabaseTarget? @relation(fields: [databaseTargetId], references: [id], onDelete: SetNull)
+  createdBy      User?           @relation("LeaseCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
 
   @@index([status, expiresAt])
   @@index([projectId, status])
+  @@index([organizationId, status])
 }
 
 model AuditLog {
-  id        String      @id @default(uuid())
-  sequence  Int         @unique @default(autoincrement())
-  projectId String?
-  actor     String
-  action    AuditAction
-  targetId  String?
-  metadata  Json        @default("{}")
-  prevHash  String
-  entryHash String
-  createdAt DateTime    @default(now())
+  id             String      @id @default(uuid())
+  sequence       Int         @unique @default(autoincrement())
+  organizationId String?
+  projectId      String?
+  actor          String
+  action         AuditAction
+  targetId       String?
+  metadata       Json        @default("{}")
+  prevHash       String
+  entryHash      String
+  createdAt      DateTime    @default(now())
 
-  project Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  project      Project?      @relation(fields: [projectId], references: [id], onDelete: SetNull)
 
+  @@index([organizationId, sequence])
   @@index([projectId, sequence])
 }
