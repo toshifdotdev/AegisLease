@@ -4,8 +4,10 @@ export interface WhoamiResponse {
   id: string;
   email: string;
   name: string;
-  authType: "JWT" | "API_TOKEN";
+  authType: "JWT" | "API_TOKEN" | "SERVICE_TOKEN";
   scopedOrgId: string | null;
+  scopedProjectId?: string | null;
+  scopedEnvironment?: EnvironmentName | null;
   organizations: Array<{
     id: string;
     name: string;
@@ -82,6 +84,9 @@ export class AegisApiClient {
     projectId: string;
     environment: EnvironmentName;
     ttlSeconds: number;
+    heartbeatIntervalSeconds?: number;
+    interpolate?: boolean;
+    includePersonalOverrides?: boolean;
     issuedTo?: string;
   }): Promise<EnvBundleLeaseResponse> {
     return this.requestJson<EnvBundleLeaseResponse>(
@@ -96,6 +101,7 @@ export class AegisApiClient {
     environment: EnvironmentName;
     scope: LeaseScope;
     ttlSeconds: number;
+    heartbeatIntervalSeconds?: number;
     databaseTargetId?: string;
     issuedTo?: string;
   }): Promise<DynamicPgLeaseResponse> {
@@ -105,7 +111,25 @@ export class AegisApiClient {
     });
   }
 
-  public revokeLease(leaseId: string, reason = "cli_process_exit"): Promise<void> {
+  public sendLeaseHeartbeat(
+    leaseId: string
+  ): Promise<{ id: string; lastHeartbeatAt: string; status: string }> {
+    return this.requestJson("POST", `/api/leases/${leaseId}/heartbeat`, {});
+  }
+
+  public renewLease(
+    leaseId: string,
+    additionalSeconds = 1800
+  ): Promise<{ id: string; expiresAt: string; status: string }> {
+    return this.requestJson("POST", `/api/leases/${leaseId}/renew`, {
+      additionalSeconds,
+    });
+  }
+
+  public revokeLease(
+    leaseId: string,
+    reason = "cli_process_exit"
+  ): Promise<void> {
     return this.requestJson("POST", `/api/leases/${leaseId}/revoke`, {
       reason,
     }).then(() => undefined);

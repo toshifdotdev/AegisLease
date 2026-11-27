@@ -44,22 +44,41 @@ enum LeaseType {
   SCOPED_PROXY
 }
 
+enum AccessRequestStatus {
+  PENDING
+  APPROVED
+  DENIED
+  EXPIRED
+}
+
 enum AuditAction {
   ORG_CREATED
   MEMBER_ADDED
   API_TOKEN_CREATED
   API_TOKEN_REVOKED
+  SERVICE_TOKEN_CREATED
+  SERVICE_TOKEN_REVOKED
   PROJECT_CREATED
   DB_TARGET_REGISTERED
   SECRET_CREATED
   SECRET_ROTATED
+  SECRET_DELETED
+  SECRETS_BULK_IMPORTED
+  PERSONAL_OVERRIDE_SET
   KEK_ROTATED
   LEASE_ISSUED
+  LEASE_RENEWED
   LEASE_EXPIRED
   LEASE_REVOKED
   KILL_SWITCH_TRIGGERED
   BURN_LINK_CREATED
   BURN_LINK_CONSUMED
+  WEBHOOK_ENDPOINT_CREATED
+  ACCESS_REQUEST_CREATED
+  ACCESS_REQUEST_APPROVED
+  ACCESS_REQUEST_DENIED
+  CANARY_CREATED
+  CANARY_TRIGGERED
   SANDBOX_QUERY_EXECUTED
 }
 
@@ -71,10 +90,14 @@ model User {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  memberships     OrgMember[]
-  refreshSessions RefreshSession[]
-  apiTokens       ApiToken[]
-  issuedLeases    Lease[]          @relation("LeaseCreatedBy")
+  memberships        OrgMember[]
+  refreshSessions    RefreshSession[]
+  apiTokens          ApiToken[]
+  serviceTokens      ServiceToken[]
+  personalOverrides  PersonalSecretOverride[]
+  issuedLeases       Lease[]                  @relation("LeaseCreatedBy")
+  accessRequests     AccessRequest[]          @relation("AccessRequestedBy")
+  reviewedRequests   AccessRequest[]          @relation("AccessReviewedBy")
 }
 
 model RefreshSession {
@@ -98,11 +121,15 @@ model Organization {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  members   OrgMember[]
-  apiTokens ApiToken[]
-  projects  Project[]
-  leases    Lease[]
-  auditLogs AuditLog[]
+  members        OrgMember[]
+  apiTokens      ApiToken[]
+  serviceTokens  ServiceToken[]
+  projects       Project[]
+  leases         Lease[]
+  accessRequests AccessRequest[]
+  webhooks       ProjectWebhook[]
+  canaries       CanaryToken[]
+  auditLogs      AuditLog[]
 }
 
 model OrgMember {
@@ -137,6 +164,29 @@ model ApiToken {
   @@index([organizationId])
 }
 
+model ServiceToken {
+  id              String          @id @default(uuid())
+  organizationId  String
+  projectId       String
+  environmentName EnvironmentName
+  createdByUserId String
+  name            String
+  tokenPrefix     String
+  tokenHash       String          @unique
+  allowDynamicDb  Boolean         @default(false)
+  lastUsedAt      DateTime?
+  expiresAt       DateTime
+  revokedAt       DateTime?
+  createdAt       DateTime        @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  project      Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdBy    User         @relation(fields: [createdByUserId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, environmentName])
+  @@index([organizationId])
+}
+
 model Project {
   id             String   @id @default(uuid())
   organizationId String
@@ -149,6 +199,10 @@ model Project {
   environments    Environment[]
   databaseTargets DatabaseTarget[]
   leases          Lease[]
+  serviceTokens   ServiceToken[]
+  accessRequests  AccessRequest[]
+  webhooks        ProjectWebhook[]
+  canaries        CanaryToken[]
   auditLogs       AuditLog[]
 
   @@unique([organizationId, name])
@@ -162,9 +216,11 @@ model Environment {
   maxLeaseTtlSeconds Int             @default(3600)
   createdAt          DateTime        @default(now())
 
-  project Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  secrets Secret[]
-  leases  Lease[]
+  project           Project                  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  secrets           Secret[]
+  personalOverrides PersonalSecretOverride[]
+  leases            Lease[]
+  canaries          CanaryToken[]
 
   @@unique([projectId, name])
 }
@@ -203,6 +259,28 @@ model SecretVersion {
   @@index([kekVersion])
 }
 
+model PersonalSecretOverride {
+  id            String   @id @default(uuid())
+  environmentId String
+  userId        String
+  key           String
+  ciphertext    String
+  iv            String
+  authTag       String
+  encryptedDek  String
+  dekIv         String
+  dekAuthTag    String
+  kekVersion    Int      @default(1)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  environment Environment @relation(fields: [environmentId], references: [id], onDelete: Cascade)
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([environmentId, userId, key])
+  @@index([kekVersion])
+}
+
 model DatabaseTarget {
   id                 String   @id @default(uuid())
   projectId          String
@@ -227,22 +305,24 @@ model DatabaseTarget {
 }
 
 model Lease {
-  id               String      @id @default(uuid())
-  organizationId   String
-  projectId        String
-  environmentId    String
-  databaseTargetId String?
-  createdByUserId  String?
-  type             LeaseType
-  scope            LeaseScope  @default(READ_ONLY)
-  status           LeaseStatus @default(ACTIVE)
-  pgRoleName       String?     @unique
-  issuedTo         String
-  ttlSeconds       Int
-  expiresAt        DateTime
-  revokedAt        DateTime?
-  revocationReason String?
-  createdAt        DateTime    @default(now())
+  id                       String      @id @default(uuid())
+  organizationId           String
+  projectId                String
+  environmentId            String
+  databaseTargetId         String?
+  createdByUserId          String?
+  type                     LeaseType
+  scope                    LeaseScope  @default(READ_ONLY)
+  status                   LeaseStatus @default(ACTIVE)
+  pgRoleName               String?     @unique
+  issuedTo                 String
+  ttlSeconds               Int
+  heartbeatIntervalSeconds Int?
+  lastHeartbeatAt          DateTime?
+  expiresAt                DateTime
+  revokedAt                DateTime?
+  revocationReason         String?
+  createdAt                DateTime    @default(now())
 
   organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   project        Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
@@ -253,6 +333,81 @@ model Lease {
   @@index([status, expiresAt])
   @@index([projectId, status])
   @@index([organizationId, status])
+}
+
+model AccessRequest {
+  id                   String              @id @default(uuid())
+  organizationId       String
+  projectId            String
+  environmentName      EnvironmentName
+  requestedByUserId    String
+  leaseType            LeaseType           @default(POSTGRES_DYNAMIC)
+  scope                LeaseScope          @default(READ_ONLY)
+  requestedTtlSeconds  Int
+  databaseTargetId     String?
+  reason               String
+  status               AccessRequestStatus @default(PENDING)
+  reviewedByUserId     String?
+  reviewNote           String?
+  reviewedAt           DateTime?
+  issuedLeaseId        String?
+  createdAt            DateTime            @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  project      Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  requestedBy  User         @relation("AccessRequestedBy", fields: [requestedByUserId], references: [id], onDelete: Cascade)
+  reviewedBy   User?        @relation("AccessReviewedBy", fields: [reviewedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([projectId, status])
+  @@index([organizationId, status])
+}
+
+model ProjectWebhook {
+  id              String        @id @default(uuid())
+  organizationId  String
+  projectId       String
+  url             String
+  description     String?
+  events          AuditAction[]
+  ciphertext      String
+  iv              String
+  authTag         String
+  encryptedDek    String
+  dekIv           String
+  dekAuthTag      String
+  kekVersion      Int           @default(1)
+  isActive        Boolean       @default(true)
+  lastTriggeredAt DateTime?
+  lastStatusCode  Int?
+  createdAt       DateTime      @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  project      Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, isActive])
+  @@index([kekVersion])
+}
+
+model CanaryToken {
+  id              String    @id @default(uuid())
+  organizationId  String
+  projectId       String
+  environmentId   String
+  keyName         String
+  tokenPrefix     String
+  tokenHash       String    @unique
+  autoKillSwitch  Boolean   @default(true)
+  triggeredCount  Int       @default(0)
+  lastTriggeredAt DateTime?
+  lastAttackerIp  String?
+  lastUserAgent   String?
+  createdAt       DateTime  @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  project      Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  environment  Environment  @relation(fields: [environmentId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
 }
 
 model AuditLog {

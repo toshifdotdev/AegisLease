@@ -2,8 +2,6 @@ import { z } from "zod";
 
 /**
  * Two-layer AES-256-GCM envelope encryption payload.
- * Each secret is encrypted with a unique per-secret Data Encryption Key (DEK),
- * and that DEK is wrapped with the server's Master Key Encryption Key (KEK).
  */
 export const SecretEnvelopeSchema = z.object({
   ciphertext: z.string().min(1),
@@ -18,7 +16,7 @@ export const SecretEnvelopeSchema = z.object({
 export type SecretEnvelope = z.infer<typeof SecretEnvelopeSchema>;
 
 /**
- * SaaS Pricing Tiers (Set 1: Spark -> Ward -> Shield -> Citadel)
+ * SaaS Pricing Tiers (Spark -> Ward -> Shield -> Citadel)
  */
 export const PlanTierSchema = z.enum(["SPARK", "WARD", "SHIELD", "CITADEL"]);
 export type PlanTier = z.infer<typeof PlanTierSchema>;
@@ -38,7 +36,7 @@ export const PLAN_QUOTAS: Record<PlanTier, PlanQuota> = {
     maxProjects: 2,
     maxSecretsPerProject: 25,
     maxDbTargets: 1,
-    maxLeaseTtlSeconds: 3600, // 1 hour
+    maxLeaseTtlSeconds: 3600,
     maxSeats: 1,
     allowScopedProxy: false,
     allowKekRotation: false,
@@ -47,7 +45,7 @@ export const PLAN_QUOTAS: Record<PlanTier, PlanQuota> = {
     maxProjects: 5,
     maxSecretsPerProject: 150,
     maxDbTargets: 3,
-    maxLeaseTtlSeconds: 14400, // 4 hours
+    maxLeaseTtlSeconds: 14400,
     maxSeats: 3,
     allowScopedProxy: true,
     allowKekRotation: false,
@@ -56,7 +54,7 @@ export const PLAN_QUOTAS: Record<PlanTier, PlanQuota> = {
     maxProjects: 20,
     maxSecretsPerProject: 1000,
     maxDbTargets: 10,
-    maxLeaseTtlSeconds: 86400, // 24 hours
+    maxLeaseTtlSeconds: 86400,
     maxSeats: 15,
     allowScopedProxy: true,
     allowKekRotation: true,
@@ -65,16 +63,13 @@ export const PLAN_QUOTAS: Record<PlanTier, PlanQuota> = {
     maxProjects: 10000,
     maxSecretsPerProject: 100000,
     maxDbTargets: 1000,
-    maxLeaseTtlSeconds: 604800, // 7 days
+    maxLeaseTtlSeconds: 604800,
     maxSeats: 10000,
     allowScopedProxy: true,
     allowKekRotation: true,
   },
 };
 
-/**
- * Multi-Tenant Organization RBAC Roles
- */
 export const OrgRoleSchema = z.enum(["OWNER", "ADMIN", "DEVELOPER", "READER"]);
 export type OrgRole = z.infer<typeof OrgRoleSchema>;
 
@@ -105,22 +100,42 @@ export const LeaseTypeSchema = z.enum([
 ]);
 export type LeaseType = z.infer<typeof LeaseTypeSchema>;
 
+export const AccessRequestStatusSchema = z.enum([
+  "PENDING",
+  "APPROVED",
+  "DENIED",
+  "EXPIRED",
+]);
+export type AccessRequestStatus = z.infer<typeof AccessRequestStatusSchema>;
+
 export const AuditActionSchema = z.enum([
   "ORG_CREATED",
   "MEMBER_ADDED",
   "API_TOKEN_CREATED",
   "API_TOKEN_REVOKED",
+  "SERVICE_TOKEN_CREATED",
+  "SERVICE_TOKEN_REVOKED",
   "PROJECT_CREATED",
   "DB_TARGET_REGISTERED",
   "SECRET_CREATED",
   "SECRET_ROTATED",
+  "SECRET_DELETED",
+  "SECRETS_BULK_IMPORTED",
+  "PERSONAL_OVERRIDE_SET",
   "KEK_ROTATED",
   "LEASE_ISSUED",
+  "LEASE_RENEWED",
   "LEASE_EXPIRED",
   "LEASE_REVOKED",
   "KILL_SWITCH_TRIGGERED",
   "BURN_LINK_CREATED",
   "BURN_LINK_CONSUMED",
+  "WEBHOOK_ENDPOINT_CREATED",
+  "ACCESS_REQUEST_CREATED",
+  "ACCESS_REQUEST_APPROVED",
+  "ACCESS_REQUEST_DENIED",
+  "CANARY_CREATED",
+  "CANARY_TRIGGERED",
   "SANDBOX_QUERY_EXECUTED",
 ]);
 export type AuditAction = z.infer<typeof AuditActionSchema>;
@@ -163,6 +178,19 @@ export const CreateApiTokenSchema = z.object({
   expiresInDays: z.number().int().min(1).max(365).default(90),
 });
 export type CreateApiTokenInput = z.infer<typeof CreateApiTokenSchema>;
+
+/**
+ * Environment-Scoped CI/CD Service Token (agl_st_...)
+ * Locked strictly to 1 project + 1 environment + read-only scope.
+ */
+export const CreateServiceTokenSchema = z.object({
+  projectId: z.string().uuid(),
+  environment: EnvironmentNameSchema,
+  name: z.string().trim().min(2).max(64),
+  allowDynamicDb: z.boolean().default(false),
+  expiresInDays: z.number().int().min(1).max(365).default(90),
+});
+export type CreateServiceTokenInput = z.infer<typeof CreateServiceTokenSchema>;
 
 export const CreateProjectSchema = z.object({
   organizationId: z.string().uuid(),
@@ -228,6 +256,35 @@ export const CreateSecretSchema = z.object({
 });
 export type CreateSecretInput = z.infer<typeof CreateSecretSchema>;
 
+/**
+ * Bulk .env Import Schema
+ */
+export const BulkImportSecretsSchema = z.object({
+  projectId: z.string().uuid(),
+  environment: EnvironmentNameSchema.default("dev"),
+  dotenvContent: z.string().min(1).max(262144),
+  overwrite: z.boolean().default(true),
+});
+export type BulkImportSecretsInput = z.infer<typeof BulkImportSecretsSchema>;
+
+/**
+ * Personal Developer Override Schema (for local dev sandboxing)
+ */
+export const UpsertPersonalOverrideSchema = z.object({
+  projectId: z.string().uuid(),
+  environment: EnvironmentNameSchema.default("dev"),
+  key: z
+    .string()
+    .trim()
+    .min(1)
+    .max(128)
+    .regex(/^[A-Z][A-Z0-9_]*$/, "Secret key must be UPPER_SNAKE_CASE"),
+  value: z.string().min(1).max(32768),
+});
+export type UpsertPersonalOverrideInput = z.infer<
+  typeof UpsertPersonalOverrideSchema
+>;
+
 export const RollbackSecretSchema = z.object({
   targetVersion: z.number().int().positive(),
 });
@@ -247,21 +304,43 @@ export const CreateLeaseSchema = z.object({
   type: LeaseTypeSchema.default("POSTGRES_DYNAMIC"),
   scope: LeaseScopeSchema.default("READ_ONLY"),
   ttlSeconds: z.number().int().min(5).max(604800).default(1800),
+  heartbeatIntervalSeconds: z.number().int().min(5).max(3600).optional(),
   issuedTo: z.string().trim().min(1).max(120).optional(),
   databaseTargetId: z.string().uuid().optional(),
 });
 export type CreateLeaseInput = z.infer<typeof CreateLeaseSchema>;
 
+export const RenewLeaseSchema = z.object({
+  additionalSeconds: z.number().int().min(10).max(86400).default(1800),
+});
+export type RenewLeaseInput = z.infer<typeof RenewLeaseSchema>;
+
 export const CreateEnvBundleLeaseSchema = z.object({
   projectId: z.string().uuid(),
   environment: EnvironmentNameSchema.default("dev"),
   ttlSeconds: z.number().int().min(10).max(604800).default(3600),
+  heartbeatIntervalSeconds: z.number().int().min(5).max(3600).optional(),
+  interpolate: z.boolean().default(true),
+  includePersonalOverrides: z.boolean().default(true),
   issuedTo: z.string().trim().min(1).max(120).optional(),
 });
 export type CreateEnvBundleLeaseInput = z.infer<
   typeof CreateEnvBundleLeaseSchema
 >;
 
+export const HttpMethodSchema = z.enum([
+  "GET",
+  "POST",
+  "PUT",
+  "PATCH",
+  "DELETE",
+  "HEAD",
+]);
+export type AllowedHttpMethod = z.infer<typeof HttpMethodSchema>;
+
+/**
+ * Policy-Aware AI-Agent & Contractor API Firewall Proxy Schema
+ */
 export const CreateScopedProxyLeaseSchema = z.object({
   projectId: z.string().uuid(),
   environment: EnvironmentNameSchema.default("dev"),
@@ -288,12 +367,84 @@ export const CreateScopedProxyLeaseSchema = z.object({
     .default("Authorization"),
   headerPrefix: z.string().max(32).default("Bearer "),
   maxRequests: z.number().int().min(1).max(100000).default(100),
+  maxRequestsPerMinute: z.number().int().min(1).max(10000).optional(),
+  allowedMethods: z
+    .array(HttpMethodSchema)
+    .min(1)
+    .default(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"]),
+  allowedPathPrefixes: z.array(z.string().trim().min(1)).min(1).default(["/"]),
   ttlSeconds: z.number().int().min(10).max(604800).default(1800),
   issuedTo: z.string().trim().min(1).max(120).optional(),
 });
 export type CreateScopedProxyLeaseInput = z.infer<
   typeof CreateScopedProxyLeaseSchema
 >;
+
+/**
+ * Just-In-Time (JIT) Break-Glass Access Request Schemas
+ */
+export const CreateAccessRequestSchema = z.object({
+  projectId: z.string().uuid(),
+  environment: EnvironmentNameSchema.default("prod"),
+  leaseType: z
+    .enum(["POSTGRES_DYNAMIC", "STATIC_ENV_BUNDLE"])
+    .default("POSTGRES_DYNAMIC"),
+  scope: LeaseScopeSchema.default("READ_ONLY"),
+  requestedTtlSeconds: z.number().int().min(60).max(86400).default(1800),
+  databaseTargetId: z.string().uuid().optional(),
+  reason: z.string().trim().min(5).max(500),
+});
+export type CreateAccessRequestInput = z.infer<
+  typeof CreateAccessRequestSchema
+>;
+
+export const ReviewAccessRequestSchema = z.object({
+  decision: z.enum(["APPROVED", "DENIED"]),
+  reviewNote: z.string().trim().max(300).optional(),
+});
+export type ReviewAccessRequestInput = z.infer<
+  typeof ReviewAccessRequestSchema
+>;
+
+/**
+ * HMAC-SHA256 Signed Outbound Webhook Schema
+ */
+export const CreateProjectWebhookSchema = z.object({
+  projectId: z.string().uuid(),
+  url: z
+    .string()
+    .trim()
+    .url()
+    .refine(
+      (u) => u.startsWith("https://") || u.startsWith("http://"),
+      "Webhook URL must be http:// or https://"
+    ),
+  description: z.string().trim().max(160).optional(),
+  events: z
+    .array(AuditActionSchema)
+    .min(1)
+    .default(["SECRET_ROTATED", "KILL_SWITCH_TRIGGERED", "CANARY_TRIGGERED"]),
+});
+export type CreateProjectWebhookInput = z.infer<
+  typeof CreateProjectWebhookSchema
+>;
+
+/**
+ * Canary Tripwire Honey-Secret Schema
+ */
+export const CreateCanarySecretSchema = z.object({
+  projectId: z.string().uuid(),
+  environment: EnvironmentNameSchema.default("prod"),
+  keyName: z
+    .string()
+    .trim()
+    .min(3)
+    .max(128)
+    .regex(/^[A-Z][A-Z0-9_]*$/, "Canary key must be UPPER_SNAKE_CASE")
+    .default("AWS_INTERNAL_CANARY_URL"),
+  autoKillSwitch: z.boolean().default(true),
+});
+export type CreateCanarySecretInput = z.infer<typeof CreateCanarySecretSchema>;
 
 export const IssueSandboxLeaseSchema = z.object({
   ttlSeconds: z.number().int().min(10).max(120).default(30),

@@ -1,5 +1,9 @@
 import type { NextFunction, Request, Response } from "express";
-import { hasMinimumOrgRole, type OrgRole } from "@aegislease/shared";
+import {
+  hasMinimumOrgRole,
+  type EnvironmentName,
+  type OrgRole,
+} from "@aegislease/shared";
 import { prisma } from "../../config/prisma";
 import { isApiTokenRevokedInRedis } from "../../config/redis";
 import { HttpError } from "../../utils/http-error";
@@ -9,8 +13,11 @@ export interface AuthenticatedPrincipal {
   userId: string;
   email: string;
   name: string;
-  authType: "JWT" | "API_TOKEN";
+  authType: "JWT" | "API_TOKEN" | "SERVICE_TOKEN";
   scopedOrgId?: string;
+  scopedProjectId?: string;
+  scopedEnvironment?: EnvironmentName;
+  allowDynamicDb?: boolean;
 }
 
 declare global {
@@ -46,6 +53,47 @@ export async function requireAuth(
       throw new HttpError(401, "Missing authentication credentials", "UNAUTHORIZED");
     }
 
+    // 1. Environment-Scoped Machine Service Token (agl_st_...)
+    if (rawToken.startsWith("agl_st_")) {
+      const tokenHash = sha256Hex(rawToken);
+      if (await isApiTokenRevokedInRedis(tokenHash)) {
+        throw new HttpError(401, "Service token has been revoked", "TOKEN_REVOKED");
+      }
+
+      const st = await prisma.serviceToken.findUnique({
+        where: { tokenHash },
+      });
+
+      if (!st || st.revokedAt !== null || st.expiresAt.getTime() <= Date.now()) {
+        throw new HttpError(
+          401,
+          "Invalid or expired CI/CD service token",
+          "UNAUTHORIZED"
+        );
+      }
+
+      prisma.serviceToken
+        .update({
+          where: { id: st.id },
+          data: { lastUsedAt: new Date() },
+        })
+        .catch(() => undefined);
+
+      req.principal = {
+        userId: st.createdByUserId,
+        email: `service:${st.name}`,
+        name: st.name,
+        authType: "SERVICE_TOKEN",
+        scopedOrgId: st.organizationId,
+        scopedProjectId: st.projectId,
+        scopedEnvironment: st.environmentName,
+        allowDynamicDb: st.allowDynamicDb,
+      };
+      next();
+      return;
+    }
+
+    // 2. Organization CLI Personal Access Token (agl_pat_...)
     if (rawToken.startsWith("agl_pat_")) {
       const tokenHash = sha256Hex(rawToken);
       if (await isApiTokenRevokedInRedis(tokenHash)) {
@@ -87,6 +135,7 @@ export async function requireAuth(
       return;
     }
 
+    // 3. Standard User JWT
     const payload = verifyAccessToken(rawToken);
     req.principal = {
       userId: payload.sub,
@@ -107,6 +156,55 @@ export function getRequiredPrincipal(req: Request): AuthenticatedPrincipal {
   return req.principal;
 }
 
+/**
+ * Enforces strict project + environment + read-only boundaries when a request
+ * is authenticated via a CI/CD Machine Service Token (`agl_st_...`).
+ */
+export function assertServiceTokenScope(
+  principal: AuthenticatedPrincipal,
+  targetProjectId: string,
+  targetEnvironment?: EnvironmentName,
+  options?: { isMutation?: boolean; requiresDynamicDb?: boolean }
+): void {
+  if (principal.authType !== "SERVICE_TOKEN") return;
+
+  if (options?.isMutation) {
+    throw new HttpError(
+      403,
+      "Read-only CI/CD service tokens cannot mutate vault resources",
+      "FORBIDDEN_SERVICE_TOKEN_SCOPE"
+    );
+  }
+
+  if (principal.scopedProjectId !== targetProjectId) {
+    throw new HttpError(
+      403,
+      "Service token is locked to a different project",
+      "FORBIDDEN_SERVICE_TOKEN_SCOPE"
+    );
+  }
+
+  if (
+    targetEnvironment &&
+    principal.scopedEnvironment &&
+    principal.scopedEnvironment !== targetEnvironment
+  ) {
+    throw new HttpError(
+      403,
+      `Service token is locked to "${principal.scopedEnvironment}" and cannot access "${targetEnvironment}"`,
+      "FORBIDDEN_SERVICE_TOKEN_SCOPE"
+    );
+  }
+
+  if (options?.requiresDynamicDb && !principal.allowDynamicDb) {
+    throw new HttpError(
+      403,
+      "This service token is not authorized to provision dynamic database roles",
+      "FORBIDDEN_SERVICE_TOKEN_SCOPE"
+    );
+  }
+}
+
 export async function assertOrgRole(
   principal: AuthenticatedPrincipal,
   organizationId: string,
@@ -115,9 +213,29 @@ export async function assertOrgRole(
   if (principal.scopedOrgId && principal.scopedOrgId !== organizationId) {
     throw new HttpError(
       403,
-      "API token is scoped to a different organization",
+      "Token is scoped to a different organization",
       "FORBIDDEN_ORG_SCOPE"
     );
+  }
+
+  // Machine Service Tokens operate with read-only machine privileges on their locked env
+  if (principal.authType === "SERVICE_TOKEN") {
+    const organization = await prisma.organization.findUnique({
+      where: { id: organizationId },
+    });
+    if (!organization) {
+      throw new HttpError(404, "Organization not found", "NOT_FOUND");
+    }
+    return {
+      membership: {
+        id: "service-token",
+        organizationId,
+        userId: principal.userId,
+        role: "READER" as OrgRole,
+        createdAt: new Date(),
+      },
+      organization,
+    };
   }
 
   const membership = await prisma.orgMember.findUnique({

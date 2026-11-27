@@ -4,6 +4,7 @@ import {
   type AddOrgMemberInput,
   type CreateApiTokenInput,
   type CreateOrganizationInput,
+  type CreateServiceTokenInput,
   type LoginUserInput,
   type RegisterUserInput,
 } from "@aegislease/shared";
@@ -16,6 +17,7 @@ import { assertOrgRole } from "./auth.middleware";
 import {
   generateCliApiToken,
   generateRefreshToken,
+  generateServiceToken,
   hashPassword,
   sha256Hex,
   signAccessToken,
@@ -187,10 +189,12 @@ export async function getCurrentUserProfile(principal: AuthenticatedPrincipal) {
 
   return {
     id: user.id,
-    email: user.email,
-    name: user.name,
+    email: principal.email,
+    name: principal.name,
     authType: principal.authType,
     scopedOrgId: principal.scopedOrgId ?? null,
+    scopedProjectId: principal.scopedProjectId ?? null,
+    scopedEnvironment: principal.scopedEnvironment ?? null,
     organizations: user.memberships.map((m) => ({
       id: m.organization.id,
       name: m.organization.name,
@@ -386,6 +390,136 @@ export async function revokeCliApiToken(
     action: "API_TOKEN_REVOKED",
     targetId: token.id,
     metadata: { tokenPrefix: token.tokenPrefix },
+  });
+
+  return { id: token.id, revoked: true };
+}
+
+export async function createEnvironmentServiceToken(
+  principal: AuthenticatedPrincipal,
+  input: CreateServiceTokenInput
+) {
+  if (principal.authType === "SERVICE_TOKEN") {
+    throw new HttpError(
+      403,
+      "Service tokens cannot mint nested service tokens",
+      "FORBIDDEN"
+    );
+  }
+
+  const project = await prisma.project.findUnique({
+    where: { id: input.projectId },
+  });
+  if (!project) {
+    throw new HttpError(404, "Project not found", "NOT_FOUND");
+  }
+
+  const requiredRole = input.environment === "prod" ? "ADMIN" : "DEVELOPER";
+  await assertOrgRole(principal, project.organizationId, requiredRole);
+
+  const generated = generateServiceToken();
+  const expiresAt = new Date(
+    Date.now() + input.expiresInDays * 24 * 60 * 60 * 1000
+  );
+
+  const st = await prisma.serviceToken.create({
+    data: {
+      organizationId: project.organizationId,
+      projectId: project.id,
+      environmentName: input.environment,
+      createdByUserId: principal.userId,
+      name: input.name,
+      tokenPrefix: generated.tokenPrefix,
+      tokenHash: generated.tokenHash,
+      allowDynamicDb: input.allowDynamicDb,
+      expiresAt,
+    },
+  });
+
+  await recordAuditEvent({
+    organizationId: project.organizationId,
+    projectId: project.id,
+    actor: principal.email,
+    action: "SERVICE_TOKEN_CREATED",
+    targetId: st.id,
+    metadata: {
+      name: st.name,
+      environment: st.environmentName,
+      allowDynamicDb: st.allowDynamicDb,
+      tokenPrefix: st.tokenPrefix,
+    },
+  });
+
+  return {
+    id: st.id,
+    projectId: st.projectId,
+    environment: st.environmentName,
+    name: st.name,
+    tokenPrefix: st.tokenPrefix,
+    allowDynamicDb: st.allowDynamicDb,
+    rawToken: generated.rawToken,
+    expiresAt: st.expiresAt,
+  };
+}
+
+export async function listProjectServiceTokens(
+  principal: AuthenticatedPrincipal,
+  projectId: string
+) {
+  const project = await prisma.project.findUnique({ where: { id: projectId } });
+  if (!project) {
+    throw new HttpError(404, "Project not found", "NOT_FOUND");
+  }
+  await assertOrgRole(principal, project.organizationId, "READER");
+
+  return prisma.serviceToken.findMany({
+    where: { projectId },
+    orderBy: { createdAt: "desc" },
+    select: {
+      id: true,
+      name: true,
+      environmentName: true,
+      tokenPrefix: true,
+      allowDynamicDb: true,
+      lastUsedAt: true,
+      expiresAt: true,
+      revokedAt: true,
+      createdAt: true,
+    },
+  });
+}
+
+export async function revokeProjectServiceToken(
+  principal: AuthenticatedPrincipal,
+  projectId: string,
+  tokenId: string
+) {
+  const project = await prisma.project.findUnique({ where: { id: projectId } });
+  if (!project) {
+    throw new HttpError(404, "Project not found", "NOT_FOUND");
+  }
+  await assertOrgRole(principal, project.organizationId, "ADMIN");
+
+  const token = await prisma.serviceToken.findFirst({
+    where: { id: tokenId, projectId },
+  });
+  if (!token) {
+    throw new HttpError(404, "Service token not found", "NOT_FOUND");
+  }
+
+  await prisma.serviceToken.update({
+    where: { id: token.id },
+    data: { revokedAt: new Date() },
+  });
+  await markApiTokenRevokedInRedis(token.tokenHash);
+
+  await recordAuditEvent({
+    organizationId: project.organizationId,
+    projectId: project.id,
+    actor: principal.email,
+    action: "SERVICE_TOKEN_REVOKED",
+    targetId: token.id,
+    metadata: { tokenPrefix: token.tokenPrefix, environment: token.environmentName },
   });
 
   return { id: token.id, revoked: true };

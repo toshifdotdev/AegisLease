@@ -57,6 +57,19 @@ export function generateCliApiToken(): {
   };
 }
 
+export function generateServiceToken(): {
+  rawToken: string;
+  tokenPrefix: string;
+  tokenHash: string;
+} {
+  const rawToken = `agl_st_${crypto.randomBytes(24).toString("hex")}`;
+  return {
+    rawToken,
+    tokenPrefix: rawToken.slice(0, 15),
+    tokenHash: sha256Hex(rawToken),
+  };
+}
+
 export interface AccessTokenPayload {
   sub: string;
   email: string;

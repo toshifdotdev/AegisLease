@@ -30,6 +30,7 @@ export async function scheduleLeaseExpiryJob(
   leaseId: string,
   delayMs: number
 ): Promise<void> {
+  await cancelScheduledLeaseExpiryJob(leaseId);
   await leaseReaperQueue.add(
     "expire-lease",
     { leaseId },
@@ -59,8 +60,49 @@ export interface LeaseReaperHandler {
 }
 
 /**
+ * Reaps any ACTIVE leases that opted into the Heartbeat Dead-Man's Switch
+ * (`heartbeatIntervalSeconds != null`) and missed 3 consecutive heartbeats.
+ */
+export async function reapMissedHeartbeatLeases(
+  reapFn: LeaseReaperHandler
+): Promise<number> {
+  const candidates = await prisma.lease.findMany({
+    where: {
+      status: "ACTIVE",
+      heartbeatIntervalSeconds: { not: null },
+      lastHeartbeatAt: { not: null },
+    },
+    select: {
+      id: true,
+      heartbeatIntervalSeconds: true,
+      lastHeartbeatAt: true,
+    },
+    take: 200,
+  });
+
+  const nowMs = Date.now();
+  let reapedCount = 0;
+
+  for (const lease of candidates) {
+    const graceMs = (lease.heartbeatIntervalSeconds ?? 30) * 3 * 1000;
+    const lastMs = lease.lastHeartbeatAt?.getTime() ?? nowMs;
+    if (nowMs - lastMs > graceMs) {
+      await reapFn(
+        lease.id,
+        "REVOKED",
+        "system:heartbeat-watchdog",
+        "heartbeat_missed_deadman_switch"
+      );
+      reapedCount++;
+    }
+  }
+
+  return reapedCount;
+}
+
+/**
  * Safety sweep that catches any ACTIVE leases whose `expiresAt` has passed
- * (for example, if Redis or the worker was offline at expiry time).
+ * AND any leases whose client missed its dead-man heartbeat window.
  */
 export async function reconcileExpiredLeases(
   reapFn: LeaseReaperHandler
@@ -75,15 +117,21 @@ export async function reconcileExpiredLeases(
   });
 
   for (const lease of overdueLeases) {
-    await reapFn(lease.id, "EXPIRED", "system:drift-reconciler", "ttl_expired_reconciled");
+    await reapFn(
+      lease.id,
+      "EXPIRED",
+      "system:drift-reconciler",
+      "ttl_expired_reconciled"
+    );
   }
 
-  return overdueLeases.length;
+  const deadmanCount = await reapMissedHeartbeatLeases(reapFn);
+  return overdueLeases.length + deadmanCount;
 }
 
 export function startLeaseReaperRuntime(
   reapFn: LeaseReaperHandler,
-  reconcileIntervalMs = 60_000
+  reconcileIntervalMs = 30_000
 ): {
   worker: Worker<LeaseExpiryJobData>;
   stop: () => Promise<void>;
@@ -106,7 +154,6 @@ export function startLeaseReaperRuntime(
     }
   );
 
-  // Run an immediate startup reconciliation, then sweep every 60s
   reconcileExpiredLeases(reapFn).catch(() => undefined);
   const timer = setInterval(() => {
     reconcileExpiredLeases(reapFn).catch(() => undefined);

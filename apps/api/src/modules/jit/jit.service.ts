@@ -1,0 +1,326 @@
+import type {
+  CreateAccessRequestInput,
+  ReviewAccessRequestInput,
+} from "@aegislease/shared";
+import { prisma } from "../../config/prisma";
+import { redis } from "../../config/redis";
+import { HttpError } from "../../utils/http-error";
+import { recordAuditEvent } from "../audit/audit.service";
+import {
+  assertOrgRole,
+  type AuthenticatedPrincipal,
+} from "../auth/auth.middleware";
+import { decryptSecret, encryptSecret } from "../crypto/envelope";
+import { keyring } from "../crypto/keyring";
+import { issueDynamicPostgresLease } from "../leases/lease.service";
+import { issueStaticEnvBundleLease } from "../vault/vault.service";
+
+const JIT_CLAIM_REDIS_PREFIX = "aegis:jit:claim:";
+
+export async function createAccessRequest(
+  principal: AuthenticatedPrincipal,
+  input: CreateAccessRequestInput
+) {
+  if (principal.authType === "SERVICE_TOKEN") {
+    throw new HttpError(
+      403,
+      "Machine service tokens cannot submit human JIT access requests",
+      "FORBIDDEN"
+    );
+  }
+
+  const project = await prisma.project.findUnique({
+    where: { id: input.projectId },
+  });
+  if (!project) {
+    throw new HttpError(404, "Project not found", "NOT_FOUND");
+  }
+
+  await assertOrgRole(principal, project.organizationId, "READER");
+
+  const reqRow = await prisma.accessRequest.create({
+    data: {
+      organizationId: project.organizationId,
+      projectId: project.id,
+      environmentName: input.environment,
+      requestedByUserId: principal.userId,
+      leaseType: input.leaseType,
+      scope: input.scope,
+      requestedTtlSeconds: input.requestedTtlSeconds,
+      databaseTargetId: input.databaseTargetId ?? null,
+      reason: input.reason,
+      status: "PENDING",
+    },
+    include: {
+      requestedBy: { select: { id: true, email: true, name: true } },
+    },
+  });
+
+  await recordAuditEvent({
+    organizationId: project.organizationId,
+    projectId: project.id,
+    actor: principal.email,
+    action: "ACCESS_REQUEST_CREATED",
+    targetId: reqRow.id,
+    metadata: {
+      environment: reqRow.environmentName,
+      leaseType: reqRow.leaseType,
+      scope: reqRow.scope,
+      requestedTtlSeconds: reqRow.requestedTtlSeconds,
+      reason: reqRow.reason,
+    },
+  });
+
+  return reqRow;
+}
+
+export async function listProjectAccessRequests(
+  principal: AuthenticatedPrincipal,
+  projectId: string
+) {
+  const project = await prisma.project.findUnique({ where: { id: projectId } });
+  if (!project) {
+    throw new HttpError(404, "Project not found", "NOT_FOUND");
+  }
+  await assertOrgRole(principal, project.organizationId, "READER");
+
+  return prisma.accessRequest.findMany({
+    where: { projectId },
+    orderBy: { createdAt: "desc" },
+    include: {
+      requestedBy: { select: { id: true, email: true, name: true } },
+      reviewedBy: { select: { id: true, email: true, name: true } },
+    },
+  });
+}
+
+/**
+ * Approves or denies a JIT Break-Glass Access Request.
+ * When APPROVED:
+ *  - Automatically provisions the ephemeral Postgres role or env bundle
+ *  - Stores the encrypted credentials in Redis (`aegis:jit:claim:<id>`) so ONLY
+ *    the requester can retrieve them once via atomic `GETDEL`!
+ */
+export async function reviewAccessRequest(
+  principal: AuthenticatedPrincipal,
+  requestId: string,
+  input: ReviewAccessRequestInput
+) {
+  if (principal.authType === "SERVICE_TOKEN") {
+    throw new HttpError(403, "Service tokens cannot review requests", "FORBIDDEN");
+  }
+
+  const accessReq = await prisma.accessRequest.findUnique({
+    where: { id: requestId },
+    include: {
+      requestedBy: true,
+    },
+  });
+  if (!accessReq) {
+    throw new HttpError(404, "Access request not found", "NOT_FOUND");
+  }
+  if (accessReq.status !== "PENDING") {
+    throw new HttpError(
+      409,
+      `Access request has already been ${accessReq.status.toLowerCase()}`,
+      "ALREADY_REVIEWED"
+    );
+  }
+
+  const { membership } = await assertOrgRole(
+    principal,
+    accessReq.organizationId,
+    "ADMIN"
+  );
+
+  if (
+    accessReq.requestedByUserId === principal.userId &&
+    membership.role !== "OWNER"
+  ) {
+    throw new HttpError(
+      403,
+      "Non-owner admins cannot self-approve their own break-glass request",
+      "SELF_APPROVAL_FORBIDDEN"
+    );
+  }
+
+  if (input.decision === "DENIED") {
+    const denied = await prisma.accessRequest.update({
+      where: { id: accessReq.id },
+      data: {
+        status: "DENIED",
+        reviewedByUserId: principal.userId,
+        reviewNote: input.reviewNote ?? null,
+        reviewedAt: new Date(),
+      },
+    });
+
+    await recordAuditEvent({
+      organizationId: accessReq.organizationId,
+      projectId: accessReq.projectId,
+      actor: principal.email,
+      action: "ACCESS_REQUEST_DENIED",
+      targetId: accessReq.id,
+      metadata: {
+        requestedBy: accessReq.requestedBy.email,
+        reviewNote: input.reviewNote ?? null,
+      },
+    });
+
+    return denied;
+  }
+
+  // APPROVED: Provision lease attributed to the requester, bypassing normal dev RBAC block
+  const requesterPrincipal: AuthenticatedPrincipal = {
+    userId: accessReq.requestedBy.id,
+    email: accessReq.requestedBy.email,
+    name: accessReq.requestedBy.name,
+    authType: "JWT",
+  };
+
+  let issuedLeaseId: string;
+  let claimPayloadJson: string;
+  let claimTtlSec: number;
+
+  if (accessReq.leaseType === "POSTGRES_DYNAMIC") {
+    const minted = await issueDynamicPostgresLease(
+      requesterPrincipal,
+      {
+        projectId: accessReq.projectId,
+        environment: accessReq.environmentName,
+        type: "POSTGRES_DYNAMIC",
+        scope: accessReq.scope,
+        ttlSeconds: accessReq.requestedTtlSeconds,
+        databaseTargetId: accessReq.databaseTargetId ?? undefined,
+        issuedTo: `jit:${accessReq.requestedBy.email}`,
+      },
+      { bypassProdWriteRbac: true }
+    );
+    issuedLeaseId = minted.lease.id;
+    claimTtlSec = minted.credentials.ttlSeconds;
+    claimPayloadJson = JSON.stringify({
+      leaseType: "POSTGRES_DYNAMIC",
+      leaseId: minted.lease.id,
+      credentials: minted.credentials,
+    });
+  } else {
+    // Issue env bundle using Reviewer's ADMIN authority, then attribute to requester
+    const bundle = await issueStaticEnvBundleLease(principal, {
+      projectId: accessReq.projectId,
+      environment: accessReq.environmentName,
+      ttlSeconds: accessReq.requestedTtlSeconds,
+      interpolate: true,
+      includePersonalOverrides: false,
+      issuedTo: `jit:${accessReq.requestedBy.email}`,
+    });
+    await prisma.lease.update({
+      where: { id: bundle.lease.id },
+      data: { createdByUserId: accessReq.requestedBy.id },
+    });
+    issuedLeaseId = bundle.lease.id;
+    claimTtlSec = bundle.ttlSeconds;
+    claimPayloadJson = JSON.stringify({
+      leaseType: "STATIC_ENV_BUNDLE",
+      leaseId: bundle.lease.id,
+      secrets: bundle.secrets,
+      expiresAt: bundle.expiresAt,
+    });
+  }
+
+  // Encrypt minted credential bundle in Redis for one-time requester claim
+  const activeKek = keyring.getActiveKek();
+  const encryptedClaim = encryptSecret(
+    claimPayloadJson,
+    activeKek.hex,
+    activeKek.version
+  );
+
+  await redis.set(
+    `${JIT_CLAIM_REDIS_PREFIX}${accessReq.id}`,
+    JSON.stringify(encryptedClaim),
+    "EX",
+    claimTtlSec
+  );
+
+  const approved = await prisma.accessRequest.update({
+    where: { id: accessReq.id },
+    data: {
+      status: "APPROVED",
+      reviewedByUserId: principal.userId,
+      reviewNote: input.reviewNote ?? null,
+      reviewedAt: new Date(),
+      issuedLeaseId,
+    },
+  });
+
+  await recordAuditEvent({
+    organizationId: accessReq.organizationId,
+    projectId: accessReq.projectId,
+    actor: principal.email,
+    action: "ACCESS_REQUEST_APPROVED",
+    targetId: accessReq.id,
+    metadata: {
+      requestedBy: accessReq.requestedBy.email,
+      environment: accessReq.environmentName,
+      scope: accessReq.scope,
+      issuedLeaseId,
+    },
+  });
+
+  return approved;
+}
+
+/**
+ * Atomic one-time credential claim (`GETDEL`) by the requester after JIT approval.
+ */
+export async function claimApprovedAccessRequestCredentials(
+  principal: AuthenticatedPrincipal,
+  requestId: string
+) {
+  const accessReq = await prisma.accessRequest.findUnique({
+    where: { id: requestId },
+  });
+  if (!accessReq) {
+    throw new HttpError(404, "Access request not found", "NOT_FOUND");
+  }
+  if (accessReq.requestedByUserId !== principal.userId) {
+    throw new HttpError(
+      403,
+      "Only the original requester can claim JIT break-glass credentials",
+      "FORBIDDEN"
+    );
+  }
+  if (accessReq.status !== "APPROVED") {
+    throw new HttpError(
+      409,
+      `Access request is ${accessReq.status} (must be APPROVED to claim)`,
+      "NOT_APPROVED"
+    );
+  }
+
+  const rawRedis = await redis.getdel(`${JIT_CLAIM_REDIS_PREFIX}${accessReq.id}`);
+  if (!rawRedis) {
+    throw new HttpError(
+      410,
+      "Approved JIT credentials have already been claimed once or expired",
+      "JIT_CREDENTIALS_ALREADY_CLAIMED"
+    );
+  }
+
+  const envelope = JSON.parse(rawRedis) as {
+    ciphertext: string;
+    iv: string;
+    authTag: string;
+    encryptedDek: string;
+    dekIv: string;
+    dekAuthTag: string;
+    kekVersion: number;
+  };
+
+  const decrypted = decryptSecret(
+    envelope,
+    keyring.getKekForVersion(envelope.kekVersion)
+  );
+
+  return JSON.parse(decrypted) as Record<string, unknown>;
+}

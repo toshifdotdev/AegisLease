@@ -1,11 +1,13 @@
 import {
   PLAN_QUOTAS,
+  type BulkImportSecretsInput,
   type CreateEnvBundleLeaseInput,
   type CreateSecretInput,
   type EnvironmentName,
   type RollbackSecretInput,
   type RotateMasterKekInput,
   type UpdateEnvironmentPolicyInput,
+  type UpsertPersonalOverrideInput,
 } from "@aegislease/shared";
 import { prisma } from "../../config/prisma";
 import { registerActiveLeaseInRedis } from "../../config/redis";
@@ -13,6 +15,7 @@ import { HttpError } from "../../utils/http-error";
 import { recordAuditEvent } from "../audit/audit.service";
 import {
   assertOrgRole,
+  assertServiceTokenScope,
   type AuthenticatedPrincipal,
 } from "../auth/auth.middleware";
 import {
@@ -22,6 +25,12 @@ import {
 } from "../crypto/envelope";
 import { keyring } from "../crypto/keyring";
 import { scheduleLeaseExpiryJob } from "../reaper/reaper.queue";
+import { dispatchProjectWebhooks } from "../webhooks/webhook.service";
+import {
+  formatSecretsAsDotenv,
+  parseDotenvContent,
+  resolveSecretInterpolations,
+} from "./dotenv-utils";
 
 export async function listOrganizationProjects(
   principal: AuthenticatedPrincipal,
@@ -30,7 +39,10 @@ export async function listOrganizationProjects(
   await assertOrgRole(principal, organizationId, "READER");
 
   return prisma.project.findMany({
-    where: { organizationId },
+    where: {
+      organizationId,
+      ...(principal.scopedProjectId ? { id: principal.scopedProjectId } : {}),
+    },
     orderBy: { createdAt: "desc" },
     include: {
       environments: {
@@ -51,6 +63,10 @@ export async function updateEnvironmentPolicy(
   environmentName: EnvironmentName,
   input: UpdateEnvironmentPolicyInput
 ) {
+  assertServiceTokenScope(principal, projectId, environmentName, {
+    isMutation: true,
+  });
+
   const project = await prisma.project.findUnique({ where: { id: projectId } });
   if (!project) {
     throw new HttpError(404, "Project not found", "NOT_FOUND");
@@ -80,6 +96,10 @@ export async function upsertSecret(
   principal: AuthenticatedPrincipal,
   input: CreateSecretInput
 ) {
+  assertServiceTokenScope(principal, input.projectId, input.environment, {
+    isMutation: true,
+  });
+
   const project = await prisma.project.findUnique({
     where: { id: input.projectId },
     include: { environments: true },
@@ -134,8 +154,8 @@ export async function upsertSecret(
       );
     }
 
-    return prisma.$transaction(async (tx) => {
-      const created = await tx.secret.create({
+    const created = await prisma.$transaction(async (tx) => {
+      const s = await tx.secret.create({
         data: {
           environmentId: environment.id,
           key: input.key,
@@ -164,9 +184,9 @@ export async function upsertSecret(
           projectId: project.id,
           actor: principal.email,
           action: "SECRET_CREATED",
-          targetId: created.id,
+          targetId: s.id,
           metadata: {
-            key: created.key,
+            key: s.key,
             environment: environment.name,
             version: 1,
             kekVersion: activeKek.version,
@@ -175,15 +195,23 @@ export async function upsertSecret(
         tx
       );
 
-      return created;
+      return s;
     });
+
+    dispatchProjectWebhooks(project.id, "SECRET_CREATED", {
+      key: created.key,
+      environment: environment.name,
+      version: 1,
+    }).catch(() => undefined);
+
+    return created;
   }
 
   const maxExistingVersion =
     existingSecret.versions[0]?.version ?? existingSecret.currentVersion;
   const nextVersion = maxExistingVersion + 1;
 
-  return prisma.$transaction(async (tx) => {
+  const updated = await prisma.$transaction(async (tx) => {
     await tx.secretVersion.create({
       data: {
         secretId: existingSecret.id,
@@ -193,7 +221,7 @@ export async function upsertSecret(
       },
     });
 
-    const updated = await tx.secret.update({
+    const u = await tx.secret.update({
       where: { id: existingSecret.id },
       data: { currentVersion: nextVersion },
       select: {
@@ -212,9 +240,9 @@ export async function upsertSecret(
         projectId: project.id,
         actor: principal.email,
         action: "SECRET_ROTATED",
-        targetId: updated.id,
+        targetId: u.id,
         metadata: {
-          key: updated.key,
+          key: u.key,
           environment: environment.name,
           fromVersion: existingSecret.currentVersion,
           toVersion: nextVersion,
@@ -225,8 +253,486 @@ export async function upsertSecret(
       tx
     );
 
-    return updated;
+    return u;
   });
+
+  dispatchProjectWebhooks(project.id, "SECRET_ROTATED", {
+    key: updated.key,
+    environment: environment.name,
+    version: nextVersion,
+  }).catch(() => undefined);
+
+  return updated;
+}
+
+/**
+ * Deletes a secret and all its historical versions permanently (audited).
+ */
+export async function deleteSecret(
+  principal: AuthenticatedPrincipal,
+  secretId: string
+) {
+  const secret = await prisma.secret.findUnique({
+    where: { id: secretId },
+    include: {
+      environment: { include: { project: true } },
+    },
+  });
+  if (!secret) {
+    throw new HttpError(404, "Secret not found", "NOT_FOUND");
+  }
+
+  const project = secret.environment.project;
+  assertServiceTokenScope(principal, project.id, secret.environment.name, {
+    isMutation: true,
+  });
+
+  const requiredRole =
+    secret.environment.name === "prod" ? "ADMIN" : "DEVELOPER";
+  await assertOrgRole(principal, project.organizationId, requiredRole);
+
+  await prisma.$transaction(async (tx) => {
+    await tx.secret.delete({ where: { id: secret.id } });
+    await recordAuditEvent(
+      {
+        organizationId: project.organizationId,
+        projectId: project.id,
+        actor: principal.email,
+        action: "SECRET_DELETED",
+        targetId: secret.id,
+        metadata: {
+          key: secret.key,
+          environment: secret.environment.name,
+        },
+      },
+      tx
+    );
+  });
+
+  dispatchProjectWebhooks(project.id, "SECRET_DELETED", {
+    key: secret.key,
+    environment: secret.environment.name,
+  }).catch(() => undefined);
+
+  return { id: secret.id, key: secret.key, deleted: true };
+}
+
+/**
+ * Parses a multi-line `.env` document and imports/updates all keys atomically.
+ */
+export async function bulkImportSecrets(
+  principal: AuthenticatedPrincipal,
+  input: BulkImportSecretsInput
+) {
+  assertServiceTokenScope(principal, input.projectId, input.environment, {
+    isMutation: true,
+  });
+
+  const parsedPairs = parseDotenvContent(input.dotenvContent);
+  const keys = Object.keys(parsedPairs);
+
+  const project = await prisma.project.findUnique({
+    where: { id: input.projectId },
+    include: { environments: true },
+  });
+  if (!project) {
+    throw new HttpError(404, "Project not found", "NOT_FOUND");
+  }
+
+  const requiredRole = input.environment === "prod" ? "ADMIN" : "DEVELOPER";
+  const { organization } = await assertOrgRole(
+    principal,
+    project.organizationId,
+    requiredRole
+  );
+
+  const environment = project.environments.find(
+    (e) => e.name === input.environment
+  );
+  if (!environment) {
+    throw new HttpError(404, "Environment not found", "NOT_FOUND");
+  }
+
+  const existingSecrets = await prisma.secret.findMany({
+    where: { environmentId: environment.id, key: { in: keys } },
+    include: {
+      versions: { orderBy: { version: "desc" }, take: 1 },
+    },
+  });
+  const existingByKey = new Map(existingSecrets.map((s) => [s.key, s]));
+
+  const newKeyCount = keys.filter((k) => !existingByKey.has(k)).length;
+  const currentTotalCount = await prisma.secret.count({
+    where: { environment: { projectId: project.id } },
+  });
+  const quota = PLAN_QUOTAS[organization.planTier];
+
+  if (currentTotalCount + newKeyCount > quota.maxSecretsPerProject) {
+    throw new HttpError(
+      403,
+      `Bulk import exceeds secret limit for ${organization.planTier} tier (${quota.maxSecretsPerProject} max)`,
+      "PLAN_QUOTA_EXCEEDED"
+    );
+  }
+
+  const activeKek = keyring.getActiveKek();
+  let createdCount = 0;
+  let updatedCount = 0;
+  let skippedCount = 0;
+
+  await prisma.$transaction(async (tx) => {
+    for (const key of keys) {
+      const val = parsedPairs[key]!;
+      const existing = existingByKey.get(key);
+
+      if (!existing) {
+        const envPayload = encryptSecret(val, activeKek.hex, activeKek.version);
+        await tx.secret.create({
+          data: {
+            environmentId: environment.id,
+            key,
+            currentVersion: 1,
+            versions: {
+              create: {
+                version: 1,
+                ...envPayload,
+                createdBy: principal.email,
+              },
+            },
+          },
+        });
+        createdCount++;
+      } else if (input.overwrite) {
+        const envPayload = encryptSecret(val, activeKek.hex, activeKek.version);
+        const nextVer =
+          (existing.versions[0]?.version ?? existing.currentVersion) + 1;
+        await tx.secretVersion.create({
+          data: {
+            secretId: existing.id,
+            version: nextVer,
+            ...envPayload,
+            createdBy: principal.email,
+          },
+        });
+        await tx.secret.update({
+          where: { id: existing.id },
+          data: { currentVersion: nextVer },
+        });
+        updatedCount++;
+      } else {
+        skippedCount++;
+      }
+    }
+
+    await recordAuditEvent(
+      {
+        organizationId: organization.id,
+        projectId: project.id,
+        actor: principal.email,
+        action: "SECRETS_BULK_IMPORTED",
+        targetId: environment.id,
+        metadata: {
+          environment: environment.name,
+          createdCount,
+          updatedCount,
+          skippedCount,
+        },
+      },
+      tx
+    );
+  });
+
+  if (updatedCount > 0) {
+    dispatchProjectWebhooks(project.id, "SECRET_ROTATED", {
+      environment: environment.name,
+      bulkUpdatedCount: updatedCount,
+    }).catch(() => undefined);
+  }
+
+  return {
+    environment: environment.name,
+    totalParsed: keys.length,
+    createdCount,
+    updatedCount,
+    skippedCount,
+  };
+}
+
+/**
+ * Exports all secrets in an environment as a resolved `.env` file or JSON map.
+ */
+export async function exportEnvironmentSecrets(
+  principal: AuthenticatedPrincipal,
+  projectId: string,
+  environmentName: EnvironmentName,
+  format: "dotenv" | "json" = "dotenv"
+) {
+  assertServiceTokenScope(principal, projectId, environmentName);
+
+  const project = await prisma.project.findUnique({
+    where: { id: projectId },
+    include: { environments: true },
+  });
+  if (!project) {
+    throw new HttpError(404, "Project not found", "NOT_FOUND");
+  }
+
+  const requiredRole = environmentName === "prod" ? "ADMIN" : "DEVELOPER";
+  await assertOrgRole(principal, project.organizationId, requiredRole);
+
+  const environment = project.environments.find(
+    (e) => e.name === environmentName
+  );
+  if (!environment) {
+    throw new HttpError(404, "Environment not found", "NOT_FOUND");
+  }
+
+  const secrets = await prisma.secret.findMany({
+    where: { environmentId: environment.id },
+    include: { versions: true },
+    orderBy: { key: "asc" },
+  });
+
+  const rawBundle: Record<string, string> = {};
+  for (const s of secrets) {
+    const activeVer = s.versions.find((v) => v.version === s.currentVersion);
+    if (!activeVer) continue;
+    rawBundle[s.key] = decryptSecret(
+      {
+        ciphertext: activeVer.ciphertext,
+        iv: activeVer.iv,
+        authTag: activeVer.authTag,
+        encryptedDek: activeVer.encryptedDek,
+        dekIv: activeVer.dekIv,
+        dekAuthTag: activeVer.dekAuthTag,
+        kekVersion: activeVer.kekVersion,
+      },
+      keyring.getKekForVersion(activeVer.kekVersion)
+    );
+  }
+
+  const resolved = resolveSecretInterpolations(rawBundle);
+  return {
+    environment: environmentName,
+    format,
+    secretCount: Object.keys(resolved).length,
+    secrets: resolved,
+    dotenv: format === "dotenv" ? formatSecretsAsDotenv(resolved) : undefined,
+  };
+}
+
+/**
+ * Cross-Environment Secret Drift Matrix (`dev` vs `staging` vs `prod`)
+ * Compares key presence & version counts without exposing secret plaintexts!
+ */
+export async function compareProjectEnvironments(
+  principal: AuthenticatedPrincipal,
+  projectId: string
+) {
+  assertServiceTokenScope(principal, projectId);
+  const project = await prisma.project.findUnique({
+    where: { id: projectId },
+    include: {
+      environments: {
+        include: {
+          secrets: {
+            select: { key: true, currentVersion: true, updatedAt: true },
+          },
+        },
+      },
+    },
+  });
+
+  if (!project) {
+    throw new HttpError(404, "Project not found", "NOT_FOUND");
+  }
+  await assertOrgRole(principal, project.organizationId, "READER");
+
+  const envMap: Record<
+    EnvironmentName,
+    Map<string, { version: number; updatedAt: Date }>
+  > = {
+    dev: new Map(),
+    staging: new Map(),
+    prod: new Map(),
+  };
+
+  const allKeys = new Set<string>();
+  for (const env of project.environments) {
+    for (const s of env.secrets) {
+      allKeys.add(s.key);
+      envMap[env.name].set(s.key, {
+        version: s.currentVersion,
+        updatedAt: s.updatedAt,
+      });
+    }
+  }
+
+  const sortedKeys = Array.from(allKeys).sort();
+  const missingByEnvironment: Record<EnvironmentName, string[]> = {
+    dev: [],
+    staging: [],
+    prod: [],
+  };
+
+  let inSyncCount = 0;
+  const matrix = sortedKeys.map((key) => {
+    const devInfo = envMap.dev.get(key) ?? null;
+    const stagingInfo = envMap.staging.get(key) ?? null;
+    const prodInfo = envMap.prod.get(key) ?? null;
+
+    if (!devInfo) missingByEnvironment.dev.push(key);
+    if (!stagingInfo) missingByEnvironment.staging.push(key);
+    if (!prodInfo) missingByEnvironment.prod.push(key);
+
+    const presentInAll = Boolean(devInfo && stagingInfo && prodInfo);
+    if (presentInAll) inSyncCount++;
+
+    return {
+      key,
+      presentInAll,
+      dev: devInfo ? { exists: true, version: devInfo.version } : { exists: false },
+      staging: stagingInfo
+        ? { exists: true, version: stagingInfo.version }
+        : { exists: false },
+      prod: prodInfo
+        ? { exists: true, version: prodInfo.version }
+        : { exists: false },
+    };
+  });
+
+  return {
+    projectId: project.id,
+    totalUniqueKeys: sortedKeys.length,
+    inSyncCount,
+    driftCount: sortedKeys.length - inSyncCount,
+    missingByEnvironment,
+    matrix,
+  };
+}
+
+/**
+ * Personal Developer Secret Overrides (local dev sandboxing per user)
+ */
+export async function upsertPersonalSecretOverride(
+  principal: AuthenticatedPrincipal,
+  input: UpsertPersonalOverrideInput
+) {
+  if (principal.authType === "SERVICE_TOKEN") {
+    throw new HttpError(
+      403,
+      "Machine service tokens cannot set personal developer overrides",
+      "FORBIDDEN"
+    );
+  }
+
+  const project = await prisma.project.findUnique({
+    where: { id: input.projectId },
+    include: { environments: true },
+  });
+  if (!project) {
+    throw new HttpError(404, "Project not found", "NOT_FOUND");
+  }
+
+  await assertOrgRole(principal, project.organizationId, "DEVELOPER");
+  const environment = project.environments.find(
+    (e) => e.name === input.environment
+  );
+  if (!environment) {
+    throw new HttpError(404, "Environment not found", "NOT_FOUND");
+  }
+
+  const activeKek = keyring.getActiveKek();
+  const envelope = encryptSecret(input.value, activeKek.hex, activeKek.version);
+
+  const override = await prisma.personalSecretOverride.upsert({
+    where: {
+      environmentId_userId_key: {
+        environmentId: environment.id,
+        userId: principal.userId,
+        key: input.key,
+      },
+    },
+    create: {
+      environmentId: environment.id,
+      userId: principal.userId,
+      key: input.key,
+      ...envelope,
+    },
+    update: {
+      ...envelope,
+    },
+    select: {
+      id: true,
+      environmentId: true,
+      key: true,
+      kekVersion: true,
+      updatedAt: true,
+    },
+  });
+
+  await recordAuditEvent({
+    organizationId: project.organizationId,
+    projectId: project.id,
+    actor: principal.email,
+    action: "PERSONAL_OVERRIDE_SET",
+    targetId: override.id,
+    metadata: {
+      key: override.key,
+      environment: environment.name,
+    },
+  });
+
+  return override;
+}
+
+export async function listPersonalSecretOverrides(
+  principal: AuthenticatedPrincipal,
+  projectId: string,
+  environmentName: EnvironmentName
+) {
+  if (principal.authType === "SERVICE_TOKEN") return [];
+  const project = await prisma.project.findUnique({
+    where: { id: projectId },
+    include: { environments: true },
+  });
+  if (!project) {
+    throw new HttpError(404, "Project not found", "NOT_FOUND");
+  }
+  await assertOrgRole(principal, project.organizationId, "READER");
+
+  const environment = project.environments.find(
+    (e) => e.name === environmentName
+  );
+  if (!environment) {
+    throw new HttpError(404, "Environment not found", "NOT_FOUND");
+  }
+
+  return prisma.personalSecretOverride.findMany({
+    where: { environmentId: environment.id, userId: principal.userId },
+    orderBy: { key: "asc" },
+    select: {
+      id: true,
+      key: true,
+      kekVersion: true,
+      updatedAt: true,
+    },
+  });
+}
+
+export async function deletePersonalSecretOverride(
+  principal: AuthenticatedPrincipal,
+  overrideId: string
+) {
+  const row = await prisma.personalSecretOverride.findUnique({
+    where: { id: overrideId },
+    include: { environment: { include: { project: true } } },
+  });
+  if (!row || row.userId !== principal.userId) {
+    throw new HttpError(404, "Personal override not found", "NOT_FOUND");
+  }
+  await prisma.personalSecretOverride.delete({ where: { id: row.id } });
+  return { id: row.id, deleted: true };
 }
 
 export async function listEnvironmentSecretsMetadata(
@@ -234,6 +740,8 @@ export async function listEnvironmentSecretsMetadata(
   projectId: string,
   environmentName: EnvironmentName
 ) {
+  assertServiceTokenScope(principal, projectId, environmentName);
+
   const project = await prisma.project.findUnique({
     where: { id: projectId },
     include: { environments: true },
@@ -290,8 +798,18 @@ export async function revealSecretValue(
     throw new HttpError(404, "Secret not found", "NOT_FOUND");
   }
 
+  assertServiceTokenScope(
+    principal,
+    secret.environment.project.id,
+    secret.environment.name
+  );
+
   const requiredRole =
-    secret.environment.name === "prod" ? "ADMIN" : "DEVELOPER";
+    principal.authType === "SERVICE_TOKEN"
+      ? "READER"
+      : secret.environment.name === "prod"
+      ? "ADMIN"
+      : "DEVELOPER";
   await assertOrgRole(
     principal,
     secret.environment.project.organizationId,
@@ -359,9 +877,13 @@ export async function rollbackSecretVersion(
     throw new HttpError(404, "Secret not found", "NOT_FOUND");
   }
 
+  const project = secret.environment.project;
+  assertServiceTokenScope(principal, project.id, secret.environment.name, {
+    isMutation: true,
+  });
+
   const requiredRole =
     secret.environment.name === "prod" ? "ADMIN" : "DEVELOPER";
-  const project = secret.environment.project;
   await assertOrgRole(principal, project.organizationId, requiredRole);
 
   const targetRow = await prisma.secretVersion.findUnique({
@@ -381,8 +903,8 @@ export async function rollbackSecretVersion(
     );
   }
 
-  return prisma.$transaction(async (tx) => {
-    const updated = await tx.secret.update({
+  const updated = await prisma.$transaction(async (tx) => {
+    const u = await tx.secret.update({
       where: { id: secret.id },
       data: { currentVersion: input.targetVersion },
       select: {
@@ -411,14 +933,25 @@ export async function rollbackSecretVersion(
       tx
     );
 
-    return updated;
+    return u;
   });
+
+  dispatchProjectWebhooks(project.id, "SECRET_ROTATED", {
+    key: updated.key,
+    environment: secret.environment.name,
+    version: input.targetVersion,
+    operation: "rollback",
+  }).catch(() => undefined);
+
+  return updated;
 }
 
 export async function issueStaticEnvBundleLease(
   principal: AuthenticatedPrincipal,
   input: CreateEnvBundleLeaseInput
 ) {
+  assertServiceTokenScope(principal, input.projectId, input.environment);
+
   const project = await prisma.project.findUnique({
     where: { id: input.projectId },
     include: { environments: true },
@@ -427,7 +960,12 @@ export async function issueStaticEnvBundleLease(
     throw new HttpError(404, "Project not found", "NOT_FOUND");
   }
 
-  const requiredRole = input.environment === "prod" ? "ADMIN" : "DEVELOPER";
+  const requiredRole =
+    principal.authType === "SERVICE_TOKEN"
+      ? "READER"
+      : input.environment === "prod"
+      ? "ADMIN"
+      : "DEVELOPER";
   const { organization } = await assertOrgRole(
     principal,
     project.organizationId,
@@ -455,11 +993,11 @@ export async function issueStaticEnvBundleLease(
     include: { versions: true },
   });
 
-  const bundle: Record<string, string> = {};
+  const rawBundle: Record<string, string> = {};
   for (const s of secrets) {
     const activeVer = s.versions.find((v) => v.version === s.currentVersion);
     if (!activeVer) continue;
-    bundle[s.key] = decryptSecret(
+    rawBundle[s.key] = decryptSecret(
       {
         ciphertext: activeVer.ciphertext,
         iv: activeVer.iv,
@@ -473,6 +1011,37 @@ export async function issueStaticEnvBundleLease(
     );
   }
 
+  // Merge Personal Developer Overrides when applicable
+  let appliedOverridesCount = 0;
+  if (
+    principal.authType !== "SERVICE_TOKEN" &&
+    input.includePersonalOverrides !== false
+  ) {
+    const overrides = await prisma.personalSecretOverride.findMany({
+      where: { environmentId: environment.id, userId: principal.userId },
+    });
+    for (const ov of overrides) {
+      rawBundle[ov.key] = decryptSecret(
+        {
+          ciphertext: ov.ciphertext,
+          iv: ov.iv,
+          authTag: ov.authTag,
+          encryptedDek: ov.encryptedDek,
+          dekIv: ov.dekIv,
+          dekAuthTag: ov.dekAuthTag,
+          kekVersion: ov.kekVersion,
+        },
+        keyring.getKekForVersion(ov.kekVersion)
+      );
+      appliedOverridesCount++;
+    }
+  }
+
+  const finalBundle =
+    input.interpolate !== false
+      ? resolveSecretInterpolations(rawBundle)
+      : rawBundle;
+
   const lease = await prisma.lease.create({
     data: {
       organizationId: organization.id,
@@ -484,6 +1053,8 @@ export async function issueStaticEnvBundleLease(
       status: "ACTIVE",
       issuedTo: input.issuedTo ?? principal.email,
       ttlSeconds: effectiveTtlSeconds,
+      heartbeatIntervalSeconds: input.heartbeatIntervalSeconds ?? null,
+      lastHeartbeatAt: input.heartbeatIntervalSeconds ? new Date() : null,
       expiresAt,
     },
   });
@@ -500,7 +1071,8 @@ export async function issueStaticEnvBundleLease(
     metadata: {
       leaseType: "STATIC_ENV_BUNDLE",
       environment: environment.name,
-      secretCount: Object.keys(bundle).length,
+      secretCount: Object.keys(finalBundle).length,
+      appliedOverridesCount,
       ttlSeconds: effectiveTtlSeconds,
       cappedByPolicy,
     },
@@ -508,7 +1080,8 @@ export async function issueStaticEnvBundleLease(
 
   return {
     lease,
-    secrets: bundle,
+    secrets: finalBundle,
+    appliedOverridesCount,
     ttlSeconds: effectiveTtlSeconds,
     cappedByPolicy,
     expiresAt: expiresAt.toISOString(),
@@ -516,14 +1089,19 @@ export async function issueStaticEnvBundleLease(
 }
 
 /**
- * Re-wraps every per-secret DEK and database-target DEK in an organization
- * under a brand-new Master KEK version without ever decrypting secret ciphertexts.
+ * Re-wraps every per-secret DEK, personal override DEK, webhook signing DEK,
+ * and database-target DEK in an organization under a brand-new Master KEK
+ * version without ever decrypting secret ciphertexts.
  */
 export async function rotateOrganizationMasterKek(
   principal: AuthenticatedPrincipal,
   organizationId: string,
   input: RotateMasterKekInput
 ) {
+  if (principal.authType === "SERVICE_TOKEN") {
+    throw new HttpError(403, "Service tokens cannot rotate Master KEKs", "FORBIDDEN");
+  }
+
   const { organization } = await assertOrgRole(principal, organizationId, "OWNER");
   const quota = PLAN_QUOTAS[organization.planTier];
 
@@ -540,40 +1118,34 @@ export async function rotateOrganizationMasterKek(
 
   const secretVersions = await prisma.secretVersion.findMany({
     where: {
-      secret: {
-        environment: {
-          project: { organizationId },
-        },
-      },
+      secret: { environment: { project: { organizationId } } },
       kekVersion: { lt: newVersion },
     },
   });
 
-  const dbTargets = await prisma.databaseTarget.findMany({
+  const personalOverrides = await prisma.personalSecretOverride.findMany({
     where: {
-      project: { organizationId },
+      environment: { project: { organizationId } },
       kekVersion: { lt: newVersion },
     },
+  });
+
+  const webhooks = await prisma.projectWebhook.findMany({
+    where: { organizationId, kekVersion: { lt: newVersion } },
+  });
+
+  const dbTargets = await prisma.databaseTarget.findMany({
+    where: { project: { organizationId }, kekVersion: { lt: newVersion } },
   });
 
   await prisma.$transaction(async (tx) => {
     for (const sv of secretVersions) {
-      const oldKekHex = keyring.getKekForVersion(sv.kekVersion);
       const rewrapped = rotateEnvelopeKek(
-        {
-          ciphertext: sv.ciphertext,
-          iv: sv.iv,
-          authTag: sv.authTag,
-          encryptedDek: sv.encryptedDek,
-          dekIv: sv.dekIv,
-          dekAuthTag: sv.dekAuthTag,
-          kekVersion: sv.kekVersion,
-        },
-        oldKekHex,
+        sv,
+        keyring.getKekForVersion(sv.kekVersion),
         newKekHex,
         newVersion
       );
-
       await tx.secretVersion.update({
         where: { id: sv.id },
         data: {
@@ -585,23 +1157,49 @@ export async function rotateOrganizationMasterKek(
       });
     }
 
-    for (const dt of dbTargets) {
-      const oldKekHex = keyring.getKekForVersion(dt.kekVersion);
+    for (const ov of personalOverrides) {
       const rewrapped = rotateEnvelopeKek(
-        {
-          ciphertext: dt.ciphertext,
-          iv: dt.iv,
-          authTag: dt.authTag,
-          encryptedDek: dt.encryptedDek,
-          dekIv: dt.dekIv,
-          dekAuthTag: dt.dekAuthTag,
-          kekVersion: dt.kekVersion,
-        },
-        oldKekHex,
+        ov,
+        keyring.getKekForVersion(ov.kekVersion),
         newKekHex,
         newVersion
       );
+      await tx.personalSecretOverride.update({
+        where: { id: ov.id },
+        data: {
+          encryptedDek: rewrapped.encryptedDek,
+          dekIv: rewrapped.dekIv,
+          dekAuthTag: rewrapped.dekAuthTag,
+          kekVersion: rewrapped.kekVersion,
+        },
+      });
+    }
 
+    for (const wh of webhooks) {
+      const rewrapped = rotateEnvelopeKek(
+        wh,
+        keyring.getKekForVersion(wh.kekVersion),
+        newKekHex,
+        newVersion
+      );
+      await tx.projectWebhook.update({
+        where: { id: wh.id },
+        data: {
+          encryptedDek: rewrapped.encryptedDek,
+          dekIv: rewrapped.dekIv,
+          dekAuthTag: rewrapped.dekAuthTag,
+          kekVersion: rewrapped.kekVersion,
+        },
+      });
+    }
+
+    for (const dt of dbTargets) {
+      const rewrapped = rotateEnvelopeKek(
+        dt,
+        keyring.getKekForVersion(dt.kekVersion),
+        newKekHex,
+        newVersion
+      );
       await tx.databaseTarget.update({
         where: { id: dt.id },
         data: {
@@ -623,6 +1221,8 @@ export async function rotateOrganizationMasterKek(
           previousKekVersion: previousVersion,
           newKekVersion: newVersion,
           rotatedSecretVersions: secretVersions.length,
+          rotatedPersonalOverrides: personalOverrides.length,
+          rotatedWebhooks: webhooks.length,
           rotatedDatabaseTargets: dbTargets.length,
         },
       },
@@ -635,6 +1235,8 @@ export async function rotateOrganizationMasterKek(
     previousKekVersion: previousVersion,
     newKekVersion: newVersion,
     rotatedSecretVersions: secretVersions.length,
+    rotatedPersonalOverrides: personalOverrides.length,
+    rotatedWebhooks: webhooks.length,
     rotatedDatabaseTargets: dbTargets.length,
   };
 }

@@ -1,50 +1,22 @@
 import { Router } from "express";
-import {
-  ExecuteSandboxQuerySchema,
-  IssueSandboxLeaseSchema,
-} from "@aegislease/shared";
-import { z } from "zod";
 import { asyncHandler } from "../../utils/async-handler";
-import {
-  executePublicSandboxQuery,
-  getPublicSandboxAuditTrail,
-  issuePublicSandboxLease,
-  killPublicSandboxLease,
-} from "./sandbox.service";
+import * as sandboxController from "./sandbox.controller";
 
 export const sandboxRouter = Router();
 
 sandboxRouter.post(
   "/sandbox/lease",
-  asyncHandler(async (req, res) => {
-    const input = IssueSandboxLeaseSchema.parse(req.body ?? {});
-    const created = await issuePublicSandboxLease(input, req.ip ?? "local");
-    res.status(201).json(created);
-  })
+  asyncHandler(sandboxController.handleIssueSandboxLease)
 );
-
 sandboxRouter.post(
   "/sandbox/query",
-  asyncHandler(async (req, res) => {
-    const input = ExecuteSandboxQuerySchema.parse(req.body);
-    const result = await executePublicSandboxQuery(input, req.ip ?? "local");
-    res.json(result);
-  })
+  asyncHandler(sandboxController.handleExecuteSandboxQuery)
 );
-
 sandboxRouter.post(
   "/sandbox/leases/:leaseId/kill",
-  asyncHandler(async (req, res) => {
-    const leaseId = z.string().uuid().parse(req.params.leaseId);
-    const revoked = await killPublicSandboxLease(leaseId, req.ip ?? "local");
-    res.json(revoked);
-  })
+  asyncHandler(sandboxController.handleKillSandboxLease)
 );
-
 sandboxRouter.get(
   "/sandbox/audit",
-  asyncHandler(async (_req, res) => {
-    const audit = await getPublicSandboxAuditTrail();
-    res.json(audit);
-  })
+  asyncHandler(sandboxController.handleGetSandboxAuditTrail)
 );

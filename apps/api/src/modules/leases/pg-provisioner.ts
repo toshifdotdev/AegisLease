@@ -217,3 +217,37 @@ export async function revokeDynamicPostgresRole(
     await client.end().catch(() => undefined);
   }
 }
+
+/**
+ * Updates `VALID UNTIL` on an active leased PostgreSQL role during lease renewal.
+ */
+export async function extendDynamicPostgresRoleExpiry(params: {
+  adminUrl: string;
+  roleName: string;
+  newExpiresAt: Date;
+}): Promise<void> {
+  if (!ROLE_NAME_REGEX.test(params.roleName)) {
+    throw new Error(`Invalid dynamic lease role name: ${params.roleName}`);
+  }
+
+  const quotedRole = quoteIdent(params.roleName);
+  const validUntilLiteral = quoteLiteral(params.newExpiresAt.toISOString());
+
+  const client = new Client({
+    connectionString: params.adminUrl,
+    connectionTimeoutMillis: 5000,
+  });
+
+  await client.connect();
+  try {
+    await client.query("SELECT pg_advisory_lock($1);", [DDL_ADVISORY_LOCK_KEY]);
+    await client.query(
+      `ALTER ROLE ${quotedRole} VALID UNTIL ${validUntilLiteral};`
+    );
+  } finally {
+    await client
+      .query("SELECT pg_advisory_unlock($1);", [DDL_ADVISORY_LOCK_KEY])
+      .catch(() => undefined);
+    await client.end().catch(() => undefined);
+  }
+}

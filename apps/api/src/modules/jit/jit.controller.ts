@@ -1,0 +1,52 @@
+import type { Request, Response } from "express";
+import {
+  CreateAccessRequestSchema,
+  ReviewAccessRequestSchema,
+} from "@aegislease/shared";
+import { z } from "zod";
+import { getRequiredPrincipal } from "../auth/auth.middleware";
+import * as jitService from "./jit.service";
+
+export async function handleCreateAccessRequest(req: Request, res: Response) {
+  const input = CreateAccessRequestSchema.parse(req.body);
+  const created = await jitService.createAccessRequest(
+    getRequiredPrincipal(req),
+    input
+  );
+  res.status(201).json(created);
+}
+
+export async function handleListProjectAccessRequests(
+  req: Request,
+  res: Response
+) {
+  const projectId = z.string().uuid().parse(req.params.projectId);
+  const requests = await jitService.listProjectAccessRequests(
+    getRequiredPrincipal(req),
+    projectId
+  );
+  res.json({ accessRequests: requests });
+}
+
+export async function handleReviewAccessRequest(req: Request, res: Response) {
+  const requestId = z.string().uuid().parse(req.params.requestId);
+  const input = ReviewAccessRequestSchema.parse(req.body);
+  const reviewed = await jitService.reviewAccessRequest(
+    getRequiredPrincipal(req),
+    requestId,
+    input
+  );
+  res.json(reviewed);
+}
+
+export async function handleClaimAccessRequestCredentials(
+  req: Request,
+  res: Response
+) {
+  const requestId = z.string().uuid().parse(req.params.requestId);
+  const claimed = await jitService.claimApprovedAccessRequestCredentials(
+    getRequiredPrincipal(req),
+    requestId
+  );
+  res.json(claimed);
+}

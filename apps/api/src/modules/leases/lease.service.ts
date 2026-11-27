@@ -3,6 +3,7 @@ import {
   type CreateLeaseInput,
   type CreateProjectInput,
   type RegisterDatabaseTargetInput,
+  type RenewLeaseInput,
 } from "@aegislease/shared";
 import { prisma } from "../../config/prisma";
 import {
@@ -14,6 +15,7 @@ import { HttpError } from "../../utils/http-error";
 import { recordAuditEvent } from "../audit/audit.service";
 import {
   assertOrgRole,
+  assertServiceTokenScope,
   type AuthenticatedPrincipal,
 } from "../auth/auth.middleware";
 import { decryptSecret, encryptSecret } from "../crypto/envelope";
@@ -22,7 +24,9 @@ import {
   cancelScheduledLeaseExpiryJob,
   scheduleLeaseExpiryJob,
 } from "../reaper/reaper.queue";
+import { dispatchProjectWebhooks } from "../webhooks/webhook.service";
 import {
+  extendDynamicPostgresRoleExpiry,
   generatePostgresLeaseCredentials,
   provisionDynamicPostgresRole,
   revokeDynamicPostgresRole,
@@ -33,6 +37,10 @@ export async function createProject(
   principal: AuthenticatedPrincipal,
   input: CreateProjectInput
 ) {
+  if (principal.authType === "SERVICE_TOKEN") {
+    throw new HttpError(403, "Service tokens cannot create projects", "FORBIDDEN");
+  }
+
   const { organization } = await assertOrgRole(
     principal,
     input.organizationId,
@@ -104,6 +112,10 @@ export async function registerDatabaseTarget(
   principal: AuthenticatedPrincipal,
   input: RegisterDatabaseTargetInput
 ) {
+  assertServiceTokenScope(principal, input.projectId, undefined, {
+    isMutation: true,
+  });
+
   const project = await prisma.project.findUnique({
     where: { id: input.projectId },
   });
@@ -184,8 +196,13 @@ export async function registerDatabaseTarget(
 
 export async function issueDynamicPostgresLease(
   principal: AuthenticatedPrincipal,
-  input: CreateLeaseInput
+  input: CreateLeaseInput,
+  options?: { bypassProdWriteRbac?: boolean }
 ) {
+  assertServiceTokenScope(principal, input.projectId, input.environment, {
+    requiresDynamicDb: true,
+  });
+
   const project = await prisma.project.findUnique({
     where: { id: input.projectId },
     include: { environments: true },
@@ -200,24 +217,33 @@ export async function issueDynamicPostgresLease(
     "READER"
   );
 
-  // Enforce RBAC boundaries on scope and environment
-  if (membership.role === "READER" && input.scope !== "READ_ONLY") {
+  if (principal.authType === "SERVICE_TOKEN" && input.scope !== "READ_ONLY") {
     throw new HttpError(
       403,
-      "READER role can only request READ_ONLY database leases",
-      "INSUFFICIENT_ROLE"
+      "CI/CD service tokens can only provision READ_ONLY database leases",
+      "FORBIDDEN_SERVICE_TOKEN_SCOPE"
     );
   }
-  if (
-    input.environment === "prod" &&
-    input.scope === "READ_WRITE" &&
-    membership.role === "DEVELOPER"
-  ) {
-    throw new HttpError(
-      403,
-      "DEVELOPER role cannot request READ_WRITE leases in prod (requires ADMIN or OWNER)",
-      "INSUFFICIENT_ROLE"
-    );
+
+  if (!options?.bypassProdWriteRbac) {
+    if (membership.role === "READER" && input.scope !== "READ_ONLY") {
+      throw new HttpError(
+        403,
+        "READER role can only request READ_ONLY database leases",
+        "INSUFFICIENT_ROLE"
+      );
+    }
+    if (
+      input.environment === "prod" &&
+      input.scope === "READ_WRITE" &&
+      membership.role === "DEVELOPER"
+    ) {
+      throw new HttpError(
+        403,
+        "DEVELOPER role cannot request READ_WRITE leases in prod directly — submit a JIT Access Request instead",
+        "INSUFFICIENT_ROLE"
+      );
+    }
   }
 
   const environment = project.environments.find(
@@ -290,6 +316,8 @@ export async function issueDynamicPostgresLease(
       pgRoleName: creds.roleName,
       issuedTo: input.issuedTo ?? principal.email,
       ttlSeconds: effectiveTtlSeconds,
+      heartbeatIntervalSeconds: input.heartbeatIntervalSeconds ?? null,
+      lastHeartbeatAt: input.heartbeatIntervalSeconds ? new Date() : null,
       expiresAt,
     },
   });
@@ -308,6 +336,7 @@ export async function issueDynamicPostgresLease(
       scope: lease.scope,
       environment: environment.name,
       ttlSeconds: effectiveTtlSeconds,
+      heartbeatIntervalSeconds: input.heartbeatIntervalSeconds ?? null,
       cappedByPolicy,
       expiresAt: expiresAt.toISOString(),
     },
@@ -327,9 +356,138 @@ export async function issueDynamicPostgresLease(
 }
 
 /**
- * Idempotent revocation/expiration handler invoked by BullMQ reaper,
- * 60s drift reconciler, CLI Ctrl+C exit, and manual revoke endpoints.
+ * Records a live client heartbeat for Dead-Man's Switch leases.
  */
+export async function recordLeaseHeartbeat(
+  principal: AuthenticatedPrincipal,
+  leaseId: string
+) {
+  const lease = await prisma.lease.findUnique({ where: { id: leaseId } });
+  if (!lease) {
+    throw new HttpError(404, "Lease not found", "NOT_FOUND");
+  }
+  if (lease.status !== "ACTIVE") {
+    throw new HttpError(409, `Lease is already ${lease.status}`, "LEASE_INACTIVE");
+  }
+
+  if (lease.createdByUserId !== principal.userId) {
+    await assertOrgRole(principal, lease.organizationId, "ADMIN");
+  }
+
+  const now = new Date();
+  await prisma.lease.update({
+    where: { id: lease.id },
+    data: { lastHeartbeatAt: now },
+  });
+
+  return {
+    leaseId: lease.id,
+    lastHeartbeatAt: now.toISOString(),
+    expiresAt: lease.expiresAt.toISOString(),
+  };
+}
+
+/**
+ * Extends an active lease's TTL (capped by environment & plan max TTL policies)
+ * and updates `ALTER ROLE ... VALID UNTIL` on PostgreSQL if dynamic.
+ */
+export async function renewActiveLease(
+  principal: AuthenticatedPrincipal,
+  leaseId: string,
+  input: RenewLeaseInput
+) {
+  const lease = await prisma.lease.findUnique({
+    where: { id: leaseId },
+    include: {
+      environment: true,
+      databaseTarget: true,
+      organization: true,
+    },
+  });
+
+  if (!lease) {
+    throw new HttpError(404, "Lease not found", "NOT_FOUND");
+  }
+  if (lease.status !== "ACTIVE" || lease.expiresAt.getTime() <= Date.now()) {
+    throw new HttpError(409, "Cannot renew an expired or revoked lease", "LEASE_INACTIVE");
+  }
+
+  if (lease.createdByUserId !== principal.userId) {
+    await assertOrgRole(principal, lease.organizationId, "ADMIN");
+  } else {
+    await assertOrgRole(principal, lease.organizationId, "READER");
+  }
+
+  const planQuota = PLAN_QUOTAS[lease.organization.planTier];
+  const maxAllowedWindowSec = Math.min(
+    lease.environment.maxLeaseTtlSeconds,
+    lease.databaseTarget?.maxLeaseTtlSeconds ?? Number.MAX_SAFE_INTEGER,
+    planQuota.maxLeaseTtlSeconds
+  );
+
+  const nowMs = Date.now();
+  const desiredExpiresMs =
+    Math.max(nowMs, lease.expiresAt.getTime()) + input.additionalSeconds * 1000;
+  const maxAllowedExpiresMs = nowMs + maxAllowedWindowSec * 1000;
+  const finalExpiresAt = new Date(Math.min(desiredExpiresMs, maxAllowedExpiresMs));
+  const newRemainingSec = Math.max(
+    5,
+    Math.ceil((finalExpiresAt.getTime() - nowMs) / 1000)
+  );
+
+  if (lease.pgRoleName && lease.databaseTarget) {
+    const adminUrl = decryptSecret(
+      {
+        ciphertext: lease.databaseTarget.ciphertext,
+        iv: lease.databaseTarget.iv,
+        authTag: lease.databaseTarget.authTag,
+        encryptedDek: lease.databaseTarget.encryptedDek,
+        dekIv: lease.databaseTarget.dekIv,
+        dekAuthTag: lease.databaseTarget.dekAuthTag,
+        kekVersion: lease.databaseTarget.kekVersion,
+      },
+      keyring.getKekForVersion(lease.databaseTarget.kekVersion)
+    );
+
+    await extendDynamicPostgresRoleExpiry({
+      adminUrl,
+      roleName: lease.pgRoleName,
+      newExpiresAt: finalExpiresAt,
+    });
+  }
+
+  const updated = await prisma.lease.update({
+    where: { id: lease.id },
+    data: {
+      expiresAt: finalExpiresAt,
+      ttlSeconds: newRemainingSec,
+      lastHeartbeatAt: lease.heartbeatIntervalSeconds ? new Date() : lease.lastHeartbeatAt,
+    },
+  });
+
+  await registerActiveLeaseInRedis(lease.id, newRemainingSec);
+  await scheduleLeaseExpiryJob(lease.id, newRemainingSec * 1000);
+
+  await recordAuditEvent({
+    organizationId: lease.organizationId,
+    projectId: lease.projectId,
+    actor: principal.email,
+    action: "LEASE_RENEWED",
+    targetId: lease.id,
+    metadata: {
+      pgRoleName: lease.pgRoleName,
+      newExpiresAt: finalExpiresAt.toISOString(),
+      newRemainingSeconds: newRemainingSec,
+    },
+  });
+
+  return {
+    lease: updated,
+    expiresAt: finalExpiresAt.toISOString(),
+    remainingSeconds: newRemainingSec,
+  };
+}
+
 export async function reapOrRevokeLease(
   leaseId: string,
   finalStatus: "EXPIRED" | "REVOKED",
@@ -345,7 +503,6 @@ export async function reapOrRevokeLease(
     return { id: leaseId, alreadyInactive: true };
   }
 
-  // Mark revoked immediately in Redis (<1ms O(1) lookup)
   await markLeaseRevokedInRedis(lease.id);
 
   let pgRevokeResult = { dropped: false, terminatedSessions: 0 };
@@ -384,11 +541,13 @@ export async function reapOrRevokeLease(
   });
 
   if (updateRes.count > 0) {
+    const auditAction =
+      finalStatus === "EXPIRED" ? "LEASE_EXPIRED" : "LEASE_REVOKED";
     await recordAuditEvent({
       organizationId: lease.organizationId,
       projectId: lease.projectId,
       actor,
-      action: finalStatus === "EXPIRED" ? "LEASE_EXPIRED" : "LEASE_REVOKED",
+      action: auditAction,
       targetId: lease.id,
       metadata: {
         pgRoleName: lease.pgRoleName,
@@ -396,6 +555,14 @@ export async function reapOrRevokeLease(
         ...pgRevokeResult,
       },
     });
+
+    if (finalStatus === "REVOKED") {
+      dispatchProjectWebhooks(lease.projectId, "LEASE_REVOKED", {
+        leaseId: lease.id,
+        pgRoleName: lease.pgRoleName,
+        reason,
+      }).catch(() => undefined);
+    }
   }
 
   return {
@@ -415,7 +582,6 @@ export async function revokeSingleLeaseByUser(
     throw new HttpError(404, "Lease not found", "NOT_FOUND");
   }
 
-  // Owner of the lease can revoke their own CLI session (e.g. Ctrl+C); others need ADMIN+
   if (lease.createdByUserId === principal.userId) {
     await assertOrgRole(principal, lease.organizationId, "READER");
   } else {
@@ -425,20 +591,18 @@ export async function revokeSingleLeaseByUser(
   return reapOrRevokeLease(lease.id, "REVOKED", principal.email, reason);
 }
 
-export async function triggerProjectKillSwitch(
-  principal: AuthenticatedPrincipal,
+/**
+ * Internal reusable Kill-Switch engine invoked by manual Admin action
+ * OR automatically by Canary Tripwire intrusion detection.
+ */
+export async function executeProjectKillSwitchInternal(
   projectId: string,
-  reason = "emergency_kill_switch"
+  organizationId: string,
+  actor: string,
+  reason: string
 ) {
-  const project = await prisma.project.findUnique({ where: { id: projectId } });
-  if (!project) {
-    throw new HttpError(404, "Project not found", "NOT_FOUND");
-  }
-
-  await assertOrgRole(principal, project.organizationId, "ADMIN");
-
   const activeLeases = await prisma.lease.findMany({
-    where: { projectId: project.id, status: "ACTIVE" },
+    where: { projectId, status: "ACTIVE" },
     select: { id: true },
   });
 
@@ -446,34 +610,62 @@ export async function triggerProjectKillSwitch(
   await markLeasesRevokedInRedisBulk(leaseIds);
 
   const results = await Promise.all(
-    leaseIds.map((id) =>
-      reapOrRevokeLease(id, "REVOKED", principal.email, reason)
-    )
+    leaseIds.map((id) => reapOrRevokeLease(id, "REVOKED", actor, reason))
   );
 
   await recordAuditEvent({
-    organizationId: project.organizationId,
-    projectId: project.id,
-    actor: principal.email,
+    organizationId,
+    projectId,
+    actor,
     action: "KILL_SWITCH_TRIGGERED",
-    targetId: project.id,
+    targetId: projectId,
     metadata: {
       revokedLeaseCount: results.length,
       reason,
     },
   });
 
+  dispatchProjectWebhooks(projectId, "KILL_SWITCH_TRIGGERED", {
+    revokedLeaseCount: results.length,
+    actor,
+    reason,
+  }).catch(() => undefined);
+
   return {
-    projectId: project.id,
+    projectId,
     revokedCount: results.length,
     leases: results,
   };
+}
+
+export async function triggerProjectKillSwitch(
+  principal: AuthenticatedPrincipal,
+  projectId: string,
+  reason = "emergency_kill_switch"
+) {
+  assertServiceTokenScope(principal, projectId, undefined, { isMutation: true });
+
+  const project = await prisma.project.findUnique({ where: { id: projectId } });
+  if (!project) {
+    throw new HttpError(404, "Project not found", "NOT_FOUND");
+  }
+
+  await assertOrgRole(principal, project.organizationId, "ADMIN");
+
+  return executeProjectKillSwitchInternal(
+    project.id,
+    project.organizationId,
+    principal.email,
+    reason
+  );
 }
 
 export async function listProjectLeases(
   principal: AuthenticatedPrincipal,
   projectId: string
 ) {
+  assertServiceTokenScope(principal, projectId);
+
   const project = await prisma.project.findUnique({ where: { id: projectId } });
   if (!project) {
     throw new HttpError(404, "Project not found", "NOT_FOUND");
