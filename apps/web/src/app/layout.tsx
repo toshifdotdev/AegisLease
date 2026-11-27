@@ -62,6 +62,8 @@ export default function RootLayout({
 }: {
   children: React.ReactNode;
 }) {
+  const initThemeScript = `(function(){try{var p=new URLSearchParams(location.search).get('theme');var m={'1':'monochrome','2':'blueprint','3':'editorial','4':'bento'};var v=(p&&(m[p]||p))||localStorage.getItem('aegis_design_v2');if(v&&['monochrome','blueprint','editorial','bento'].indexOf(v)!==-1){document.documentElement.setAttribute('data-design',v);}}catch(e){}})();`;
+
   return (
     <html
       lang="en"
@@ -69,6 +71,9 @@ export default function RootLayout({
       className={`${jakarta.variable} ${jetbrainsMono.variable} ${spaceGrotesk.variable} ${ibmPlexMono.variable} ${instrumentSerif.variable} ${newsreader.variable}`}
       suppressHydrationWarning
     >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: initThemeScript }} />
+      </head>
       <body className="min-h-screen bg-canvas font-sans text-ink selection:bg-accent selection:text-accentFg">
         <DesignProvider>{children}</DesignProvider>
       </body>

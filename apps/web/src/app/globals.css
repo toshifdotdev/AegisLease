@@ -3,10 +3,36 @@
 @tailwind utilities;
 
 /* ==========================================================================
-   01 // BLUEPRINT SPEC (Oxide Computer / Teenage Engineering / Industrial)
+   DEFAULT / 01 // MONOCHROME NOIR (Resend / Cursor / Raycast Studio Craft)
+   Placed FIRST on :root so html[data-design="..."] always wins specificity!
+   ========================================================================== */
+:root,
+html[data-design="monochrome"] {
+  --bg-canvas: #000000;
+  --bg-surface: #09090b;
+  --bg-elevated: #121215;
+  --bg-code: #050507;
+  --border-subtle: rgba(255, 255, 255, 0.09);
+  --border-strong: rgba(255, 255, 255, 0.22);
+  --text-primary: #f4f4f6;
+  --text-secondary: #a1a1aa;
+  --text-muted: #63636b;
+  --accent-primary: #f4f4f6;
+  --accent-hover: #ffffff;
+  --accent-fg: #050507;
+  --accent-soft: rgba(255, 255, 255, 0.07);
+  --radius-card: 0.75rem;
+  --radius-btn: 9999px;
+  --font-sans: var(--font-jakarta);
+  --font-mono: var(--font-jetbrains);
+  --font-display: var(--font-instrument);
+}
+
+/* ==========================================================================
+   02 // BLUEPRINT SPEC (Oxide Computer / Teenage Engineering / Industrial)
    Archival drafting paper, 0px razor corners, safety vermilion, Plex Mono
    ========================================================================== */
-[data-design="blueprint"] {
+html[data-design="blueprint"] {
   --bg-canvas: #f2efe9;
   --bg-surface: #faf8f4;
   --bg-elevated: #e8e3d9;
@@ -28,36 +54,10 @@
 }
 
 /* ==========================================================================
-   02 // MONOCHROME NOIR (Resend / Cursor / Raycast Studio Craft)
-   Pure #000000 void, silver type, Instrument Serif italics, specular catchlight
-   ========================================================================== */
-:root,
-[data-design="monochrome"] {
-  --bg-canvas: #000000;
-  --bg-surface: #09090b;
-  --bg-elevated: #121215;
-  --bg-code: #050507;
-  --border-subtle: rgba(255, 255, 255, 0.09);
-  --border-strong: rgba(255, 255, 255, 0.2);
-  --text-primary: #f4f4f6;
-  --text-secondary: #a1a1aa;
-  --text-muted: #63636b;
-  --accent-primary: #f4f4f6;
-  --accent-hover: #ffffff;
-  --accent-fg: #050507;
-  --accent-soft: rgba(255, 255, 255, 0.07);
-  --radius-card: 0.75rem;
-  --radius-btn: 9999px;
-  --font-sans: var(--font-jakarta);
-  --font-mono: var(--font-jetbrains);
-  --font-display: var(--font-instrument);
-}
-
-/* ==========================================================================
    03 // EDITORIAL PRESS (Anthropic / Ramp / Stripe Press Warm Literary)
    Oatmeal linen canvas, Newsreader serif headlines, deep forest-pine & brass
    ========================================================================== */
-[data-design="editorial"] {
+html[data-design="editorial"] {
   --bg-canvas: #faf7f2;
   --bg-surface: #ffffff;
   --bg-elevated: #f2ede4;
@@ -82,7 +82,7 @@
    04 // KINETIC BENTO (Clerk / Fey / Linear Spotlight Graphite & Amber)
    Graphite onyx, cursor-reactive radial border illumination, warm amber gold
    ========================================================================== */
-[data-design="bento"] {
+html[data-design="bento"] {
   --bg-canvas: #0b0b0e;
   --bg-surface: #121318;
   --bg-elevated: #191b22;
@@ -114,13 +114,11 @@ body {
   font-family: var(--font-display), Georgia, serif;
 }
 
-/* Top specular glass edge highlight for Monochrome Noir & Bento */
 .specular-card {
   position: relative;
   box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.12);
 }
 
-/* Industrial Blueprint corner crosshairs */
 .blueprint-crosshair {
   position: relative;
 }
@@ -143,7 +141,6 @@ body {
   right: -4px;
 }
 
-/* Subtle film grain texture */
 .film-grain {
   background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.035'/%3E%3C/svg%3E");
 }
