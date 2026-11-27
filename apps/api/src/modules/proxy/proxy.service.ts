@@ -63,7 +63,7 @@ end
 local allowedPrefixes = redis.call("HGET", proxyKey, "allowedPrefixes") or "/"
 if allowedPrefixes ~= "/" then
   local matched = false
-  for prefix in string.gmatch(allowedPrefixes, "[^\n]+") do
+  for prefix in string.gmatch(allowedPrefixes, "[^\\n]+") do
     if prefix == "/" or string.sub(reqPath, 1, string.len(prefix)) == prefix then
       matched = true
       break
