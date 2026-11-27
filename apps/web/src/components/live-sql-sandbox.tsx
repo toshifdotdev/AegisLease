@@ -1,17 +1,8 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import {
-  Database,
-  Play,
-  ShieldAlert,
-  Clock,
-  CheckCircle2,
-  XCircle,
-  Link2,
-  RefreshCw,
-} from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import { useDesign } from "@/components/design-provider";
 
 interface SandboxLease {
   leaseId: string;
@@ -51,13 +42,35 @@ interface SandboxAuditResponse {
   }>;
 }
 
+const PRESETS = [
+  {
+    tag: "SELECT",
+    label: "Read customer MRR",
+    sql: "SELECT id, company_name, plan_tier, mrr_usd FROM customers ORDER BY mrr_usd DESC;",
+  },
+  {
+    tag: "JOIN",
+    label: "Join invoices",
+    sql: "SELECT c.company_name, p.invoice_code, p.status, p.amount_usd FROM payment_events p JOIN customers c ON c.id = p.customer_id;",
+  },
+  {
+    tag: "DENIED",
+    label: "Attempt DELETE",
+    sql: "DELETE FROM customers WHERE id = 1;",
+  },
+  {
+    tag: "DENIED",
+    label: "Attempt DROP TABLE",
+    sql: "DROP TABLE customers;",
+  },
+];
+
 export function LiveSqlSandbox() {
+  const { design } = useDesign();
   const [lease, setLease] = useState<SandboxLease | null>(null);
   const [secondsLeft, setSecondsLeft] = useState<number>(0);
   const [revoked, setRevoked] = useState(false);
-  const [sql, setSql] = useState(
-    "SELECT id, company_name, plan_tier, mrr_usd FROM customers ORDER BY mrr_usd DESC;"
-  );
+  const [sql, setSql] = useState(PRESETS[0]!.sql);
   const [queryResult, setQueryResult] = useState<QueryResult | null>(null);
   const [audit, setAudit] = useState<SandboxAuditResponse | null>(null);
   const [loadingLease, setLoadingLease] = useState(false);
@@ -72,7 +85,7 @@ export function LiveSqlSandbox() {
       });
       setAudit(data);
     } catch {
-      // API may not be running during offline preview
+      // Backend offline fallback
     }
   };
 
@@ -90,7 +103,7 @@ export function LiveSqlSandbox() {
       setSecondsLeft(diff);
     };
     tick();
-    const id = setInterval(tick, 500);
+    const id = setInterval(tick, 400);
     return () => clearInterval(id);
   }, [lease, revoked]);
 
@@ -167,224 +180,190 @@ export function LiveSqlSandbox() {
       : 0;
 
   return (
-    <div className="rounded-card border border-lineStrong bg-surface shadow-xl">
-      {/* Sandbox Top Header Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3.5">
-        <div className="flex items-center gap-2.5">
-          <Database className="h-4 w-4 text-accent" />
-          <span className="text-sm font-semibold text-ink">
-            Zero-Login PostgreSQL Ephemeral Lease Sandbox
+    <div
+      className={`overflow-hidden rounded-card border bg-surface ${
+        design === "blueprint"
+          ? "border-lineStrong"
+          : design === "monochrome" || design === "bento"
+          ? "specular-card border-line"
+          : "border-line shadow-sm"
+      }`}
+    >
+      {/* Top Instrument Strip */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3 font-mono text-[11px]">
+        <div className="flex items-center gap-3">
+          <span className="font-semibold uppercase tracking-wider text-ink">
+            postgres://sandbox:5433/demo
           </span>
-          <span className="rounded border border-line bg-elevated px-2 py-0.5 font-mono text-[11px] text-inkMuted">
-            postgres:16 (:5433)
+          <span className="text-inkFaint">/</span>
+          <span className="text-inkMuted">
+            {lease
+              ? `ROLE ${lease.username} (${
+                  revoked
+                    ? "REVOKED"
+                    : secondsLeft === 0
+                    ? "EXPIRED"
+                    : `${secondsLeft}s`
+                })`
+              : "NO ACTIVE LEASE"}
           </span>
         </div>
 
         {audit && (
-          <div className="flex items-center gap-2 font-mono text-[11px]">
+          <div className="flex items-center gap-2 text-inkMuted">
             <span
-              className={`inline-flex items-center gap-1 rounded px-2 py-0.5 font-medium ${
-                audit.chainIntegrity.valid
-                  ? "bg-emerald-500/15 text-emerald-500"
-                  : "bg-red-500/15 text-red-500"
+              className={`h-1.5 w-1.5 rounded-full ${
+                audit.chainIntegrity.valid ? "bg-emerald-500" : "bg-red-500"
               }`}
-            >
-              <Link2 className="h-3 w-3" />
-              SHA-256 Chain:{" "}
-              {audit.chainIntegrity.valid ? "VERIFIED" : "TAMPERED"} (
-              {audit.chainIntegrity.totalVerifiedEntries} events)
+            />
+            <span>
+              SHA-256 AUDIT CHAIN:{" "}
+              <strong className="text-ink">
+                {audit.chainIntegrity.valid ? "INTACT" : "BROKEN"}
+              </strong>{" "}
+              ({audit.chainIntegrity.totalVerifiedEntries})
             </span>
           </div>
         )}
       </div>
 
-      <div className="grid gap-0 lg:grid-cols-12">
-        {/* Left Control & SQL Runner */}
+      {/* TTL Progress Hairline */}
+      {lease && (
+        <div className="h-0.5 w-full bg-elevated">
+          <div
+            className={`h-full transition-all duration-300 ${
+              revoked || secondsLeft === 0 ? "bg-red-500" : "bg-accent"
+            }`}
+            style={{ width: `${progressPct}%` }}
+          />
+        </div>
+      )}
+
+      <div className="grid lg:grid-cols-12">
+        {/* SQL Console Column */}
         <div className="space-y-4 border-b border-line p-5 lg:col-span-8 lg:border-b-0 lg:border-r">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-btn border border-line bg-elevated p-3.5">
+          {/* Action Control Strip */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
             {!lease ? (
-              <div className="flex flex-1 flex-wrap items-center justify-between gap-3">
-                <div>
-                  <p className="text-xs font-semibold text-ink">
-                    Step 1: Provision a real temporary PostgreSQL role
-                  </p>
-                  <p className="text-xs text-inkMuted">
-                    Runs <code className="font-mono">CREATE ROLE lease_... VALID UNTIL</code>{" "}
-                    with <code className="font-mono">SELECT</code>-only grants.
-                  </p>
-                </div>
+              <button
+                onClick={handleIssueLease}
+                disabled={loadingLease}
+                className="rounded-btn bg-accent px-4 py-2 text-xs font-semibold text-accentFg transition hover:bg-accentHover disabled:opacity-50"
+              >
+                {loadingLease
+                  ? "Provisioning PostgreSQL Role..."
+                  : "Provision 45s Read-Only Role"}
+              </button>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   onClick={handleIssueLease}
                   disabled={loadingLease}
-                  className="inline-flex items-center gap-2 rounded-btn bg-accent px-4 py-2 text-xs font-semibold text-accentFg transition hover:bg-accentHover disabled:opacity-50"
+                  className="rounded-btn border border-line bg-elevated px-3 py-1.5 text-xs font-medium text-ink transition hover:border-lineStrong"
                 >
-                  <Play className="h-3.5 w-3.5" />
-                  {loadingLease
-                    ? "Provisioning Role..."
-                    : "Issue 45s Read-Only DB Lease"}
+                  Rotate New Role
+                </button>
+                <button
+                  onClick={handleKillSwitch}
+                  disabled={killing || revoked || secondsLeft === 0}
+                  className="rounded-btn border border-red-500/40 bg-red-600 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-red-700 disabled:opacity-35"
+                >
+                  {killing ? "Terminating PID..." : "Trigger Kill Switch"}
                 </button>
               </div>
-            ) : (
-              <div className="w-full space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span
-                      className={`h-2 w-2 rounded-full ${
-                        revoked || secondsLeft === 0
-                          ? "bg-red-500"
-                          : "animate-pulse bg-emerald-500"
-                      }`}
-                    />
-                    <span className="font-mono text-xs font-semibold text-ink">
-                      ROLE: {lease.username}
-                    </span>
-                    <span className="rounded border border-line bg-surface px-1.5 py-0.5 font-mono text-[10px] text-inkMuted">
-                      {revoked
-                        ? "KILLED"
-                        : secondsLeft === 0
-                        ? "TTL EXPIRED"
-                        : `${secondsLeft}s TTL LEFT`}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={handleIssueLease}
-                      disabled={loadingLease}
-                      className="inline-flex items-center gap-1 rounded-btn border border-line bg-surface px-2.5 py-1 text-xs font-medium text-ink transition hover:border-lineStrong"
-                    >
-                      <RefreshCw className="h-3 w-3" />
-                      New Lease
-                    </button>
-                    <button
-                      onClick={handleKillSwitch}
-                      disabled={killing || revoked || secondsLeft === 0}
-                      className="inline-flex items-center gap-1.5 rounded-btn bg-red-600 px-3 py-1 text-xs font-semibold text-white transition hover:bg-red-700 disabled:opacity-40"
-                    >
-                      <ShieldAlert className="h-3.5 w-3.5" />
-                      {killing ? "Revoking..." : "Emergency Kill Switch"}
-                    </button>
-                  </div>
-                </div>
-
-                {/* Live Countdown Progress Bar */}
-                <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface">
-                  <div
-                    className={`h-full transition-all duration-500 ${
-                      secondsLeft <= 10 ? "bg-amber-500" : "bg-emerald-500"
-                    }`}
-                    style={{ width: `${progressPct}%` }}
-                  />
-                </div>
-              </div>
             )}
-          </div>
 
-          {/* Preset Query Chips */}
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] font-medium text-inkMuted">
-                Presets:
-              </span>
-              {[
-                {
-                  label: "1. SELECT customers (Allowed)",
-                  q: "SELECT id, company_name, plan_tier, mrr_usd FROM customers ORDER BY mrr_usd DESC;",
-                },
-                {
-                  label: "2. JOIN invoices (Allowed)",
-                  q: "SELECT c.company_name, p.invoice_code, p.status, p.amount_usd FROM payment_events p JOIN customers c ON c.id = p.customer_id;",
-                },
-                {
-                  label: "3. Try DELETE (Denied by Role!)",
-                  q: "DELETE FROM customers WHERE id = 1;",
-                },
-                {
-                  label: "4. Try DROP TABLE (Denied!)",
-                  q: "DROP TABLE customers;",
-                },
-              ].map((preset) => (
+            <div className="flex flex-wrap gap-1.5">
+              {PRESETS.map((p) => (
                 <button
-                  key={preset.label}
+                  key={p.label}
                   onClick={() =>
-                    lease ? handleExecuteQuery(preset.q) : setSql(preset.q)
+                    lease ? handleExecuteQuery(p.sql) : setSql(p.sql)
                   }
-                  className="rounded border border-line bg-elevated px-2.5 py-1 font-mono text-[11px] text-ink transition hover:border-accent"
+                  className="rounded-btn border border-line bg-elevated px-2.5 py-1 font-mono text-[10px] text-inkMuted transition hover:border-lineStrong hover:text-ink"
                 >
-                  {preset.label}
+                  <span
+                    className={
+                      p.tag === "DENIED" ? "text-red-500" : "text-ink"
+                    }
+                  >
+                    {p.tag}
+                  </span>{" "}
+                  · {p.label}
                 </button>
               ))}
             </div>
+          </div>
 
-            <div className="relative">
-              <textarea
-                value={sql}
-                onChange={(e) => setSql(e.target.value)}
-                rows={3}
-                className="w-full rounded-btn border border-line bg-codebg p-3 font-mono text-xs text-emerald-300 focus:border-accent focus:outline-none"
-              />
+          {/* SQL Editor Box */}
+          <div className="overflow-hidden rounded-btn border border-line bg-codebg">
+            <textarea
+              value={sql}
+              onChange={(e) => setSql(e.target.value)}
+              rows={3}
+              spellCheck={false}
+              className="w-full resize-none bg-transparent p-3.5 font-mono text-xs leading-relaxed text-neutral-100 focus:outline-none"
+            />
+            <div className="flex items-center justify-between border-t border-white/10 px-3.5 py-2">
+              <span className="font-mono text-[10px] text-neutral-400">
+                statement_timeout = 5s • connection_limit = 3
+              </span>
               <button
                 onClick={() => handleExecuteQuery()}
                 disabled={!lease || runningQuery}
-                className="mt-2 inline-flex items-center gap-1.5 rounded-btn bg-accent px-4 py-1.5 text-xs font-semibold text-accentFg transition hover:bg-accentHover disabled:opacity-40"
+                className="rounded-btn bg-white px-3.5 py-1 font-mono text-[11px] font-semibold text-neutral-950 transition hover:bg-neutral-200 disabled:opacity-35"
               >
-                <Play className="h-3.5 w-3.5" />
                 {runningQuery
-                  ? "Running on Postgres..."
+                  ? "Executing..."
                   : lease
-                  ? `Run SQL as ${lease.username}`
-                  : "Issue Lease First to Run SQL"}
+                  ? "Execute SQL ↵"
+                  : "Provision Role First"}
               </button>
             </div>
           </div>
 
           {errorMsg && (
-            <div className="rounded-btn border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-400">
+            <div className="border-l-2 border-red-500 bg-red-500/10 px-3 py-2 font-mono text-xs text-red-500">
               {errorMsg}
             </div>
           )}
 
-          {/* Query Execution Output */}
+          {/* Result Table or Wire Rejection */}
           {queryResult && (
-            <div className="rounded-btn border border-line bg-elevated p-3.5">
-              <div className="mb-2 flex items-center justify-between">
-                <div className="flex items-center gap-2 text-xs font-semibold">
-                  {queryResult.allowed ? (
-                    <span className="inline-flex items-center gap-1 text-emerald-500">
-                      <CheckCircle2 className="h-4 w-4" />
-                      POSTGRESQL ALLOWED ({queryResult.rowCount ?? 0} rows)
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 text-red-500">
-                      <XCircle className="h-4 w-4" />
-                      POSTGRESQL REJECTED ({queryResult.pgErrorCode})
-                    </span>
-                  )}
-                </div>
-                <span className="inline-flex items-center gap-1 font-mono text-[11px] text-inkMuted">
-                  <Clock className="h-3 w-3" />
-                  {queryResult.durationMs}ms
+            <div className="space-y-2 pt-1">
+              <div className="flex items-center justify-between font-mono text-[11px]">
+                <span
+                  className={
+                    queryResult.allowed
+                      ? "font-semibold text-emerald-500"
+                      : "font-semibold text-red-500"
+                  }
+                >
+                  {queryResult.allowed
+                    ? `200 OK — ${queryResult.rowCount ?? 0} ROWS RETURNED`
+                    : `WIRE REJECTED [${queryResult.pgErrorCode}]`}
                 </span>
+                <span className="text-inkMuted">{queryResult.durationMs}ms</span>
               </div>
 
               {queryResult.allowed && queryResult.rows && queryResult.fields ? (
-                <div className="overflow-x-auto rounded border border-line bg-surface">
+                <div className="overflow-x-auto border border-line">
                   <table className="w-full text-left font-mono text-xs">
-                    <thead className="border-b border-line bg-elevated text-[11px] text-inkMuted">
+                    <thead className="border-b border-line bg-elevated text-[10px] uppercase tracking-wider text-inkMuted">
                       <tr>
                         {queryResult.fields.map((f) => (
-                          <th key={f} className="px-3 py-1.5">
+                          <th key={f} className="px-3 py-2 font-medium">
                             {f}
                           </th>
                         ))}
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-line">
+                    <tbody className="divide-y divide-line bg-surface">
                       {queryResult.rows.map((row, idx) => (
                         <tr key={idx}>
                           {queryResult.fields!.map((f) => (
-                            <td key={f} className="px-3 py-1.5 text-ink">
-                              {String(row[f] ?? "NULL")}
+                            <td key={f} className="px-3 py-2 text-ink">
+                              {String(row[f] ?? "null")}
                             </td>
                           ))}
                         </tr>
@@ -393,57 +372,51 @@ export function LiveSqlSandbox() {
                   </table>
                 </div>
               ) : (
-                <p className="rounded bg-codebg p-2.5 font-mono text-xs text-red-400">
-                  {queryResult.message}
-                </p>
+                <div className="border border-red-500/30 bg-codebg p-3 font-mono text-xs text-red-400">
+                  ERROR: {queryResult.message}
+                </div>
               )}
             </div>
           )}
         </div>
 
-        {/* Right Live Sandbox Audit Hash Chain */}
+        {/* Right Hash-Chained Audit Ledger */}
         <div className="flex flex-col justify-between p-5 lg:col-span-4">
           <div>
-            <h4 className="text-xs font-semibold uppercase tracking-wider text-inkMuted">
-              Live Sandbox Audit Chain
-            </h4>
-            <p className="mt-1 text-xs text-inkMuted">
-              Every role creation, query, expiry, and kill-switch action is
-              hash-chained with <code className="font-mono">SHA-256</code>.
-            </p>
+            <div className="flex items-center justify-between">
+              <span className="font-mono text-[10px] font-semibold uppercase tracking-widest text-inkMuted">
+                Hash-Chained Ledger
+              </span>
+              <span className="font-mono text-[10px] text-inkFaint">
+                prev → sha256
+              </span>
+            </div>
 
-            <div className="mt-3 max-h-72 space-y-2 overflow-y-auto pr-1">
+            <div className="mt-3 divide-y divide-line border-t border-line">
               {audit?.recentEntries && audit.recentEntries.length > 0 ? (
-                audit.recentEntries.slice(0, 8).map((entry) => (
-                  <div
-                    key={entry.id}
-                    className="rounded border border-line bg-elevated p-2.5 text-xs"
-                  >
-                    <div className="flex items-center justify-between font-mono text-[11px]">
+                audit.recentEntries.slice(0, 6).map((entry) => (
+                  <div key={entry.id} className="py-2.5 font-mono text-[11px]">
+                    <div className="flex items-center justify-between">
                       <span className="font-semibold text-ink">
                         #{entry.sequence} {entry.action}
                       </span>
                     </div>
-                    <div className="mt-1 truncate font-mono text-[10px] text-inkMuted">
-                      actor: {entry.actor}
-                    </div>
-                    <div className="mt-0.5 truncate font-mono text-[10px] text-accent">
-                      sha256: {entry.entryHash.slice(0, 24)}...
+                    <div className="mt-0.5 truncate text-[10px] text-inkMuted">
+                      {entry.actor} • {entry.entryHash.slice(0, 18)}…
                     </div>
                   </div>
                 ))
               ) : (
-                <p className="py-6 text-center text-xs text-inkMuted">
-                  Issue a sandbox lease to generate live hash-chained audit
-                  events.
+                <p className="py-8 font-mono text-xs text-inkMuted">
+                  Awaiting first sandbox lease event…
                 </p>
               )}
             </div>
           </div>
 
           {audit && (
-            <div className="mt-4 rounded border border-line bg-elevated p-2.5 font-mono text-[10px] text-inkMuted">
-              HEAD HASH: {audit.chainIntegrity.headHash.slice(0, 32)}...
+            <div className="mt-4 border-t border-line pt-3 font-mono text-[10px] text-inkMuted">
+              HEAD: {audit.chainIntegrity.headHash.slice(0, 28)}…
             </div>
           )}
         </div>
