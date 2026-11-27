@@ -3,104 +3,29 @@
 @tailwind utilities;
 
 /* ==========================================================================
-   DEFAULT / 01 // MONOCHROME NOIR (Resend / Cursor / Raycast Studio Craft)
-   Placed FIRST on :root so html[data-design="..."] always wins specificity!
+   AEGISLEASE STUDIO DESIGN SYSTEM — AUTHENTIC MONOCHROME NOIR
+   Inspired by Resend, Cursor, Linear & Raycast: 95% pure obsidian, brushed
+   platinum & warm titanium highlights — zero generic AI neon-mint eyebrows.
    ========================================================================== */
-:root,
-html[data-design="monochrome"] {
+:root {
   --bg-canvas: #000000;
   --bg-surface: #09090b;
   --bg-elevated: #121215;
   --bg-code: #050507;
-  --border-subtle: rgba(255, 255, 255, 0.09);
+  --border-subtle: rgba(255, 255, 255, 0.085);
   --border-strong: rgba(255, 255, 255, 0.22);
   --text-primary: #f4f4f6;
   --text-secondary: #a1a1aa;
   --text-muted: #63636b;
-  --accent-primary: #f4f4f6;
-  --accent-hover: #ffffff;
+  --accent-primary: #ffffff;
+  --accent-hover: #e4e4e7;
   --accent-fg: #050507;
   --accent-soft: rgba(255, 255, 255, 0.07);
-  --radius-card: 0.75rem;
-  --radius-btn: 9999px;
+  --radius-card: 1rem;
+  --radius-btn: 0.625rem;
   --font-sans: var(--font-jakarta);
   --font-mono: var(--font-jetbrains);
   --font-display: var(--font-instrument);
-}
-
-/* ==========================================================================
-   02 // BLUEPRINT SPEC (Oxide Computer / Teenage Engineering / Industrial)
-   Archival drafting paper, 0px razor corners, safety vermilion, Plex Mono
-   ========================================================================== */
-html[data-design="blueprint"] {
-  --bg-canvas: #f2efe9;
-  --bg-surface: #faf8f4;
-  --bg-elevated: #e8e3d9;
-  --bg-code: #141413;
-  --border-subtle: #cfc9bc;
-  --border-strong: #141413;
-  --text-primary: #141413;
-  --text-secondary: #4a4843;
-  --text-muted: #78746c;
-  --accent-primary: #ff3b00;
-  --accent-hover: #d93200;
-  --accent-fg: #ffffff;
-  --accent-soft: rgba(255, 59, 0, 0.09);
-  --radius-card: 0px;
-  --radius-btn: 0px;
-  --font-sans: var(--font-space);
-  --font-mono: var(--font-plex-mono);
-  --font-display: var(--font-space);
-}
-
-/* ==========================================================================
-   03 // EDITORIAL PRESS (Anthropic / Ramp / Stripe Press Warm Literary)
-   Oatmeal linen canvas, Newsreader serif headlines, deep forest-pine & brass
-   ========================================================================== */
-html[data-design="editorial"] {
-  --bg-canvas: #faf7f2;
-  --bg-surface: #ffffff;
-  --bg-elevated: #f2ede4;
-  --bg-code: #1c1917;
-  --border-subtle: #e4ddd0;
-  --border-strong: #bfb5a2;
-  --text-primary: #191715;
-  --text-secondary: #534d45;
-  --text-muted: #857d72;
-  --accent-primary: #1b4332;
-  --accent-hover: #122e22;
-  --accent-fg: #faf7f2;
-  --accent-soft: rgba(27, 67, 50, 0.09);
-  --radius-card: 0.375rem;
-  --radius-btn: 0.25rem;
-  --font-sans: var(--font-jakarta);
-  --font-mono: var(--font-plex-mono);
-  --font-display: var(--font-newsreader);
-}
-
-/* ==========================================================================
-   04 // KINETIC BENTO (Clerk / Fey / Linear Spotlight Graphite & Amber)
-   Graphite onyx, cursor-reactive radial border illumination, warm amber gold
-   ========================================================================== */
-html[data-design="bento"] {
-  --bg-canvas: #0b0b0e;
-  --bg-surface: #121318;
-  --bg-elevated: #191b22;
-  --bg-code: #08090c;
-  --border-subtle: rgba(255, 255, 255, 0.08);
-  --border-strong: rgba(245, 158, 11, 0.38);
-  --text-primary: #f5f5f7;
-  --text-secondary: #9ca0ab;
-  --text-muted: #606470;
-  --accent-primary: #f59e0b;
-  --accent-hover: #fbbf24;
-  --accent-fg: #140c00;
-  --accent-soft: rgba(245, 158, 11, 0.12);
-  --radius-card: 1rem;
-  --radius-btn: 0.5rem;
-  --font-sans: var(--font-jakarta);
-  --font-mono: var(--font-jetbrains);
-  --font-display: var(--font-jakarta);
 }
 
 body {
@@ -116,31 +41,29 @@ body {
 
 .specular-card {
   position: relative;
-  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.12);
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.038) 0%,
+    rgba(255, 255, 255, 0.008) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.14),
+    0 20px 50px -24px rgba(0, 0, 0, 0.92);
 }
 
-.blueprint-crosshair {
+.featured-shield-card {
   position: relative;
-}
-.blueprint-crosshair::before,
-.blueprint-crosshair::after {
-  content: "+";
-  position: absolute;
-  font-family: var(--font-plex-mono), monospace;
-  font-size: 11px;
-  line-height: 1;
-  color: var(--text-muted);
-  pointer-events: none;
-}
-.blueprint-crosshair::before {
-  top: -6px;
-  left: -4px;
-}
-.blueprint-crosshair::after {
-  bottom: -6px;
-  right: -4px;
+  background: radial-gradient(
+    120% 85% at 50% 0%,
+    rgba(255, 255, 255, 0.11) 0%,
+    rgba(228, 222, 210, 0.035) 45%,
+    rgba(9, 9, 11, 0.96) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.42),
+    0 24px 60px -20px rgba(255, 255, 255, 0.08);
 }
 
 .film-grain {
-  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.035'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.03'/%3E%3C/svg%3E");
 }

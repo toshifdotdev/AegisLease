@@ -3,8 +3,9 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Shield, ArrowRight } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { apiFetch, saveStoredSession } from "@/lib/api";
+import { AegisLogoMark } from "@/components/aegis-logos";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -41,9 +42,9 @@ export default function LoginPage() {
   return (
     <div className="flex min-h-screen flex-col items-center justify-center bg-canvas px-4">
       <div className="w-full max-w-md rounded-card border border-lineStrong bg-surface p-7 shadow-2xl">
-        <Link href="/" className="mb-6 inline-flex items-center gap-2">
-          <div className="flex h-8 w-8 items-center justify-center rounded-btn border border-lineStrong bg-elevated">
-            <Shield className="h-4 w-4 text-accent" />
+        <Link href="/" className="mb-6 inline-flex items-center gap-2.5">
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-white/[0.04]">
+            <AegisLogoMark className="h-5 w-5" />
           </div>
           <span className="text-base font-bold text-ink">AegisLease</span>
         </Link>

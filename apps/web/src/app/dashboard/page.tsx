@@ -28,6 +28,7 @@ import {
   clearStoredSession,
   getStoredSession,
 } from "@/lib/api";
+import { AegisLogoMark } from "@/components/aegis-logos";
 
 interface OrgSummary {
   id: string;
@@ -549,8 +550,8 @@ export default function DashboardPage() {
       <header className="border-b border-line bg-surface">
         <div className="mx-auto flex h-14 max-w-7xl items-center justify-between px-4 sm:px-6">
           <div className="flex items-center gap-4">
-            <Link href="/" className="flex items-center gap-2">
-              <Shield className="h-4 w-4 text-accent" />
+            <Link href="/" className="flex items-center gap-2.5">
+              <AegisLogoMark className="h-5 w-5" />
               <span className="text-sm font-bold text-ink">AegisLease</span>
             </Link>
 
