@@ -1,0 +1,4571 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "AegisLease API",
+    "version": "1.0.0",
+    "summary": "Zero-Trust Secret Vault & Ephemeral PostgreSQL/API Credential Lease Broker",
+    "description": "AegisLease is a production multi-tenant Zero-Trust Secret Vault and ephemeral credential lease broker.\n\nCore capabilities:\n- **Two-layer AES-256-GCM envelope encryption** with per-secret DEKs and versioned Master KEKs (zero-re-encryption rotation).\n- **Dynamic PostgreSQL lease broker** — ephemeral least-privilege roles provisioned under a `pg_advisory_lock` with `VALID UNTIL` expiry, heartbeats, dead-man's switch, and a BullMQ TTL reaper.\n- **Scoped AI/API proxy firewall** — single-threaded Redis Lua policy enforcement (method allowlist, path prefixes, RPM, total quota, kill switch).\n- **Burn-after-reading links** with atomic Redis `GETDEL` single-read semantics.\n- **Tamper-evident SHA-256 audit chain** with live SSE streaming and drift verification.\n- **JIT break-glass access** with admin approval and one-time atomic credential claims.\n- **Canary tripwires** that auto-fire a project-wide Emergency Kill Switch.\n\nAll guarded endpoints accept `Authorization: Bearer <token>` where the token is a JWT access token, a CLI Personal Access Token (`agl_pat_...`) or a CI/CD Service Token (`agl_st_...`).",
+    "license": {
+      "name": "MIT"
+    }
+  },
+  "servers": [
+    {
+      "url": "http://localhost:4000",
+      "description": "Local development"
+    }
+  ],
+  "tags": [
+    {
+      "name": "System",
+      "description": "Health & machine-readable API contract"
+    },
+    {
+      "name": "Auth",
+      "description": "Users, JWT refresh sessions, organizations, RBAC, CLI PATs, CI/CD service tokens"
+    },
+    {
+      "name": "Vault",
+      "description": "Encrypted secret versioning, `.env` import/export, drift matrix, personal overrides, KEK rotation"
+    },
+    {
+      "name": "Leases",
+      "description": "Dynamic PostgreSQL credential leasing, heartbeats, renewal, revocation, kill switch"
+    },
+    {
+      "name": "Proxy",
+      "description": "Scoped AI/API proxy leases behind the Redis Lua policy firewall"
+    },
+    {
+      "name": "JIT",
+      "description": "Just-In-Time break-glass access requests and one-time claims"
+    },
+    {
+      "name": "Canary",
+      "description": "Honey-secret intrusion tripwires"
+    },
+    {
+      "name": "Webhooks",
+      "description": "HMAC-SHA256 signed outbound webhooks"
+    },
+    {
+      "name": "Burn",
+      "description": "Bot-safe one-time secret sharing"
+    },
+    {
+      "name": "Audit",
+      "description": "SHA-256 hash-chained audit ledger and live SSE stream"
+    },
+    {
+      "name": "Sandbox",
+      "description": "Zero-login public Postgres sandbox proving live ephemeral roles"
+    }
+  ],
+  "security": [
+    {
+      "bearerAuth": []
+    },
+    {
+      "apiKeyAuth": []
+    }
+  ],
+  "paths": {
+    "/api/health": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "summary": "Liveness probe",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Service is alive",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "ok"
+                    },
+                    "service": {
+                      "type": "string",
+                      "const": "aegislease-api"
+                    },
+                    "timestamp": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "service",
+                    "timestamp"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/openapi.json": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "summary": "This OpenAPI 3.1 contract (read-only)",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "The full OpenAPI specification document",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/auth/register": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Register a user (optionally founding a new organization)",
+        "description": "Per-IP sliding-window rate limited (Redis Lua). `429 RATE_LIMITED` when the window quota is exhausted.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterUserInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "User created; organization object present when `organizationName` was supplied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthSessionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/api/auth/login": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Log in and receive a JWT access token",
+        "description": "Per-IP sliding-window rate limited (Redis Lua).",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginUserInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthSessionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/api/auth/refresh": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Rotate an access token using a refresh token",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "refreshToken": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "refreshToken"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "New access token issued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "accessToken": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "accessToken"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/auth/me": {
+      "get": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Current authenticated principal with organization memberships",
+        "responses": {
+          "200": {
+            "description": "Current user",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/orgs": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Create an organization (caller becomes OWNER)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateOrganizationInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Organization created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Organization"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/orgs/{orgId}/members": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Invite an existing user into the organization with a role",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddOrgMemberInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Member added"
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/orgs/{orgId}/tokens": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Mint a CLI Personal Access Token (`agl_pat_...`)",
+        "description": "The raw token is returned exactly once; only its SHA-256 hash is stored.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateApiTokenInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Token created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "rawToken": {
+                      "type": "string",
+                      "pattern": "^agl_pat_"
+                    },
+                    "expiresAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "rawToken"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/orgs/{orgId}/tokens/{tokenId}": {
+      "delete": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Revoke a CLI Personal Access Token (O(1) Redis revocation check)",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgId"
+          },
+          {
+            "$ref": "#/components/parameters/TokenId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Token revoked"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/projects/{projectId}/service-tokens": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Mint an environment-locked CI/CD Service Token (`agl_st_...`)",
+        "description": "Least-privilege machine token locked to 1 project + 1 environment + read-only. Optionally allow dynamic DB leases (still strictly READ_ONLY).",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateServiceTokenInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Service token created (raw token returned once)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "rawToken": {
+                      "type": "string",
+                      "pattern": "^agl_st_"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "rawToken"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "List service tokens for a project",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Token metadata list (hashes only, never raw tokens)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "serviceTokens": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/ServiceTokenView"
+                      }
+                    }
+                  },
+                  "required": [
+                    "serviceTokens"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/projects/{projectId}/service-tokens/{tokenId}": {
+      "delete": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Revoke a CI/CD service token",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          },
+          {
+            "$ref": "#/components/parameters/TokenId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Token revoked"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/orgs/{orgId}/projects": {
+      "get": {
+        "tags": [
+          "Vault"
+        ],
+        "summary": "List organization projects with environment policies",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Project list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "projects": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Project"
+                      }
+                    }
+                  },
+                  "required": [
+                    "projects"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/projects": {
+      "post": {
+        "tags": [
+          "Vault"
+        ],
+        "summary": "Create a project (seeds dev / staging / prod environments)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateProjectInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Project created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Project"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/projects/{projectId}/environments/{envName}": {
+      "patch": {
+        "tags": [
+          "Vault"
+        ],
+        "summary": "Update environment lease policy (max lease TTL)",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          },
+          {
+            "$ref": "#/components/parameters/EnvName"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "maxLeaseTtlSeconds": {
+                    "type": "integer",
+                    "minimum": 10,
+                    "maximum": 604800
+                  }
+                },
+                "required": [
+                  "maxLeaseTtlSeconds"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Environment policy updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Environment"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/secrets": {
+      "post": {
+        "tags": [
+          "Vault"
+        ],
+        "summary": "Create or rotate a secret (new encrypted version)",
+        "description": "Writes are blocked for DEVELOPER/READER on `prod`. Every version gets a fresh 256-bit DEK wrapped by the active Master KEK.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSecretInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Secret upserted (new currentVersion)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecretMeta"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/secrets/bulk-import": {
+      "post": {
+        "tags": [
+          "Vault"
+        ],
+        "summary": "Bulk-import a `.env` file (comments, quotes, `${VAR}` interpolation-aware)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkImportSecretsInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Import summary",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "environment": {
+                      "type": "string",
+                      "enum": [
+                        "dev",
+                        "staging",
+                        "prod"
+                      ]
+                    },
+                    "totalParsed": {
+                      "type": "integer"
+                    },
+                    "createdCount": {
+                      "type": "integer"
+                    },
+                    "updatedCount": {
+                      "type": "integer"
+                    },
+                    "skippedCount": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "environment",
+                    "totalParsed",
+                    "createdCount",
+                    "updatedCount",
+                    "skippedCount"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/secrets/{secretId}": {
+      "delete": {
+        "tags": [
+          "Vault"
+        ],
+        "summary": "Permanently delete a secret and all of its versions",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SecretId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Secret deleted"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/secrets/{secretId}/reveal": {
+      "get": {
+        "tags": [
+          "Vault"
+        ],
+        "summary": "Reveal the current plaintext value (DEVELOPER+ on non-prod, ADMIN+ on prod)",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SecretId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Decrypted value",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "key": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "integer"
+                    },
+                    "kekVersion": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "value"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/secrets/{secretId}/rollback": {
+      "post": {
+        "tags": [
+          "Vault"
+        ],
+        "summary": "Roll the secret back to a previous version (creates a new head pointer)",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SecretId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "targetVersion": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                },
+                "required": [
+                  "targetVersion"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Rollback applied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecretMeta"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/projects/{projectId}/environments/{envName}/secrets": {
+      "get": {
+        "tags": [
+          "Vault"
+        ],
+        "summary": "List environment secret metadata (no plaintext, no ciphertext)",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          },
+          {
+            "$ref": "#/components/parameters/EnvName"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Metadata list readable by READER",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "secrets": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/SecretMeta"
+                      }
+                    }
+                  },
+                  "required": [
+                    "secrets"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/projects/{projectId}/environments/{envName}/export": {
+      "get": {
+        "tags": [
+          "Vault"
+        ],
+        "summary": "Export resolved secrets as `.env` (dotenv) or JSON with `${VAR}` interpolation",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          },
+          {
+            "$ref": "#/components/parameters/EnvName"
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "dotenv",
+                "json"
+              ],
+              "default": "dotenv"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Resolved export",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "environment": {
+                      "type": "string",
+                      "enum": [
+                        "dev",
+                        "staging",
+                        "prod"
+                      ]
+                    },
+                    "format": {
+                      "type": "string",
+                      "enum": [
+                        "dotenv",
+                        "json"
+                      ]
+                    },
+                    "secretCount": {
+                      "type": "integer"
+                    },
+                    "secrets": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    },
+                    "dotenv": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "environment",
+                    "format",
+                    "secretCount",
+                    "secrets"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/projects/{projectId}/environments/{envName}/personal-overrides": {
+      "get": {
+        "tags": [
+          "Vault"
+        ],
+        "summary": "List the caller's personal developer overrides for an environment",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          },
+          {
+            "$ref": "#/components/parameters/EnvName"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Override list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "overrides": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/PersonalOverride"
+                      }
+                    }
+                  },
+                  "required": [
+                    "overrides"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/secrets/personal-overrides": {
+      "post": {
+        "tags": [
+          "Vault"
+        ],
+        "summary": "Upsert a personal developer override (envelope-encrypted, scoped to user+environment)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpsertPersonalOverrideInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Override stored",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonalOverride"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/secrets/personal-overrides/{overrideId}": {
+      "delete": {
+        "tags": [
+          "Vault"
+        ],
+        "summary": "Delete one of your own personal overrides",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OverrideId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Override deleted"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/projects/{projectId}/secrets/compare": {
+      "get": {
+        "tags": [
+          "Vault"
+        ],
+        "summary": "Cross-environment secret drift matrix (metadata only — READER safe)",
+        "description": "Compares dev / staging / prod side-by-side: per-key existence, version deltas, `missingByEnvironment`, and a total `driftCount`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Drift matrix",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "projectId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "totalUniqueKeys": {
+                      "type": "integer"
+                    },
+                    "inSyncCount": {
+                      "type": "integer"
+                    },
+                    "driftCount": {
+                      "type": "integer"
+                    },
+                    "missingByEnvironment": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "matrix": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": true
+                      }
+                    }
+                  },
+                  "required": [
+                    "projectId",
+                    "totalUniqueKeys",
+                    "inSyncCount",
+                    "driftCount",
+                    "missingByEnvironment",
+                    "matrix"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/leases/env-bundle": {
+      "post": {
+        "tags": [
+          "Leases"
+        ],
+        "summary": "Issue a STATIC_ENV_BUNDLE lease — decrypted secrets resolved in RAM with personal overrides + `${VAR}` interpolation",
+        "description": "Circular `${VAR}` references fail with `400 CIRCULAR_SECRET_REFERENCE`. Optionally includes a dynamic PostgreSQL lease in the same call.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateEnvBundleLeaseInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Env bundle lease issued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "lease": {
+                      "$ref": "#/components/schemas/Lease"
+                    },
+                    "secrets": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    },
+                    "ttlSeconds": {
+                      "type": "integer"
+                    },
+                    "cappedByPolicy": {
+                      "type": "boolean"
+                    },
+                    "expiresAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "lease",
+                    "secrets",
+                    "ttlSeconds",
+                    "cappedByPolicy",
+                    "expiresAt"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/orgs/{orgId}/rotate-kek": {
+      "post": {
+        "tags": [
+          "Vault"
+        ],
+        "summary": "Rotate the Master KEK without decrypting a single secret value",
+        "description": "Unwraps every DEK with the old KEK and re-wraps with the new KEK across secret versions, DB target URLs, personal overrides, and webhook signing secrets — atomically. Requires SHIELD tier (`403 PLAN_QUOTA_EXCEEDED` otherwise).",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgId"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "newMasterKekHex": {
+                    "type": "string",
+                    "pattern": "^[0-9a-fA-F]{64}$"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Rotation summary",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "previousKekVersion": {
+                      "type": "integer"
+                    },
+                    "newKekVersion": {
+                      "type": "integer"
+                    },
+                    "rotatedSecretVersions": {
+                      "type": "integer"
+                    },
+                    "rotatedDatabaseTargets": {
+                      "type": "integer"
+                    },
+                    "rotatedPersonalOverrides": {
+                      "type": "integer"
+                    },
+                    "rotatedWebhookSecrets": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "newKekVersion"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/projects/{projectId}/db-targets": {
+      "post": {
+        "tags": [
+          "Leases"
+        ],
+        "summary": "Register a PostgreSQL target database for dynamic leasing (admin URL stored envelope-encrypted)",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterDatabaseTargetInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "DB target registered",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "defaultSchema": {
+                      "type": "string"
+                    },
+                    "maxLeaseTtlSeconds": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/leases": {
+      "post": {
+        "tags": [
+          "Leases"
+        ],
+        "summary": "Issue a dynamic ephemeral PostgreSQL credential lease",
+        "description": "Provisions `lease_<12chars>` with `VALID UNTIL`, `CONNECTION LIMIT 3`, `statement_timeout`, grants scoped by `scope`, registers an O(1) Redis revocation flag, and schedules a BullMQ reaper job for exact-TTL expiry.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateLeaseInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Lease issued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "lease": {
+                      "$ref": "#/components/schemas/Lease"
+                    },
+                    "credentials": {
+                      "type": "object",
+                      "properties": {
+                        "connectionUrl": {
+                          "type": "string"
+                        },
+                        "username": {
+                          "type": "string",
+                          "pattern": "^lease_[a-z0-9]{12}$"
+                        },
+                        "password": {
+                          "type": "string"
+                        },
+                        "expiresAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "ttlSeconds": {
+                          "type": "integer"
+                        },
+                        "cappedByPolicy": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "connectionUrl",
+                        "username",
+                        "password",
+                        "expiresAt",
+                        "ttlSeconds",
+                        "cappedByPolicy"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "lease",
+                    "credentials"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/leases/scoped-proxy": {
+      "post": {
+        "tags": [
+          "Proxy"
+        ],
+        "summary": "Issue a scoped AI/API proxy lease (`lse_pxy_...`)",
+        "description": "The real upstream API key never leaves AegisLease. Requires WARD tier+ (`allowScopedProxy`).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateScopedProxyLeaseInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Proxy lease issued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "lease": {
+                      "$ref": "#/components/schemas/Lease"
+                    },
+                    "proxy": {
+                      "type": "object",
+                      "properties": {
+                        "proxyToken": {
+                          "type": "string",
+                          "pattern": "^lse_pxy_"
+                        },
+                        "proxyBasePath": {
+                          "type": "string"
+                        },
+                        "secretKey": {
+                          "type": "string"
+                        },
+                        "upstreamBaseUrl": {
+                          "type": "string"
+                        },
+                        "maxRequests": {
+                          "type": "integer"
+                        },
+                        "maxRequestsPerMinute": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        },
+                        "allowedMethods": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "allowedPathPrefixes": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "ttlSeconds": {
+                          "type": "integer"
+                        },
+                        "cappedByPolicy": {
+                          "type": "boolean"
+                        },
+                        "expiresAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      },
+                      "required": [
+                        "proxyToken",
+                        "proxyBasePath"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "proxy"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/proxy/{proxyToken}": {
+      "get": {
+        "tags": [
+          "Proxy"
+        ],
+        "summary": "Forward a request through the policy firewall",
+        "description": "Atomic Redis Lua gate before any network I/O: kill switch → millisecond expiry → HTTP method allowlist (`403 PROXY_METHOD_FORBIDDEN`) → path prefix allowlist (`403 PROXY_PATH_FORBIDDEN`) → per-minute RPM (`429 PROXY_RATE_LIMITED`) → total quota decrement (`429 QUOTA_EXHAUSTED`). The upstream response is streamed back with `x-aegis-quota-remaining`.",
+        "security": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProxyToken"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Upstream response proxied (arbitrary status/body from the upstream service)",
+            "headers": {
+              "x-aegis-quota-remaining": {
+                "description": "Remaining total request quota on this proxy lease",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "PROXY_TOKEN_INVALID"
+          },
+          "403": {
+            "description": "LEASE_REVOKED / LEASE_EXPIRED / PROXY_METHOD_FORBIDDEN / PROXY_PATH_FORBIDDEN"
+          },
+          "429": {
+            "description": "PROXY_RATE_LIMITED / QUOTA_EXHAUSTED"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Proxy"
+        ],
+        "summary": "Forward a request through the policy firewall",
+        "description": "Atomic Redis Lua gate before any network I/O: kill switch → millisecond expiry → HTTP method allowlist (`403 PROXY_METHOD_FORBIDDEN`) → path prefix allowlist (`403 PROXY_PATH_FORBIDDEN`) → per-minute RPM (`429 PROXY_RATE_LIMITED`) → total quota decrement (`429 QUOTA_EXHAUSTED`). The upstream response is streamed back with `x-aegis-quota-remaining`.",
+        "security": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProxyToken"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Upstream response proxied (arbitrary status/body from the upstream service)",
+            "headers": {
+              "x-aegis-quota-remaining": {
+                "description": "Remaining total request quota on this proxy lease",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "PROXY_TOKEN_INVALID"
+          },
+          "403": {
+            "description": "LEASE_REVOKED / LEASE_EXPIRED / PROXY_METHOD_FORBIDDEN / PROXY_PATH_FORBIDDEN"
+          },
+          "429": {
+            "description": "PROXY_RATE_LIMITED / QUOTA_EXHAUSTED"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Proxy"
+        ],
+        "summary": "Forward a request through the policy firewall",
+        "description": "Atomic Redis Lua gate before any network I/O: kill switch → millisecond expiry → HTTP method allowlist (`403 PROXY_METHOD_FORBIDDEN`) → path prefix allowlist (`403 PROXY_PATH_FORBIDDEN`) → per-minute RPM (`429 PROXY_RATE_LIMITED`) → total quota decrement (`429 QUOTA_EXHAUSTED`). The upstream response is streamed back with `x-aegis-quota-remaining`.",
+        "security": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProxyToken"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Upstream response proxied (arbitrary status/body from the upstream service)",
+            "headers": {
+              "x-aegis-quota-remaining": {
+                "description": "Remaining total request quota on this proxy lease",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "PROXY_TOKEN_INVALID"
+          },
+          "403": {
+            "description": "LEASE_REVOKED / LEASE_EXPIRED / PROXY_METHOD_FORBIDDEN / PROXY_PATH_FORBIDDEN"
+          },
+          "429": {
+            "description": "PROXY_RATE_LIMITED / QUOTA_EXHAUSTED"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Proxy"
+        ],
+        "summary": "Forward a request through the policy firewall",
+        "description": "Atomic Redis Lua gate before any network I/O: kill switch → millisecond expiry → HTTP method allowlist (`403 PROXY_METHOD_FORBIDDEN`) → path prefix allowlist (`403 PROXY_PATH_FORBIDDEN`) → per-minute RPM (`429 PROXY_RATE_LIMITED`) → total quota decrement (`429 QUOTA_EXHAUSTED`). The upstream response is streamed back with `x-aegis-quota-remaining`.",
+        "security": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProxyToken"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Upstream response proxied (arbitrary status/body from the upstream service)",
+            "headers": {
+              "x-aegis-quota-remaining": {
+                "description": "Remaining total request quota on this proxy lease",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "PROXY_TOKEN_INVALID"
+          },
+          "403": {
+            "description": "LEASE_REVOKED / LEASE_EXPIRED / PROXY_METHOD_FORBIDDEN / PROXY_PATH_FORBIDDEN"
+          },
+          "429": {
+            "description": "PROXY_RATE_LIMITED / QUOTA_EXHAUSTED"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Proxy"
+        ],
+        "summary": "Forward a request through the policy firewall",
+        "description": "Atomic Redis Lua gate before any network I/O: kill switch → millisecond expiry → HTTP method allowlist (`403 PROXY_METHOD_FORBIDDEN`) → path prefix allowlist (`403 PROXY_PATH_FORBIDDEN`) → per-minute RPM (`429 PROXY_RATE_LIMITED`) → total quota decrement (`429 QUOTA_EXHAUSTED`). The upstream response is streamed back with `x-aegis-quota-remaining`.",
+        "security": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProxyToken"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Upstream response proxied (arbitrary status/body from the upstream service)",
+            "headers": {
+              "x-aegis-quota-remaining": {
+                "description": "Remaining total request quota on this proxy lease",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "PROXY_TOKEN_INVALID"
+          },
+          "403": {
+            "description": "LEASE_REVOKED / LEASE_EXPIRED / PROXY_METHOD_FORBIDDEN / PROXY_PATH_FORBIDDEN"
+          },
+          "429": {
+            "description": "PROXY_RATE_LIMITED / QUOTA_EXHAUSTED"
+          }
+        }
+      }
+    },
+    "/api/proxy/{proxyToken}/{subPath}": {
+      "get": {
+        "tags": [
+          "Proxy"
+        ],
+        "summary": "Forward a request with a sub-path through the policy firewall",
+        "security": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProxyToken"
+          },
+          {
+            "name": "subPath",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Forwarded suffix path, e.g. `v1/chat/completions`"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Upstream response proxied"
+          },
+          "401": {
+            "description": "PROXY_TOKEN_INVALID"
+          },
+          "403": {
+            "description": "Method or path blocked by firewall policy"
+          },
+          "429": {
+            "description": "RPM or total quota exceeded"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Proxy"
+        ],
+        "summary": "Forward a request with a sub-path through the policy firewall",
+        "security": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProxyToken"
+          },
+          {
+            "name": "subPath",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Forwarded suffix path, e.g. `v1/chat/completions`"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Upstream response proxied"
+          },
+          "401": {
+            "description": "PROXY_TOKEN_INVALID"
+          },
+          "403": {
+            "description": "Method or path blocked by firewall policy"
+          },
+          "429": {
+            "description": "RPM or total quota exceeded"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Proxy"
+        ],
+        "summary": "Forward a request with a sub-path through the policy firewall",
+        "security": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProxyToken"
+          },
+          {
+            "name": "subPath",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Forwarded suffix path, e.g. `v1/chat/completions`"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Upstream response proxied"
+          },
+          "401": {
+            "description": "PROXY_TOKEN_INVALID"
+          },
+          "403": {
+            "description": "Method or path blocked by firewall policy"
+          },
+          "429": {
+            "description": "RPM or total quota exceeded"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Proxy"
+        ],
+        "summary": "Forward a request with a sub-path through the policy firewall",
+        "security": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProxyToken"
+          },
+          {
+            "name": "subPath",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Forwarded suffix path, e.g. `v1/chat/completions`"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Upstream response proxied"
+          },
+          "401": {
+            "description": "PROXY_TOKEN_INVALID"
+          },
+          "403": {
+            "description": "Method or path blocked by firewall policy"
+          },
+          "429": {
+            "description": "RPM or total quota exceeded"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Proxy"
+        ],
+        "summary": "Forward a request with a sub-path through the policy firewall",
+        "security": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProxyToken"
+          },
+          {
+            "name": "subPath",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Forwarded suffix path, e.g. `v1/chat/completions`"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Upstream response proxied"
+          },
+          "401": {
+            "description": "PROXY_TOKEN_INVALID"
+          },
+          "403": {
+            "description": "Method or path blocked by firewall policy"
+          },
+          "429": {
+            "description": "RPM or total quota exceeded"
+          }
+        }
+      }
+    },
+    "/api/leases/{leaseId}/heartbeat": {
+      "post": {
+        "tags": [
+          "Leases"
+        ],
+        "summary": "Record a lease heartbeat (Dead-Man's Switch liveness)",
+        "description": "If `now - lastHeartbeatAt > 3 * heartbeatIntervalSeconds`, the reaper terminates the lease with reason `heartbeat_missed_deadman_switch`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/LeaseId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Heartbeat recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "lastHeartbeatAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "lastHeartbeatAt"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/leases/{leaseId}/renew": {
+      "post": {
+        "tags": [
+          "Leases"
+        ],
+        "summary": "Extend an active lease (updates PostgreSQL `VALID UNTIL`)",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/LeaseId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "additionalSeconds": {
+                    "type": "integer",
+                    "minimum": 10,
+                    "maximum": 86400,
+                    "default": 1800
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Lease renewed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Lease"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/leases/{leaseId}/revoke": {
+      "post": {
+        "tags": [
+          "Leases"
+        ],
+        "summary": "Revoke a single lease immediately (terminates backends, drops the role)",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/LeaseId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Lease revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "REVOKED"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/projects/{projectId}/leases": {
+      "get": {
+        "tags": [
+          "Leases"
+        ],
+        "summary": "List leases for a project",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ACTIVE",
+                "EXPIRED",
+                "REVOKED"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Lease list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "leases": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Lease"
+                      }
+                    }
+                  },
+                  "required": [
+                    "leases"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/projects/{projectId}/kill-switch": {
+      "post": {
+        "tags": [
+          "Leases"
+        ],
+        "summary": "Emergency Project Kill Switch",
+        "description": "Immediately terminates every active PostgreSQL backend and drops every dynamic role, and revokes every scoped proxy token for the project. Also fires automatically when a canary tripwire is hit.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Kill switch executed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "projectId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "revokedCount": {
+                      "type": "integer"
+                    },
+                    "leases": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": true
+                      }
+                    }
+                  },
+                  "required": [
+                    "projectId",
+                    "revokedCount",
+                    "leases"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/access-requests": {
+      "post": {
+        "tags": [
+          "JIT"
+        ],
+        "summary": "Submit a Just-In-Time break-glass access request",
+        "description": "Requires a mandatory incident reason. No standing prod write access is ever granted.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAccessRequestInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Access request created (status PENDING)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessRequest"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/projects/{projectId}/access-requests": {
+      "get": {
+        "tags": [
+          "JIT"
+        ],
+        "summary": "List JIT access requests for a project",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Request list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "accessRequests": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/AccessRequest"
+                      }
+                    }
+                  },
+                  "required": [
+                    "accessRequests"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/access-requests/{requestId}/review": {
+      "post": {
+        "tags": [
+          "JIT"
+        ],
+        "summary": "Admin approval / denial (approval auto-provisions the lease)",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RequestId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "decision": {
+                    "type": "string",
+                    "enum": [
+                      "APPROVED",
+                      "DENIED"
+                    ]
+                  },
+                  "reviewNote": {
+                    "type": "string",
+                    "maxLength": 300
+                  }
+                },
+                "required": [
+                  "decision"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Reviewed; on APPROVED the credential is parked in Redis for one-time claim",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessRequest"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/access-requests/{requestId}/claim": {
+      "post": {
+        "tags": [
+          "JIT"
+        ],
+        "summary": "One-time atomic claim of the approved break-glass credential",
+        "description": "Redis `GETDEL` — only the original requester can claim, and the credential can be retrieved exactly once.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RequestId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Claimed credential",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "connectionUrl": {
+                      "type": "string"
+                    },
+                    "roleName": {
+                      "type": "string"
+                    },
+                    "expiresAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "connectionUrl"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "CLAIMED_ALREADY / not the original requester"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "410": {
+            "description": "Credential window expired"
+          }
+        }
+      }
+    },
+    "/api/canaries": {
+      "post": {
+        "tags": [
+          "Canary"
+        ],
+        "summary": "Plant a canary tripwire honey-secret",
+        "description": "Plants a realistic decoy secret pointing at `/api/canary/cny_...`. Any hit logs CRITICAL audit events, fires signed webhooks, and (with `autoKillSwitch: true`) triggers the project Kill Switch.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCanarySecretInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Canary planted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "keyName": {
+                      "type": "string"
+                    },
+                    "environment": {
+                      "type": "string",
+                      "enum": [
+                        "dev",
+                        "staging",
+                        "prod"
+                      ]
+                    },
+                    "autoKillSwitch": {
+                      "type": "boolean"
+                    },
+                    "canaryUrl": {
+                      "type": "string"
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "keyName",
+                    "canaryUrl"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/projects/{projectId}/canaries": {
+      "get": {
+        "tags": [
+          "Canary"
+        ],
+        "summary": "List canary tripwires for a project",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Canary list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "canaries": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "keyName": {
+                            "type": "string"
+                          },
+                          "environment": {
+                            "type": "string"
+                          },
+                          "triggerCount": {
+                            "type": "integer"
+                          },
+                          "autoKillSwitch": {
+                            "type": "boolean"
+                          },
+                          "lastTriggeredAt": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "date-time"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "keyName"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "canaries"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/projects/{projectId}/webhooks": {
+      "post": {
+        "tags": [
+          "Webhooks"
+        ],
+        "summary": "Create an HMAC-SHA256 signed outbound webhook endpoint",
+        "description": "Returns a `whsec_...` signing secret once. Payloads are signed `x-aegis-signature: t=<unix_ts>,v1=<hmac_sha256(ts + '.' + rawBody)>`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateProjectWebhookInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Webhook created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "url": {
+                      "type": "string"
+                    },
+                    "events": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "signingSecret": {
+                      "type": "string",
+                      "pattern": "^whsec_"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "signingSecret"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Webhooks"
+        ],
+        "summary": "List project webhook endpoints (no signing secrets)",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Webhook list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "webhooks": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "url": {
+                            "type": "string"
+                          },
+                          "events": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "description": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "url"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "webhooks"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/projects/{projectId}/webhooks/{webhookId}": {
+      "delete": {
+        "tags": [
+          "Webhooks"
+        ],
+        "summary": "Delete a webhook endpoint",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          },
+          {
+            "$ref": "#/components/parameters/WebhookId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Webhook deleted"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/burn": {
+      "post": {
+        "tags": [
+          "Burn"
+        ],
+        "summary": "Create a one-time burn-after-reading secret link",
+        "description": "Payload is envelope-encrypted and stored strictly in Redis RAM. Authentication optional (anonymous sharing allowed).",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateBurnLinkInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Burn link created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "token": {
+                      "type": "string",
+                      "pattern": "^brn_"
+                    },
+                    "tokenPrefix": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "ttlSeconds": {
+                      "type": "integer"
+                    },
+                    "expiresAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "token",
+                    "expiresAt"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/api/burn/{token}/meta": {
+      "get": {
+        "tags": [
+          "Burn"
+        ],
+        "summary": "Non-destructive metadata preview (safe for Slack/Discord/WhatsApp link-preview bots)",
+        "security": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/BurnToken"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Link still active — metadata only, payload never included",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "active": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "label": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "expiresAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "ttlRemainingSeconds": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "active"
+                  ]
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "BURN_LINK_GONE — already viewed or expired"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/api/burn/{token}/consume": {
+      "post": {
+        "tags": [
+          "Burn"
+        ],
+        "summary": "Burn the link: atomic Redis GETDEL retrieve-once",
+        "description": "Under N concurrent clicks, strictly 1 request receives the plaintext and N-1 receive `410 Gone`.",
+        "security": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/BurnToken"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Secret retrieved and destroyed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "payload": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "burnedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "payload"
+                  ]
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "BURN_LINK_GONE"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/api/orgs/{orgId}/audit": {
+      "get": {
+        "tags": [
+          "Audit"
+        ],
+        "summary": "Paginated hash-chained audit ledger entries",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgId"
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "Sequence number to start from"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Audit entries (sequential, hash-chained)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "entries": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/AuditEntry"
+                      }
+                    }
+                  },
+                  "required": [
+                    "entries"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/orgs/{orgId}/audit/verify": {
+      "get": {
+        "tags": [
+          "Audit"
+        ],
+        "summary": "Recompute the entire SHA-256 chain from GENESIS",
+        "description": "Detects direct SQL tampering (`UPDATE \"AuditLog\" ...`) and pinpoints `brokenAtSequence`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Verification report",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "valid": {
+                      "type": "boolean"
+                    },
+                    "reason": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "brokenAtSequence": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "totalEntries": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "valid",
+                    "totalEntries"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/orgs/{orgId}/audit/stream": {
+      "get": {
+        "tags": [
+          "Audit"
+        ],
+        "summary": "Live audit event stream (Server-Sent Events over Redis Pub/Sub)",
+        "description": "SSE (`text/event-stream`). Supports `?token=<jwt-or-cli-token>` for browsers (EventSource cannot set headers).",
+        "security": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgId"
+          },
+          {
+            "name": "token",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Auth token for EventSource clients"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "SSE stream: `event: connected` then `event: audit` frames with JSON data",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/sandbox/lease": {
+      "post": {
+        "tags": [
+          "Sandbox"
+        ],
+        "summary": "Issue a zero-login ephemeral sandbox Postgres lease",
+        "description": "Provisions a real `lease_<12chars>` role on the public sandbox database — proving the dynamic lease broker end-to-end on the landing page.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "ttlSeconds": {
+                    "type": "integer",
+                    "minimum": 10,
+                    "maximum": 120,
+                    "default": 30
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Sandbox lease issued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "leaseId": {
+                      "type": "string"
+                    },
+                    "username": {
+                      "type": "string",
+                      "pattern": "^lease_[a-z0-9]{12}$"
+                    },
+                    "password": {
+                      "type": "string"
+                    },
+                    "connectionUrl": {
+                      "type": "string"
+                    },
+                    "expiresAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "leaseId",
+                    "username",
+                    "password",
+                    "connectionUrl"
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/api/sandbox/query": {
+      "post": {
+        "tags": [
+          "Sandbox"
+        ],
+        "summary": "Execute SQL against the sandbox with the leased role",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "leaseId": {
+                    "type": "string"
+                  },
+                  "username": {
+                    "type": "string",
+                    "pattern": "^lease_[a-z0-9]{12}$"
+                  },
+                  "password": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 128
+                  },
+                  "sql": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000
+                  }
+                },
+                "required": [
+                  "leaseId",
+                  "username",
+                  "password",
+                  "sql"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Query result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "columns": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "rows": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    },
+                    "rowCount": {
+                      "type": "integer"
+                    },
+                    "durationMs": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "403": {
+            "description": "Lease expired or revoked"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/api/sandbox/leases/{leaseId}/kill": {
+      "post": {
+        "tags": [
+          "Sandbox"
+        ],
+        "summary": "Terminate a sandbox lease immediately",
+        "security": [],
+        "parameters": [
+          {
+            "name": "leaseId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sandbox lease terminated"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/api/sandbox/audit": {
+      "get": {
+        "tags": [
+          "Sandbox"
+        ],
+        "summary": "Public sandbox activity audit trail",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Recent sandbox queries and lease events",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "entries": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/AuditEntry"
+                      }
+                    }
+                  },
+                  "required": [
+                    "entries"
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/api/canary/{rawToken}": {
+      "get": {
+        "tags": [
+          "Canary"
+        ],
+        "summary": "Unauthenticated honeypot tripwire trap endpoint",
+        "description": "Returns a plausible cloud IAM 403 AccessDeniedException decoy while logging CRITICAL SHA-256 audit entries, firing signed webhooks, and auto-executing the Project Emergency Kill Switch.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "rawToken",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^cny_"
+            }
+          }
+        ],
+        "responses": {
+          "403": {
+            "description": "Plausible decoy AccessDeniedException response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "const": "AccessDeniedException"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT | agl_pat_* | agl_st_*",
+        "description": "JWT access token, CLI Personal Access Token (`agl_pat_...`), or environment-locked CI/CD Service Token (`agl_st_...`)."
+      },
+      "apiKeyAuth": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "x-api-key",
+        "description": "CLI Personal Access Token (`agl_pat_...`) or CI/CD Service Token (`agl_st_...`)."
+      }
+    },
+    "parameters": {
+      "OrgId": {
+        "name": "orgId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "ProjectId": {
+        "name": "projectId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "EnvName": {
+        "name": "envName",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "enum": [
+            "dev",
+            "staging",
+            "prod"
+          ]
+        }
+      },
+      "SecretId": {
+        "name": "secretId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "LeaseId": {
+        "name": "leaseId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "RequestId": {
+        "name": "requestId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "TokenId": {
+        "name": "tokenId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "OverrideId": {
+        "name": "overrideId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "WebhookId": {
+        "name": "webhookId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "ProxyToken": {
+        "name": "proxyToken",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "pattern": "^lse_pxy_"
+        }
+      },
+      "BurnToken": {
+        "name": "token",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "pattern": "^brn_"
+        }
+      }
+    },
+    "schemas": {
+      "RegisterUserInput": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "password": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 128
+          },
+          "name": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 80
+          },
+          "organizationName": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "email",
+          "password",
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "LoginUserInput": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "password": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "email",
+          "password"
+        ],
+        "additionalProperties": false
+      },
+      "AuthSessionResponse": {
+        "type": "object",
+        "properties": {
+          "accessToken": {
+            "type": "string"
+          },
+          "refreshToken": {
+            "type": "string"
+          },
+          "user": {
+            "$ref": "#/components/schemas/User"
+          },
+          "organization": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Organization"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "accessToken"
+        ]
+      },
+      "User": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "name": {
+            "type": "string"
+          },
+          "memberships": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "organizationId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "role": {
+                  "type": "string",
+                  "enum": [
+                    "OWNER",
+                    "ADMIN",
+                    "DEVELOPER",
+                    "READER"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "id",
+          "email"
+        ]
+      },
+      "Organization": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "planTier": {
+            "type": "string",
+            "enum": [
+              "SPARK",
+              "WARD",
+              "SHIELD",
+              "CITADEL"
+            ]
+          },
+          "activeKekVersion": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "planTier"
+        ]
+      },
+      "CreateOrganizationInput": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 64
+          },
+          "slug": {
+            "type": "string",
+            "pattern": "^[a-z0-9-]+$",
+            "minLength": 2,
+            "maxLength": 48
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "AddOrgMemberInput": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "OWNER",
+              "ADMIN",
+              "DEVELOPER",
+              "READER"
+            ],
+            "default": "DEVELOPER"
+          }
+        },
+        "required": [
+          "email"
+        ],
+        "additionalProperties": false
+      },
+      "CreateApiTokenInput": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 64
+          },
+          "expiresInDays": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 365,
+            "default": 90
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "CreateServiceTokenInput": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "environment": {
+            "type": "string",
+            "enum": [
+              "dev",
+              "staging",
+              "prod"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 64
+          },
+          "allowDynamicDb": {
+            "type": "boolean",
+            "default": false
+          },
+          "expiresInDays": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 365,
+            "default": 90
+          }
+        },
+        "required": [
+          "projectId",
+          "environment",
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "ServiceTokenView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "environment": {
+            "type": "string"
+          },
+          "allowDynamicDb": {
+            "type": "boolean"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "lastUsedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "environment"
+        ]
+      },
+      "CreateProjectInput": {
+        "type": "object",
+        "properties": {
+          "organizationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_-]+$",
+            "minLength": 2,
+            "maxLength": 64
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 280
+          }
+        },
+        "required": [
+          "organizationId",
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "Project": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "organizationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "environments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Environment"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "Environment": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "enum": [
+              "dev",
+              "staging",
+              "prod"
+            ]
+          },
+          "maxLeaseTtlSeconds": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "SecretMeta": {
+        "type": "object",
+        "description": "Metadata only — never includes plaintext or ciphertext",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "key": {
+            "type": "string"
+          },
+          "currentVersion": {
+            "type": "integer"
+          },
+          "versions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "version": {
+                  "type": "integer"
+                },
+                "createdAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "createdBy": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "id",
+          "key",
+          "currentVersion"
+        ]
+      },
+      "CreateSecretInput": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "environment": {
+            "type": "string",
+            "enum": [
+              "dev",
+              "staging",
+              "prod"
+            ],
+            "default": "dev"
+          },
+          "key": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]*$",
+            "maxLength": 128
+          },
+          "value": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32768
+          }
+        },
+        "required": [
+          "projectId",
+          "key",
+          "value"
+        ],
+        "additionalProperties": false
+      },
+      "BulkImportSecretsInput": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "environment": {
+            "type": "string",
+            "enum": [
+              "dev",
+              "staging",
+              "prod"
+            ],
+            "default": "dev"
+          },
+          "dotenvContent": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 262144
+          },
+          "overwrite": {
+            "type": "boolean",
+            "default": true
+          }
+        },
+        "required": [
+          "projectId",
+          "dotenvContent"
+        ],
+        "additionalProperties": false
+      },
+      "UpsertPersonalOverrideInput": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "environment": {
+            "type": "string",
+            "enum": [
+              "dev",
+              "staging",
+              "prod"
+            ],
+            "default": "dev"
+          },
+          "key": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]*$"
+          },
+          "value": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32768
+          }
+        },
+        "required": [
+          "projectId",
+          "key",
+          "value"
+        ],
+        "additionalProperties": false
+      },
+      "PersonalOverride": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "key": {
+            "type": "string"
+          },
+          "environment": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "key"
+        ]
+      },
+      "RegisterDatabaseTargetInput": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_-]+$",
+            "minLength": 2,
+            "maxLength": 64
+          },
+          "adminConnectionUrl": {
+            "type": "string",
+            "description": "PostgreSQL admin connection URL (stored envelope-encrypted)"
+          },
+          "defaultSchema": {
+            "type": "string",
+            "default": "public"
+          },
+          "maxLeaseTtlSeconds": {
+            "type": "integer",
+            "minimum": 10,
+            "maximum": 604800,
+            "default": 3600
+          }
+        },
+        "required": [
+          "projectId",
+          "name",
+          "adminConnectionUrl"
+        ],
+        "additionalProperties": false
+      },
+      "CreateLeaseInput": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "environment": {
+            "type": "string",
+            "enum": [
+              "dev",
+              "staging",
+              "prod"
+            ],
+            "default": "dev"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "POSTGRES_DYNAMIC",
+              "STATIC_ENV_BUNDLE",
+              "SCOPED_PROXY"
+            ],
+            "default": "POSTGRES_DYNAMIC"
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "READ_ONLY",
+              "READ_WRITE"
+            ],
+            "default": "READ_ONLY"
+          },
+          "ttlSeconds": {
+            "type": "integer",
+            "minimum": 5,
+            "maximum": 604800,
+            "default": 1800
+          },
+          "heartbeatIntervalSeconds": {
+            "type": "integer",
+            "minimum": 5,
+            "maximum": 3600
+          },
+          "issuedTo": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "databaseTargetId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "projectId"
+        ],
+        "additionalProperties": false
+      },
+      "Lease": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "organizationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "POSTGRES_DYNAMIC",
+              "STATIC_ENV_BUNDLE",
+              "SCOPED_PROXY"
+            ]
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "READ_ONLY",
+              "READ_WRITE"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ACTIVE",
+              "EXPIRED",
+              "REVOKED"
+            ]
+          },
+          "issuedTo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ttlSeconds": {
+            "type": "integer"
+          },
+          "heartbeatIntervalSeconds": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "lastHeartbeatAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "revocationReason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "status",
+          "expiresAt"
+        ]
+      },
+      "CreateScopedProxyLeaseInput": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "environment": {
+            "type": "string",
+            "enum": [
+              "dev",
+              "staging",
+              "prod"
+            ],
+            "default": "dev"
+          },
+          "secretKey": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]*$"
+          },
+          "upstreamBaseUrl": {
+            "type": "string",
+            "format": "uri"
+          },
+          "headerName": {
+            "type": "string",
+            "default": "Authorization"
+          },
+          "headerPrefix": {
+            "type": "string",
+            "default": "Bearer "
+          },
+          "maxRequests": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100000,
+            "default": 100
+          },
+          "maxRequestsPerMinute": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10000
+          },
+          "allowedMethods": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "GET",
+                "POST",
+                "PUT",
+                "PATCH",
+                "DELETE",
+                "HEAD"
+              ]
+            },
+            "minItems": 1,
+            "default": [
+              "GET",
+              "POST",
+              "PUT",
+              "PATCH",
+              "DELETE",
+              "HEAD"
+            ]
+          },
+          "allowedPathPrefixes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1,
+            "default": [
+              "/"
+            ]
+          },
+          "ttlSeconds": {
+            "type": "integer",
+            "minimum": 10,
+            "maximum": 604800,
+            "default": 1800
+          },
+          "issuedTo": {
+            "type": "string",
+            "maxLength": 120
+          }
+        },
+        "required": [
+          "projectId",
+          "secretKey",
+          "upstreamBaseUrl"
+        ],
+        "additionalProperties": false
+      },
+      "CreateEnvBundleLeaseInput": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "environment": {
+            "type": "string",
+            "enum": [
+              "dev",
+              "staging",
+              "prod"
+            ],
+            "default": "dev"
+          },
+          "ttlSeconds": {
+            "type": "integer",
+            "minimum": 10,
+            "maximum": 604800,
+            "default": 3600
+          },
+          "heartbeatIntervalSeconds": {
+            "type": "integer",
+            "minimum": 5,
+            "maximum": 3600
+          },
+          "interpolate": {
+            "type": "boolean",
+            "default": true
+          },
+          "includePersonalOverrides": {
+            "type": "boolean",
+            "default": true
+          },
+          "issuedTo": {
+            "type": "string",
+            "maxLength": 120
+          }
+        },
+        "required": [
+          "projectId"
+        ],
+        "additionalProperties": false
+      },
+      "CreateAccessRequestInput": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "environment": {
+            "type": "string",
+            "enum": [
+              "dev",
+              "staging",
+              "prod"
+            ],
+            "default": "prod"
+          },
+          "leaseType": {
+            "type": "string",
+            "enum": [
+              "POSTGRES_DYNAMIC",
+              "STATIC_ENV_BUNDLE"
+            ],
+            "default": "POSTGRES_DYNAMIC"
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "READ_ONLY",
+              "READ_WRITE"
+            ],
+            "default": "READ_ONLY"
+          },
+          "requestedTtlSeconds": {
+            "type": "integer",
+            "minimum": 60,
+            "maximum": 86400,
+            "default": 1800
+          },
+          "databaseTargetId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 5,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "projectId",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "AccessRequest": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "environment": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "APPROVED",
+              "DENIED",
+              "EXPIRED"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "requestedBy": {
+            "type": "string"
+          },
+          "reviewedBy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reviewNote": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "requestedTtlSeconds": {
+            "type": "integer"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "reason"
+        ]
+      },
+      "CreateCanarySecretInput": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "environment": {
+            "type": "string",
+            "enum": [
+              "dev",
+              "staging",
+              "prod"
+            ],
+            "default": "prod"
+          },
+          "keyName": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]*$",
+            "default": "AWS_INTERNAL_CANARY_URL"
+          },
+          "autoKillSwitch": {
+            "type": "boolean",
+            "default": true
+          }
+        },
+        "required": [
+          "projectId"
+        ],
+        "additionalProperties": false
+      },
+      "CreateProjectWebhookInput": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 160
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "default": [
+              "SECRET_ROTATED",
+              "KILL_SWITCH_TRIGGERED",
+              "CANARY_TRIGGERED"
+            ]
+          }
+        },
+        "required": [
+          "projectId",
+          "url"
+        ],
+        "additionalProperties": false
+      },
+      "CreateBurnLinkInput": {
+        "type": "object",
+        "properties": {
+          "payload": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 65536
+          },
+          "ttlSeconds": {
+            "type": "integer",
+            "minimum": 30,
+            "maximum": 86400,
+            "default": 900
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "organizationId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "payload"
+        ],
+        "additionalProperties": false
+      },
+      "AuditEntry": {
+        "type": "object",
+        "properties": {
+          "sequence": {
+            "type": "integer"
+          },
+          "action": {
+            "type": "string"
+          },
+          "actor": {
+            "type": "string"
+          },
+          "targetId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "prevHash": {
+            "type": "string"
+          },
+          "entryHash": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "sequence",
+          "action",
+          "actor",
+          "entryHash"
+        ]
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string",
+            "description": "Machine-readable code, e.g. VALIDATION_ERROR, FORBIDDEN_SERVICE_TOKEN_SCOPE, PLAN_QUOTA_EXCEEDED, RATE_LIMITED, BURN_LINK_GONE"
+          },
+          "message": {
+            "type": "string"
+          },
+          "details": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "error",
+          "message"
+        ]
+      }
+    },
+    "responses": {
+      "ValidationError": {
+        "description": "Request payload failed Zod validation",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            }
+          }
+        }
+      },
+      "Unauthorized": {
+        "description": "Missing, invalid, expired, or revoked credentials",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "RBAC / service-token scope / plan tier denied the operation",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "Resource not found",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            }
+          }
+        }
+      },
+      "Conflict": {
+        "description": "Resource already exists (e.g. duplicate email)",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            }
+          }
+        }
+      },
+      "RateLimited": {
+        "description": "Per-IP sliding-window quota exhausted (Redis Lua). Includes `Retry-After`.",
+        "headers": {
+          "Retry-After": {
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Seconds until the window admits the next request"
+          },
+          "X-RateLimit-Limit": {
+            "schema": {
+              "type": "integer"
+            }
+          },
+          "X-RateLimit-Remaining": {
+            "schema": {
+              "type": "integer"
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "properties": {
+                "error": {
+                  "type": "string",
+                  "const": "RATE_LIMITED"
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "error",
+                "message"
+              ]
+            }
+          }
+        }
+      }
+    }
+  }
+}

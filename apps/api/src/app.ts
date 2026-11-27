@@ -1,6 +1,16 @@
+import fs from "node:fs";
+import path from "node:path";
 import cors from "cors";
 import express from "express";
 import { env } from "./config/env";
+import {
+  createRedisRateLimiter,
+  rateLimitProfiles,
+} from "./middlewares/rate-limiter";
+import {
+  attachRequestId,
+  securityHeaders,
+} from "./middlewares/security-headers";
 import { errorHandler } from "./middlewares/error-handler";
 import { auditRouter } from "./modules/audit/audit.routes";
 import { authRouter } from "./modules/auth/auth.routes";
@@ -13,9 +23,45 @@ import { sandboxRouter } from "./modules/sandbox/sandbox.routes";
 import { vaultRouter } from "./modules/vault/vault.routes";
 import { webhookRouter } from "./modules/webhooks/webhook.routes";
 
+let cachedOpenApiSpec: Buffer | null = null;
+
+/**
+ * Loads docs/openapi.json once (dev via tsx, compiled dist, and the Docker
+ * image all resolve the repo-root docs folder differently).
+ */
+function loadOpenApiSpec(): Buffer | null {
+  if (cachedOpenApiSpec) {
+    return cachedOpenApiSpec;
+  }
+
+  const candidates = [
+    path.resolve(process.cwd(), "docs", "openapi.json"),
+    path.resolve(__dirname, "../../../docs/openapi.json"),
+    path.resolve(__dirname, "../../../../docs/openapi.json"),
+  ];
+  for (const candidate of candidates) {
+    try {
+      cachedOpenApiSpec = fs.readFileSync(candidate);
+      return cachedOpenApiSpec;
+    } catch {
+      // Try the next candidate layout.
+    }
+  }
+  return null;
+}
+
 export function createApp() {
   const app = express();
 
+  app.disable("x-powered-by");
+  if (
+    process.env.NODE_ENV === "production" ||
+    process.env.TRUST_PROXY === "1"
+  ) {
+    app.set("trust proxy", 1);
+  }
+  app.use(attachRequestId);
+  app.use(securityHeaders);
   app.use(
     cors({
       origin: env.CORS_ORIGIN,
@@ -24,12 +70,37 @@ export function createApp() {
   );
   app.use(express.json({ limit: "256kb" }));
 
+  // Per-IP sliding-window Redis Lua rate limiters for the brute-forceable and
+  // unauthenticated surfaces. Defaults (120 req/min) are high enough that the
+  // vitest concurrency suites (15 simultaneous burn consumes / proxy calls)
+  // never false-positive; override via AEGIS_RATE_LIMIT_*_MAX env vars.
+  const authRateLimiter = createRedisRateLimiter(rateLimitProfiles.auth);
+  const burnRateLimiter = createRedisRateLimiter(rateLimitProfiles.burn);
+  const sandboxRateLimiter = createRedisRateLimiter(rateLimitProfiles.sandbox);
+  app.use("/api/auth/login", authRateLimiter);
+  app.use("/api/auth/register", authRateLimiter);
+  app.use("/api/sandbox", sandboxRateLimiter);
+  app.use("/api/burn", burnRateLimiter);
+
   app.get("/api/health", (_req, res) => {
     res.json({
       status: "ok",
       service: "aegislease-api",
       timestamp: new Date().toISOString(),
     });
+  });
+
+  app.get("/api/openapi.json", (_req, res) => {
+    const spec = loadOpenApiSpec();
+    if (!spec) {
+      res.status(404).json({
+        error: "OPENAPI_SPEC_NOT_FOUND",
+        message: "docs/openapi.json is not deployed alongside the API",
+      });
+      return;
+    }
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.send(spec);
   });
 
   app.use("/api", canaryRouter);

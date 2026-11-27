@@ -1,0 +1,39 @@
+# Version control & CI metadata
+.git
+.github
+.gitignore
+
+# Local dependencies (rebuilt inside the image)
+node_modules
+**/node_modules
+
+# Build outputs (rebuilt inside the image)
+dist
+**/dist
+build
+**/build
+.next
+**/.next
+.next-prod
+**/.next-prod
+out
+
+# Secrets — never bake real environment files into an image
+.env
+.env.*
+!.env.example
+
+# Tests & coverage (not needed to compile the production images)
+apps/api/test
+**/*.test.ts
+
+# Generated Prisma client (regenerated during the image build)
+apps/api/src/generated
+
+# Logs, caches, coverage
+*.log
+*.tsbuildinfo
+coverage
+npm-debug.log*
+.DS_Store
+Thumbs.db

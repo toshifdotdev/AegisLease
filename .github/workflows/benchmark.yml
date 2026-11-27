@@ -1,0 +1,85 @@
+name: AegisLease Cloud Benchmarks
+
+on:
+  workflow_dispatch:
+
+jobs:
+  cloud-benchmarks:
+    name: Real Load & Concurrency Benchmarks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      vault-db:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: aegis_vault
+          POSTGRES_PASSWORD: aegis_vault_dev
+          POSTGRES_DB: aegislease_vault
+        ports:
+          - 5434:5432
+        options: >-
+          --health-cmd "pg_isready -U aegis_vault -d aegislease_vault"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+      sandbox-db:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: aegis_admin
+          POSTGRES_PASSWORD: aegis_admin_dev
+          POSTGRES_DB: aegislease_sandbox
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U aegis_admin -d aegislease_sandbox"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgresql://aegis_vault:aegis_vault_dev@localhost:5434/aegislease_vault?schema=public
+      SANDBOX_TARGET_DATABASE_URL: postgresql://aegis_admin:aegis_admin_dev@localhost:5433/aegislease_sandbox
+      REDIS_URL: redis://localhost:6379
+      AEGIS_MASTER_KEK: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+      AEGIS_KEK_VERSION: "1"
+      JWT_SECRET: aegislease-bench-jwt-secret-key-verification-9f8e7d6c5b4a
+      NEXT_PUBLIC_API_URL: http://localhost:4000
+      AEGIS_RATE_LIMIT_AUTH_MAX: "100000"
+      AEGIS_RATE_LIMIT_BURN_MAX: "100000"
+      AEGIS_RATE_LIMIT_SANDBOX_MAX: "100000"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install workspace dependencies
+        run: npm ci
+
+      - name: Build shared schemas package
+        run: npm --workspace=@aegislease/shared run build
+
+      - name: Push Prisma schema to Vault PostgreSQL & generate client
+        run: |
+          npx --workspace=@aegislease/api prisma db push --skip-generate
+          npm --workspace=@aegislease/api run db:generate
+
+      - name: Execute cloud load & concurrency benchmarks
+        run: npx --workspace=@aegislease/api tsx scripts/benchmark.ts

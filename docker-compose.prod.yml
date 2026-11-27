@@ -1,0 +1,117 @@
+# ──────────────────────────────────────────────────────────────────────────────
+# AegisLease — production stack
+#   cp .env.example .env   (fill in real secrets first)
+#   docker compose -f docker-compose.prod.yml up --build
+#
+# Services:
+#   aegis-vault-db     PostgreSQL 16 — tenants, encrypted secrets, audit chain
+#   aegis-sandbox-db   PostgreSQL 16 — target for ephemeral dynamic lease roles
+#   aegis-redis        Redis 7       — rate limiting, burn links, proxy firewall, reaper
+#   aegis-api-migrate  one-shot Prisma schema push against the Vault DB
+#   aegis-api          hardened Express API (:4000) with /api/health healthcheck
+#   aegis-web          Next.js dashboard (:3000) with healthcheck
+# ──────────────────────────────────────────────────────────────────────────────
+name: aegislease-prod
+
+services:
+  aegis-vault-db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: aegis_vault
+      POSTGRES_PASSWORD: ${VAULT_DB_PASSWORD:-aegis_vault_dev}
+      POSTGRES_DB: aegislease_vault
+    volumes:
+      - aegis_vault_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aegis_vault -d aegislease_vault"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  aegis-sandbox-db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: aegis_admin
+      POSTGRES_PASSWORD: ${SANDBOX_DB_PASSWORD:-aegis_admin_dev}
+      POSTGRES_DB: aegislease_sandbox
+    volumes:
+      - aegis_sandbox_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aegis_admin -d aegislease_sandbox"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  aegis-redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    volumes:
+      - aegis_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  aegis-api-migrate:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+      target: build
+    command: sh -c "npx --workspace=@aegislease/api prisma db push --skip-generate"
+    environment:
+      DATABASE_URL: postgresql://aegis_vault:${VAULT_DB_PASSWORD:-aegis_vault_dev}@aegis-vault-db:5432/aegislease_vault?schema=public
+    depends_on:
+      aegis-vault-db:
+        condition: service_healthy
+    restart: "no"
+
+  aegis-api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://aegis_vault:${VAULT_DB_PASSWORD:-aegis_vault_dev}@aegis-vault-db:5432/aegislease_vault?schema=public
+      SANDBOX_TARGET_DATABASE_URL: postgresql://aegis_admin:${SANDBOX_DB_PASSWORD:-aegis_admin_dev}@aegis-sandbox-db:5432/aegislease_sandbox
+      REDIS_URL: redis://aegis-redis:6379
+      AEGIS_MASTER_KEK: ${AEGIS_MASTER_KEK:?set AEGIS_MASTER_KEK in your .env (64 hex chars)}
+      AEGIS_KEK_VERSION: ${AEGIS_KEK_VERSION:-1}
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in your .env}
+      API_PORT: "4000"
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3000}
+    ports:
+      - "4000:4000"
+    depends_on:
+      aegis-vault-db:
+        condition: service_healthy
+      aegis-sandbox-db:
+        condition: service_healthy
+      aegis-redis:
+        condition: service_healthy
+      aegis-api-migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  aegis-web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:4000}
+    environment:
+      NODE_ENV: production
+    ports:
+      - "3000:3000"
+    depends_on:
+      aegis-api:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  aegis_vault_pgdata:
+  aegis_sandbox_pgdata:
+  aegis_redis_data:

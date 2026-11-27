@@ -15,6 +15,7 @@
     "dev:web": "npm --workspace=@aegislease/web run dev",
     "db:validate": "npm --workspace=@aegislease/api run db:validate",
     "db:generate": "npm --workspace=@aegislease/api run db:generate",
+    "db:push": "npx --workspace=@aegislease/api prisma db push",
     "db:migrate": "npm --workspace=@aegislease/api run db:migrate",
     "cli": "npm --workspace=@aegislease/cli run start --",
     "test": "npm --workspace=@aegislease/api run test",
