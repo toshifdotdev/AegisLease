@@ -1,9 +1,8 @@
 "use client";
 
 import React, { createContext, useContext, useEffect, useState } from "react";
-import { Palette, Check, Minimize2 } from "lucide-react";
 
-export type DesignVariant = "obsidian" | "swiss" | "bastion";
+export type DesignVariant = "monochrome" | "blueprint" | "editorial" | "bento";
 
 interface DesignContextValue {
   design: DesignVariant;
@@ -11,7 +10,7 @@ interface DesignContextValue {
 }
 
 const DesignContext = createContext<DesignContextValue>({
-  design: "obsidian",
+  design: "monochrome",
   setDesign: () => undefined,
 });
 
@@ -19,114 +18,144 @@ export function useDesign() {
   return useContext(DesignContext);
 }
 
-const DESIGN_OPTIONS: Array<{
+const DIRECTIONS: Array<{
   id: DesignVariant;
-  title: string;
-  subtitle: string;
-  swatch: string;
+  key: string;
+  label: string;
+  refStudio: string;
+  dot: string;
 }> = [
   {
-    id: "obsidian",
-    title: "1. Obsidian Terminal",
-    subtitle: "Carbon matte, sharp hairlines & emerald status",
-    swatch: "#10b981",
+    id: "monochrome",
+    key: "1",
+    label: "Monochrome Noir",
+    refStudio: "Resend / Cursor",
+    dot: "#ffffff",
   },
   {
-    id: "swiss",
-    title: "2. Swiss Paper & Ink",
-    subtitle: "Crisp daylight alabaster & stark ink typography",
-    swatch: "#111318",
+    id: "blueprint",
+    key: "2",
+    label: "Industrial Blueprint",
+    refStudio: "Oxide / Teenage Eng",
+    dot: "#ff3b00",
   },
   {
-    id: "bastion",
-    title: "3. Cobalt Bastion",
-    subtitle: "Deep cyber-slate command deck & sky accents",
-    swatch: "#38bdf8",
+    id: "editorial",
+    key: "3",
+    label: "Editorial Press",
+    refStudio: "Anthropic / Ramp",
+    dot: "#1b4332",
+  },
+  {
+    id: "bento",
+    key: "4",
+    label: "Kinetic Bento",
+    refStudio: "Clerk / Fey",
+    dot: "#f59e0b",
   },
 ];
 
 export function DesignProvider({ children }: { children: React.ReactNode }) {
-  const [design, setDesignState] = useState<DesignVariant>("obsidian");
-  const [minimized, setMinimized] = useState(false);
+  const [design, setDesignState] = useState<DesignVariant>("monochrome");
+  const [collapsed, setCollapsed] = useState(false);
+
+  const applyDesign = (variant: DesignVariant) => {
+    setDesignState(variant);
+    document.documentElement.setAttribute("data-design", variant);
+    window.localStorage.setItem("aegis_design_v2", variant);
+  };
 
   useEffect(() => {
     const saved = window.localStorage.getItem(
-      "aegis_design_variant"
+      "aegis_design_v2"
     ) as DesignVariant | null;
-    if (saved && ["obsidian", "swiss", "bastion"].includes(saved)) {
+    if (
+      saved &&
+      ["monochrome", "blueprint", "editorial", "bento"].includes(saved)
+    ) {
       setDesignState(saved);
       document.documentElement.setAttribute("data-design", saved);
     } else {
-      document.documentElement.setAttribute("data-design", "obsidian");
+      document.documentElement.setAttribute("data-design", "monochrome");
     }
   }, []);
 
-  const setDesign = (variant: DesignVariant) => {
-    setDesignState(variant);
-    document.documentElement.setAttribute("data-design", variant);
-    window.localStorage.setItem("aegis_design_variant", variant);
-  };
+  // Keyboard shortcuts 1 / 2 / 3 / 4 when not typing inside inputs
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      const found = DIRECTIONS.find((d) => d.key === e.key);
+      if (found) applyDesign(found.id);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   return (
-    <DesignContext.Provider value={{ design, setDesign }}>
+    <DesignContext.Provider value={{ design, setDesign: applyDesign }}>
       {children}
 
-      {/* Floating Design Studio Switcher so you can review all 3 designs live */}
-      <div className="fixed bottom-4 right-4 z-50">
-        {minimized ? (
+      {/* Sleek Bottom Dock Switcher (Press 1, 2, 3, 4 or click) */}
+      <div className="fixed bottom-4 left-1/2 z-50 -translate-x-1/2">
+        {collapsed ? (
           <button
-            onClick={() => setMinimized(false)}
-            className="flex items-center gap-2 rounded-full border border-lineStrong bg-surface px-3.5 py-2 text-xs font-medium text-ink shadow-xl transition hover:border-accent"
-            title="Switch UI Design Theme"
+            onClick={() => setCollapsed(false)}
+            className="flex items-center gap-2 rounded-full border border-neutral-700 bg-neutral-950/90 px-4 py-1.5 font-mono text-[11px] text-neutral-200 shadow-2xl backdrop-blur-md transition hover:border-neutral-400"
           >
-            <Palette className="h-3.5 w-3.5 text-accent" />
-            <span>Design: {design.toUpperCase()}</span>
+            <span className="h-2 w-2 rounded-full bg-amber-400" />
+            <span>STUDIO DIRECTION: {design.toUpperCase()}</span>
+            <span className="text-neutral-500">[expand]</span>
           </button>
         ) : (
-          <div className="w-72 rounded-card border border-lineStrong bg-surface p-3 shadow-2xl">
-            <div className="mb-2 flex items-center justify-between border-b border-line pb-2">
-              <div className="flex items-center gap-1.5 text-xs font-semibold tracking-wide text-ink">
-                <Palette className="h-3.5 w-3.5 text-accent" />
-                <span>UI DESIGN REVIEW SWITCHER</span>
-              </div>
-              <button
-                onClick={() => setMinimized(true)}
-                className="rounded p-1 text-inkMuted hover:bg-elevated hover:text-ink"
-                title="Minimize"
-              >
-                <Minimize2 className="h-3.5 w-3.5" />
-              </button>
-            </div>
-            <div className="space-y-1.5">
-              {DESIGN_OPTIONS.map((opt) => {
-                const active = design === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    onClick={() => setDesign(opt.id)}
-                    className={`flex w-full items-start gap-2.5 rounded-btn border p-2 text-left transition ${
-                      active
-                        ? "border-accent bg-accentSoft"
-                        : "border-transparent hover:border-line hover:bg-elevated"
-                    }`}
-                  >
-                    <span
-                      className="mt-1 h-3 w-3 shrink-0 rounded-full border border-white/20"
-                      style={{ backgroundColor: opt.swatch }}
-                    />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between text-xs font-semibold text-ink">
-                        <span>{opt.title}</span>
-                        {active && <Check className="h-3.5 w-3.5 text-accent" />}
-                      </div>
-                      <p className="mt-0.5 text-[11px] leading-tight text-inkMuted">
-                        {opt.subtitle}
-                      </p>
+          <div className="flex items-center gap-1 rounded-full border border-neutral-800 bg-neutral-950/95 p-1.5 shadow-[0_20px_50px_rgba(0,0,0,0.65)] backdrop-blur-xl">
+            {DIRECTIONS.map((dir) => {
+              const active = design === dir.id;
+              return (
+                <button
+                  key={dir.id}
+                  onClick={() => applyDesign(dir.id)}
+                  className={`group flex items-center gap-2 rounded-full px-3.5 py-1.5 text-left transition ${
+                    active
+                      ? "bg-white text-neutral-950 shadow-sm"
+                      : "text-neutral-400 hover:bg-neutral-900 hover:text-neutral-100"
+                  }`}
+                >
+                  <span
+                    className="h-2 w-2 shrink-0 rounded-full border border-black/20"
+                    style={{ backgroundColor: dir.dot }}
+                  />
+                  <div>
+                    <div className="flex items-center gap-1.5 text-xs font-semibold leading-none">
+                      <span>{dir.label}</span>
+                      <kbd
+                        className={`rounded px-1 py-0.5 font-mono text-[9px] ${
+                          active
+                            ? "bg-neutral-200 text-neutral-700"
+                            : "bg-neutral-800 text-neutral-400"
+                        }`}
+                      >
+                        {dir.key}
+                      </kbd>
                     </div>
-                  </button>
-                );
-              })}
-            </div>
+                    <div
+                      className={`mt-0.5 hidden text-[10px] leading-none sm:block ${
+                        active ? "text-neutral-600" : "text-neutral-500"
+                      }`}
+                    >
+                      {dir.refStudio}
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+            <button
+              onClick={() => setCollapsed(true)}
+              className="ml-1 rounded-full px-2.5 py-1.5 font-mono text-[10px] text-neutral-500 hover:bg-neutral-900 hover:text-neutral-300"
+              title="Minimize dock"
+            >
+              hide
+            </button>
           </div>
         )}
       </div>

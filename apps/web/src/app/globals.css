@@ -3,79 +3,147 @@
 @tailwind utilities;
 
 /* ==========================================================================
-   DESIGN 1: OBSIDIAN TERMINAL (Precision Dark Infra — Linear / Warp / Vault)
+   01 // BLUEPRINT SPEC (Oxide Computer / Teenage Engineering / Industrial)
+   Archival drafting paper, 0px razor corners, safety vermilion, Plex Mono
+   ========================================================================== */
+[data-design="blueprint"] {
+  --bg-canvas: #f2efe9;
+  --bg-surface: #faf8f4;
+  --bg-elevated: #e8e3d9;
+  --bg-code: #141413;
+  --border-subtle: #cfc9bc;
+  --border-strong: #141413;
+  --text-primary: #141413;
+  --text-secondary: #4a4843;
+  --text-muted: #78746c;
+  --accent-primary: #ff3b00;
+  --accent-hover: #d93200;
+  --accent-fg: #ffffff;
+  --accent-soft: rgba(255, 59, 0, 0.09);
+  --radius-card: 0px;
+  --radius-btn: 0px;
+  --font-sans: var(--font-space);
+  --font-mono: var(--font-plex-mono);
+  --font-display: var(--font-space);
+}
+
+/* ==========================================================================
+   02 // MONOCHROME NOIR (Resend / Cursor / Raycast Studio Craft)
+   Pure #000000 void, silver type, Instrument Serif italics, specular catchlight
    ========================================================================== */
 :root,
-[data-design="obsidian"] {
-  --bg-canvas: #090a0d;
-  --bg-surface: #111319;
-  --bg-elevated: #171a22;
-  --bg-code: #060709;
-  --border-subtle: #232734;
-  --border-strong: #343a4d;
-  --text-primary: #f3f5f8;
-  --text-secondary: #9ba3b5;
-  --text-muted: #667085;
-  --accent-primary: #10b981;
-  --accent-hover: #059669;
-  --accent-fg: #031911;
-  --accent-soft: rgba(16, 185, 129, 0.12);
-  --radius-card: 0.5rem;
-  --radius-btn: 0.375rem;
-}
-
-/* ==========================================================================
-   DESIGN 2: SWISS PAPER & INK (Crisp Daylight Enterprise — Stripe / Cal.com)
-   ========================================================================== */
-[data-design="swiss"] {
-  --bg-canvas: #f8f8f7;
-  --bg-surface: #ffffff;
-  --bg-elevated: #f1f2f4;
-  --bg-code: #111318;
-  --border-subtle: #e3e5e8;
-  --border-strong: #c8ccd2;
-  --text-primary: #0f1115;
-  --text-secondary: #4a505c;
-  --text-muted: #767e8d;
-  --accent-primary: #111318;
-  --accent-hover: #272b35;
-  --accent-fg: #ffffff;
-  --accent-soft: rgba(17, 19, 24, 0.07);
+[data-design="monochrome"] {
+  --bg-canvas: #000000;
+  --bg-surface: #09090b;
+  --bg-elevated: #121215;
+  --bg-code: #050507;
+  --border-subtle: rgba(255, 255, 255, 0.09);
+  --border-strong: rgba(255, 255, 255, 0.2);
+  --text-primary: #f4f4f6;
+  --text-secondary: #a1a1aa;
+  --text-muted: #63636b;
+  --accent-primary: #f4f4f6;
+  --accent-hover: #ffffff;
+  --accent-fg: #050507;
+  --accent-soft: rgba(255, 255, 255, 0.07);
   --radius-card: 0.75rem;
-  --radius-btn: 0.5rem;
+  --radius-btn: 9999px;
+  --font-sans: var(--font-jakarta);
+  --font-mono: var(--font-jetbrains);
+  --font-display: var(--font-instrument);
 }
 
 /* ==========================================================================
-   DESIGN 3: COBALT BASTION (Cyber Command Slate — Cloudflare / Raycast)
+   03 // EDITORIAL PRESS (Anthropic / Ramp / Stripe Press Warm Literary)
+   Oatmeal linen canvas, Newsreader serif headlines, deep forest-pine & brass
    ========================================================================== */
-[data-design="bastion"] {
-  --bg-canvas: #070d19;
-  --bg-surface: #0d1628;
-  --bg-elevated: #132038;
-  --bg-code: #050912;
-  --border-subtle: #1e2f4d;
-  --border-strong: #2d4673;
-  --text-primary: #eef4ff;
-  --text-secondary: #94a8cc;
-  --text-muted: #5d749c;
-  --accent-primary: #38bdf8;
-  --accent-hover: #0ea5e9;
-  --accent-fg: #041321;
-  --accent-soft: rgba(56, 189, 248, 0.13);
-  --radius-card: 0.875rem;
-  --radius-btn: 0.625rem;
+[data-design="editorial"] {
+  --bg-canvas: #faf7f2;
+  --bg-surface: #ffffff;
+  --bg-elevated: #f2ede4;
+  --bg-code: #1c1917;
+  --border-subtle: #e4ddd0;
+  --border-strong: #bfb5a2;
+  --text-primary: #191715;
+  --text-secondary: #534d45;
+  --text-muted: #857d72;
+  --accent-primary: #1b4332;
+  --accent-hover: #122e22;
+  --accent-fg: #faf7f2;
+  --accent-soft: rgba(27, 67, 50, 0.09);
+  --radius-card: 0.375rem;
+  --radius-btn: 0.25rem;
+  --font-sans: var(--font-jakarta);
+  --font-mono: var(--font-plex-mono);
+  --font-display: var(--font-newsreader);
+}
+
+/* ==========================================================================
+   04 // KINETIC BENTO (Clerk / Fey / Linear Spotlight Graphite & Amber)
+   Graphite onyx, cursor-reactive radial border illumination, warm amber gold
+   ========================================================================== */
+[data-design="bento"] {
+  --bg-canvas: #0b0b0e;
+  --bg-surface: #121318;
+  --bg-elevated: #191b22;
+  --bg-code: #08090c;
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(245, 158, 11, 0.38);
+  --text-primary: #f5f5f7;
+  --text-secondary: #9ca0ab;
+  --text-muted: #606470;
+  --accent-primary: #f59e0b;
+  --accent-hover: #fbbf24;
+  --accent-fg: #140c00;
+  --accent-soft: rgba(245, 158, 11, 0.12);
+  --radius-card: 1rem;
+  --radius-btn: 0.5rem;
+  --font-sans: var(--font-jakarta);
+  --font-mono: var(--font-jetbrains);
+  --font-display: var(--font-jakarta);
 }
 
 body {
   background-color: var(--bg-canvas);
   color: var(--text-primary);
-  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  font-family: var(--font-sans), system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 
-/* Subtle architectural grid background per design */
-.aegis-grid-bg {
-  background-image: linear-gradient(to right, var(--border-subtle) 1px, transparent 1px),
-    linear-gradient(to bottom, var(--border-subtle) 1px, transparent 1px);
-  background-size: 48px 48px;
+.font-display-serif {
+  font-family: var(--font-display), Georgia, serif;
+}
+
+/* Top specular glass edge highlight for Monochrome Noir & Bento */
+.specular-card {
+  position: relative;
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.12);
+}
+
+/* Industrial Blueprint corner crosshairs */
+.blueprint-crosshair {
+  position: relative;
+}
+.blueprint-crosshair::before,
+.blueprint-crosshair::after {
+  content: "+";
+  position: absolute;
+  font-family: var(--font-plex-mono), monospace;
+  font-size: 11px;
+  line-height: 1;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+.blueprint-crosshair::before {
+  top: -6px;
+  left: -4px;
+}
+.blueprint-crosshair::after {
+  bottom: -6px;
+  right: -4px;
+}
+
+/* Subtle film grain texture */
+.film-grain {
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.035'/%3E%3C/svg%3E");
 }
