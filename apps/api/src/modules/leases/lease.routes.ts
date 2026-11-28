@@ -5,31 +5,35 @@ import * as leaseController from "./lease.controller";
 
 export const leaseRouter = Router();
 
-leaseRouter.use(requireAuth);
-
-leaseRouter.post("/projects", asyncHandler(leaseController.handleCreateProject));
+leaseRouter.post("/projects", requireAuth, asyncHandler(leaseController.handleCreateProject));
 leaseRouter.post(
   "/projects/:projectId/db-targets",
+  requireAuth,
   asyncHandler(leaseController.handleRegisterDatabaseTarget)
 );
-leaseRouter.post("/leases", asyncHandler(leaseController.handleIssueDynamicLease));
+leaseRouter.post("/leases", requireAuth, asyncHandler(leaseController.handleIssueDynamicLease));
 leaseRouter.post(
   "/leases/:leaseId/heartbeat",
+  requireAuth,
   asyncHandler(leaseController.handleRecordLeaseHeartbeat)
 );
 leaseRouter.post(
   "/leases/:leaseId/renew",
+  requireAuth,
   asyncHandler(leaseController.handleRenewLease)
 );
 leaseRouter.get(
   "/projects/:projectId/leases",
+  requireAuth,
   asyncHandler(leaseController.handleListProjectLeases)
 );
 leaseRouter.post(
   "/leases/:leaseId/revoke",
+  requireAuth,
   asyncHandler(leaseController.handleRevokeSingleLease)
 );
 leaseRouter.post(
   "/projects/:projectId/kill-switch",
+  requireAuth,
   asyncHandler(leaseController.handleTriggerProjectKillSwitch)
 );

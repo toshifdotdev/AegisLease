@@ -5,65 +5,77 @@ import * as vaultController from "./vault.controller";
 
 export const vaultRouter = Router();
 
-vaultRouter.use(requireAuth);
-
 vaultRouter.get(
   "/orgs/:orgId/projects",
+  requireAuth,
   asyncHandler(vaultController.handleListOrgProjects)
 );
 vaultRouter.patch(
   "/projects/:projectId/environments/:envName",
+  requireAuth,
   asyncHandler(vaultController.handleUpdateEnvironmentPolicy)
 );
 
-vaultRouter.post("/secrets", asyncHandler(vaultController.handleUpsertSecret));
+vaultRouter.post("/secrets", requireAuth, asyncHandler(vaultController.handleUpsertSecret));
 vaultRouter.post(
   "/secrets/bulk-import",
+  requireAuth,
   asyncHandler(vaultController.handleBulkImportSecrets)
 );
 vaultRouter.delete(
   "/secrets/:secretId",
+  requireAuth,
   asyncHandler(vaultController.handleDeleteSecret)
 );
 vaultRouter.get(
   "/projects/:projectId/environments/:envName/secrets",
+  requireAuth,
   asyncHandler(vaultController.handleListEnvironmentSecrets)
 );
 vaultRouter.get(
   "/projects/:projectId/environments/:envName/export",
+  requireAuth,
   asyncHandler(vaultController.handleExportEnvironmentSecrets)
 );
 vaultRouter.get(
   "/projects/:projectId/secrets/compare",
+  requireAuth,
   asyncHandler(vaultController.handleCompareEnvironments)
 );
 
 vaultRouter.post(
   "/secrets/personal-overrides",
+  requireAuth,
   asyncHandler(vaultController.handleUpsertPersonalOverride)
 );
 vaultRouter.get(
   "/projects/:projectId/environments/:envName/personal-overrides",
+  requireAuth,
   asyncHandler(vaultController.handleListPersonalOverrides)
 );
 vaultRouter.delete(
   "/secrets/personal-overrides/:overrideId",
+  requireAuth,
   asyncHandler(vaultController.handleDeletePersonalOverride)
 );
 
 vaultRouter.get(
   "/secrets/:secretId/reveal",
+  requireAuth,
   asyncHandler(vaultController.handleRevealSecret)
 );
 vaultRouter.post(
   "/secrets/:secretId/rollback",
+  requireAuth,
   asyncHandler(vaultController.handleRollbackSecret)
 );
 vaultRouter.post(
   "/leases/env-bundle",
+  requireAuth,
   asyncHandler(vaultController.handleIssueEnvBundleLease)
 );
 vaultRouter.post(
   "/orgs/:orgId/rotate-kek",
+  requireAuth,
   asyncHandler(vaultController.handleRotateMasterKek)
 );
