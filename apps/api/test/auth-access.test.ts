@@ -172,7 +172,7 @@ describe("Account & access integrity — verification, reset, 2FA, sessions, mem
       })
       .expect(409); // email now exists
     await request(app)
-      .post("/api/auth/invites/accept")
+      .post("/api/orgs/invites/accept")
       .set("Authorization", `Bearer ${memberToken}`)
       .send({ token: inviteToken })
       .expect(400);
@@ -434,7 +434,9 @@ describe("Account & access integrity — verification, reset, 2FA, sessions, mem
       .set("Authorization", `Bearer ${token}`)
       .expect(201);
     expect(enroll.body.secret).toMatch(/^[A-Z2-7]+$/);
-    expect(enroll.body.otpauthUrl).toContain("otpauth://totp/AegisLease:");
+    // The label part of the otpauth URI is URL-encoded per the Key URI spec.
+    expect(enroll.body.otpauthUrl).toContain("otpauth://totp/AegisLease%3A");
+    expect(enroll.body.otpauthUrl).toContain("issuer=AegisLease");
 
     // Wrong code rejected…
     await request(app)
