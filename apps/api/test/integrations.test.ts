@@ -95,16 +95,15 @@ describe("Platform integrations — token security, audit ops, folders/search, s
       .send({ refreshToken: rotatedRefresh })
       .expect(401);
 
-    // And the audit ledger recorded the incident.
-    const audit = await request(app)
-      .get(`/api/orgs/${orgId}/audit`)
-      .set("Authorization", `Bearer ${ownerToken}`)
-      .expect(200);
-    const reuseEntry = audit.body.entries.find(
-      (e: { action: string }) => e.action === "REFRESH_TOKEN_REUSE"
-    );
-    expect(reuseEntry).toBeDefined();
-    expect(reuseEntry.metadata.sessionsRevoked).toBeGreaterThanOrEqual(1);
+    // The audit ledger recorded the incident (org-scoped lists intentionally
+    // exclude it — reuse events are user-global, organizationId=null).
+    const reuseEntry = await prisma.auditLog.findFirst({
+      where: { action: "REFRESH_TOKEN_REUSE", actor: email },
+      orderBy: { sequence: "desc" },
+    });
+    expect(reuseEntry).not.toBeNull();
+    const reuseMeta = reuseEntry!.metadata as { sessionsRevoked?: number };
+    expect(reuseMeta.sessionsRevoked).toBeGreaterThanOrEqual(1);
   });
 
   it("rate limits per principal (leaked token defense) independent of source IP", async () => {
@@ -229,12 +228,20 @@ describe("Platform integrations — token security, audit ops, folders/search, s
   });
 
   it("screens passwords against breach corpora via k-anonymity (never sends the password)", async () => {
+    const password = "some-breached-password";
+    const sha1 = crypto
+      .createHash("sha1")
+      .update(password, "utf8")
+      .digest("hex")
+      .toUpperCase();
+    const realSuffix = sha1.slice(5);
     const fakeHibp = vi.fn(async (url: string) => {
       expect(url).toContain("/range/");
-      expect((url as string).length).toBeLessThan(80); // only the 5-char prefix + host
-      return new Response("ABCDEF:5\nFFFFF:1\n", { status: 200 });
+      // k-anonymity: only the 5-character hash prefix ever leaves the process.
+      expect(url.endsWith("/range/" + sha1.slice(0, 5))).toBe(true);
+      return new Response(realSuffix + ":5\n", { status: 200 });
     });
-    const breaches = await countPasswordBreaches("some-breached-password", fakeHibp as unknown as typeof fetch);
+    const breaches = await countPasswordBreaches(password, fakeHibp as unknown as typeof fetch);
     expect(breaches).toBe(5);
 
     // Screening disabled by default → no throw even for a "breached" password.
@@ -256,9 +263,9 @@ describe("Platform integrations — token security, audit ops, folders/search, s
 
       vi.stubGlobal(
         "fetch",
-        vi.fn(async () => new Response("FFFFF:9\n", { status: 200 }))
+        vi.fn(async () => new Response(realSuffix + ":9\n", { status: 200 }))
       );
-      await expect(assertPasswordNotBreached("definitely-breached")).rejects.toMatchObject({
+      await expect(assertPasswordNotBreached(password)).rejects.toMatchObject({
         code: "PASSWORD_COMPROMISED",
       });
     } finally {

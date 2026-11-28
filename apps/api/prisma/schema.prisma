@@ -126,6 +126,7 @@ model RefreshSession {
   lastUsedAt DateTime?
   expiresAt DateTime
   revokedAt DateTime?
+  revokedReason String?
   createdAt DateTime  @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)

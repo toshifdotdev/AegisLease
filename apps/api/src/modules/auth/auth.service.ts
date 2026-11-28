@@ -348,14 +348,14 @@ export async function rotateRefreshToken(
     throw new HttpError(401, "Invalid or expired refresh token", "UNAUTHORIZED");
   }
 
-  if (session.revokedAt !== null) {
+  if (session.revokedAt !== null && session.revokedReason === "rotation") {
     // REFRESH-TOKEN REUSE DETECTION: this token was already rotated once and
     // is being presented again — the classic signal of a stolen refresh token
     // (the legitimate client replaced it on first use). Kill the whole
     // session family so the attacker is locked out along with any copy.
     const revoked = await prisma.refreshSession.updateMany({
       where: { userId: session.userId, revokedAt: null },
-      data: { revokedAt: new Date() },
+      data: { revokedAt: new Date(), revokedReason: "token-reuse-detected" },
     });
 
     await recordAuditEvent({
@@ -378,7 +378,7 @@ export async function rotateRefreshToken(
 
   await prisma.refreshSession.update({
     where: { id: session.id },
-    data: { revokedAt: new Date(), lastUsedAt: new Date() },
+    data: { revokedAt: new Date(), revokedReason: "rotation", lastUsedAt: new Date() },
   });
 
   return issueAuthTokens(session.user, device);
@@ -879,7 +879,7 @@ export async function resetPassword(
     // A password change invalidates every active session everywhere.
     prisma.refreshSession.updateMany({
       where: { userId: user.id, revokedAt: null },
-      data: { revokedAt: new Date() },
+      data: { revokedAt: new Date(), revokedReason: "password-reset" },
     }),
   ]);
 
@@ -1056,7 +1056,7 @@ export async function revokeMySession(
 
   await prisma.refreshSession.update({
     where: { id: session.id },
-    data: { revokedAt: new Date() },
+    data: { revokedAt: new Date(), revokedReason: "manual" },
   });
 
   await recordAuditEvent({
@@ -1077,7 +1077,7 @@ export async function revokeAllMySessions(
 
   const result = await prisma.refreshSession.updateMany({
     where: { userId: principal.userId, revokedAt: null },
-    data: { revokedAt: new Date() },
+    data: { revokedAt: new Date(), revokedReason: "manual" },
   });
 
   await recordAuditEvent({
@@ -1191,7 +1191,7 @@ export async function removeOrgMember(
     // Kill every active session so removed members cannot keep operating.
     await tx.refreshSession.updateMany({
       where: { userId: target.userId, revokedAt: null },
-      data: { revokedAt: new Date() },
+      data: { revokedAt: new Date(), revokedReason: "member-removed" },
     });
     await tx.apiToken.updateMany({
       where: { id: { in: orgTokens.map((t) => t.id) }, revokedAt: null },
