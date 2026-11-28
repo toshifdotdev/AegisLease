@@ -45,6 +45,7 @@ import {
   generateTotpSecret,
   verifyTotpCode,
 } from "./totp";
+import { assertPasswordNotBreached } from "./password-breach";
 import { ORG_ROLE_WEIGHT, type OrgRole } from "@aegislease/shared";
 
 const REFRESH_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -134,6 +135,7 @@ export async function registerUser(
     }
   }
 
+  await assertPasswordNotBreached(input.password);
   const passwordHash = await hashPassword(input.password);
   const orgName = input.organizationName ?? `${input.name}'s Workspace`;
   const orgSlug = slugifyOrgName(orgName);
@@ -341,10 +343,37 @@ export async function rotateRefreshToken(
 
   if (
     !session ||
-    session.revokedAt !== null ||
     session.expiresAt.getTime() <= Date.now()
   ) {
     throw new HttpError(401, "Invalid or expired refresh token", "UNAUTHORIZED");
+  }
+
+  if (session.revokedAt !== null) {
+    // REFRESH-TOKEN REUSE DETECTION: this token was already rotated once and
+    // is being presented again — the classic signal of a stolen refresh token
+    // (the legitimate client replaced it on first use). Kill the whole
+    // session family so the attacker is locked out along with any copy.
+    const revoked = await prisma.refreshSession.updateMany({
+      where: { userId: session.userId, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+
+    await recordAuditEvent({
+      organizationId: null,
+      actor: session.user.email,
+      action: "REFRESH_TOKEN_REUSE",
+      targetId: session.id,
+      metadata: {
+        email: session.user.email,
+        sessionsRevoked: revoked.count,
+      },
+    });
+
+    throw new HttpError(
+      401,
+      "This session was already rotated. All sessions have been signed out as a security precaution — please log in again.",
+      "REFRESH_TOKEN_REUSE"
+    );
   }
 
   await prisma.refreshSession.update({
@@ -842,6 +871,7 @@ export async function resetPassword(
     throw new HttpError(404, "User not found", "NOT_FOUND");
   }
 
+  await assertPasswordNotBreached(input.password);
   const passwordHash = await hashPassword(input.password);
 
   await prisma.$transaction([

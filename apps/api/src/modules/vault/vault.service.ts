@@ -170,6 +170,8 @@ export async function upsertSecret(
         data: {
           environmentId: environment.id,
           key: input.key,
+          folder: input.folder ?? null,
+          tags: input.tags ?? [],
           currentVersion: 1,
           versions: {
             create: {
@@ -183,6 +185,8 @@ export async function upsertSecret(
           id: true,
           environmentId: true,
           key: true,
+          folder: true,
+          tags: true,
           currentVersion: true,
           createdAt: true,
           updatedAt: true,
@@ -234,11 +238,17 @@ export async function upsertSecret(
 
     const u = await tx.secret.update({
       where: { id: existingSecret.id },
-      data: { currentVersion: nextVersion },
+      data: {
+        currentVersion: nextVersion,
+        folder: input.folder ?? null,
+        tags: input.tags ?? [],
+      },
       select: {
         id: true,
         environmentId: true,
         key: true,
+        folder: true,
+        tags: true,
         currentVersion: true,
         createdAt: true,
         updatedAt: true,
@@ -750,7 +760,8 @@ export async function listEnvironmentSecretsMetadata(
   principal: AuthenticatedPrincipal,
   projectId: string,
   environmentName: EnvironmentName,
-  pagination?: ListPagination
+  pagination?: ListPagination,
+  filters?: { search?: string; folder?: string; tag?: string }
 ) {
   assertServiceTokenScope(principal, projectId, environmentName);
 
@@ -769,7 +780,16 @@ export async function listEnvironmentSecretsMetadata(
     throw new HttpError(404, "Environment not found", "NOT_FOUND");
   }
 
-  const where = { environmentId: environment.id };
+  const search = filters?.search?.trim();
+  const folder = filters?.folder?.trim();
+  const tag = filters?.tag?.trim();
+
+  const where = {
+    environmentId: environment.id,
+    ...(search ? { key: { contains: search, mode: "insensitive" as const } } : {}),
+    ...(folder ? { folder } : {}),
+    ...(tag ? { tags: { has: tag } } : {}),
+  };
   const { offset, limit } = pagination ?? { offset: 0, limit: 50 };
   const [secrets, total] = await Promise.all([
     prisma.secret.findMany({
@@ -780,6 +800,8 @@ export async function listEnvironmentSecretsMetadata(
       select: {
         id: true,
         key: true,
+        folder: true,
+        tags: true,
         currentVersion: true,
         createdAt: true,
         updatedAt: true,

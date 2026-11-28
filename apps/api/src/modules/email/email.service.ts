@@ -96,6 +96,39 @@ export function sendPasswordResetEmail(to: string, resetUrl: string): void {
   void deliverEmail({ to, subject: "Reset your AegisLease password", text, html });
 }
 
+const CRITICAL_ALERT_STYLES = {
+  background: "#7f1d1d",
+  heading: "Critical security event",
+};
+
+export function sendCriticalAlertEmail(
+  to: string,
+  orgName: string,
+  action: string,
+  details: Record<string, unknown>
+): void {
+  const detailLines = Object.entries(details)
+    .slice(0, 8)
+    .map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`)
+    .join("\n");
+  const { text, html } = layout("Critical security event on AegisLease", [
+    `A CRITICAL event occurred in the "${orgName}" workspace on AegisLease.`,
+    `Event: ${action}`,
+    detailLines,
+    "Investigate immediately via the dashboard audit tab. Repeated alerts for the same event are suppressed for 5 minutes.",
+    `Event: ${action} — details above`,
+  ]);
+  void deliverEmail({
+    to,
+    subject: `[CRITICAL] ${action} — ${orgName} on AegisLease`,
+    text,
+    html: html.replace(CRITICAL_ALERT_STYLES.heading, CRITICAL_ALERT_STYLES.heading).replace(
+      'style="display:inline-block;background:#111;',
+      `style="display:inline-block;background:${CRITICAL_ALERT_STYLES.background};`
+    ),
+  });
+}
+
 export function sendOrgInviteEmail(
   to: string,
   orgName: string,

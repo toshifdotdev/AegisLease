@@ -23,3 +23,15 @@ auditRouter.get(
   requireAuth,
   asyncHandler(auditController.handleStreamOrganizationAuditLogs)
 );
+
+auditRouter.patch(
+  "/orgs/:orgId/audit/retention",
+  requireAuth,
+  asyncHandler(auditController.handleUpdateAuditRetentionPolicy)
+);
+
+auditRouter.get(
+  "/orgs/:orgId/audit/export",
+  requireAuth,
+  asyncHandler(auditController.handleExportAuditLogs)
+);

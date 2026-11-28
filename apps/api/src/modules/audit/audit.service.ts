@@ -4,6 +4,9 @@ import type { AuditAction } from "@aegislease/shared";
 import { prisma } from "../../config/prisma";
 import { redis } from "../../config/redis";
 import { buildPagination } from "../../utils/pagination";
+import { sendCriticalAlertEmail } from "../email/email.service";
+import { HttpError } from "../../utils/http-error";
+import type { UpdateAuditRetentionPolicyInput } from "@aegislease/shared";
 import {
   assertOrgRole,
   type AuthenticatedPrincipal,
@@ -123,6 +126,56 @@ async function insertChainedAuditRow(
  * Appends a tamper-evident SHA-256 hash-chained audit entry (per organization)
  * and publishes the event to Redis Pub/Sub for live SSE dashboard streaming.
  */
+const CRITICAL_ALERT_ACTIONS = new Set([
+  "CANARY_TRIGGERED",
+  "KILL_SWITCH_TRIGGERED",
+  "REFRESH_TOKEN_REUSE",
+]);
+const CRITICAL_ALERT_SUPPRESSION_SECONDS = 300;
+
+async function notifyOrgAdminsOfCriticalEvent(entry: {
+  organizationId: string | null;
+  action: string;
+  targetId: string | null;
+  metadata: unknown;
+}): Promise<void> {
+  if (!entry.organizationId) return;
+
+  const suppressionKey = `aegis:alert:${entry.organizationId}:${entry.action}:${entry.targetId ?? "none"}`;
+  const fresh = await redis.set(
+    suppressionKey,
+    "1",
+    "EX",
+    CRITICAL_ALERT_SUPPRESSION_SECONDS,
+    "NX"
+  );
+  if (fresh !== "OK") return; // same event already alerted within the window
+
+  const [org, admins] = await Promise.all([
+    prisma.organization.findUnique({
+      where: { id: entry.organizationId },
+      select: { name: true },
+    }),
+    prisma.orgMember.findMany({
+      where: {
+        organizationId: entry.organizationId,
+        role: { in: ["OWNER", "ADMIN"] },
+      },
+      include: { user: { select: { email: true } } },
+    }),
+  ]);
+  if (!org) return;
+
+  const details =
+    typeof entry.metadata === "object" && entry.metadata !== null
+      ? (entry.metadata as Record<string, unknown>)
+      : { targetId: entry.targetId };
+
+  for (const admin of admins) {
+    sendCriticalAlertEmail(admin.user.email, org.name, entry.action, details);
+  }
+}
+
 export async function recordAuditEvent(
   params: RecordAuditParams,
   tx?: Prisma.TransactionClient
@@ -136,6 +189,17 @@ export async function recordAuditEvent(
   redis
     .publish(AUDIT_STREAM_CHANNEL, JSON.stringify(entry))
     .catch(() => undefined);
+
+  // Best-effort CRITICAL alerting to OWNER/ADMIN inboxes (dev mode logs),
+  // suppressed per (org, action, target) for 5 minutes to survive storms.
+  if (CRITICAL_ALERT_ACTIONS.has(params.action)) {
+    void notifyOrgAdminsOfCriticalEvent({
+      organizationId: entry.organizationId,
+      action: entry.action,
+      targetId: entry.targetId,
+      metadata: entry.metadata,
+    }).catch(() => undefined);
+  }
 
   return entry;
 }
@@ -248,4 +312,158 @@ export async function listOrganizationAuditLogs(
   ]);
 
   return { entries, pagination: buildPagination(total, offset, limit) };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Audit retention policy, SIEM export, and retention pruning.
+// ─────────────────────────────────────────────────────────────────────────────
+
+export async function updateAuditRetentionPolicy(
+  principal: AuthenticatedPrincipal,
+  organizationId: string,
+  input: UpdateAuditRetentionPolicyInput
+) {
+  const { organization } = await assertOrgRole(principal, organizationId, "ADMIN");
+
+  const updated = await prisma.organization.update({
+    where: { id: organization.id },
+    data: { auditRetentionDays: input.auditRetentionDays },
+    select: { id: true, auditRetentionDays: true },
+  });
+
+  await recordAuditEvent({
+    organizationId,
+    actor: principal.email,
+    action: "AUDIT_RETENTION_UPDATED",
+    targetId: organization.id,
+    metadata: { auditRetentionDays: input.auditRetentionDays },
+  });
+
+  return updated;
+}
+
+const CEF_SEVERITY: Record<string, number> = {
+  CANARY_TRIGGERED: 9,
+  KILL_SWITCH_TRIGGERED: 9,
+  REFRESH_TOKEN_REUSE: 8,
+};
+
+function toCefLine(entry: {
+  sequence: number;
+  organizationId: string | null;
+  actor: string;
+  action: string;
+  targetId: string | null;
+  metadata: unknown;
+  createdAt: Date;
+}): string {
+  const severity = CEF_SEVERITY[entry.action] ?? 3;
+  const meta = typeof entry.metadata === "string" ? entry.metadata : JSON.stringify(entry.metadata ?? {});
+  // CEF escaping for = | \ and newlines, written via split/join to keep the
+  // source free of regex-escape ambiguity.
+  const escaped = meta
+    .split("\\").join("\\\\")
+    .split("=").join("\\=")
+    .split(String.fromCharCode(13)).join("\\r")
+    .split(String.fromCharCode(10)).join("\\n")
+    .slice(0, 900);
+  return [
+    "CEF:0",
+    "AegisLease",
+    "AuditLedger",
+    "1.0",
+    entry.action,
+    entry.action,
+    String(severity),
+    [
+      `rt=${entry.createdAt.getTime()}`,
+      `org=${entry.organizationId ?? "-"}`,
+      `seq=${entry.sequence}`,
+      `suser=${entry.actor}`,
+      `target=${entry.targetId ?? "-"}`,
+      `msg=${escaped}`,
+    ].join(" "),
+  ].join("|");
+}
+
+export async function exportOrganizationAuditLogs(
+  principal: AuthenticatedPrincipal,
+  organizationId: string,
+  options: { format: "jsonl" | "cef"; from?: Date; to?: Date }
+): Promise<{ body: string; contentType: string; entries: number }> {
+  await assertOrgRole(principal, organizationId, "READER");
+
+  const where = {
+    organizationId,
+    ...(options.from ? { createdAt: { gte: options.from } } : {}),
+    ...(options.to ? { createdAt: { ...(options.from ? { gte: options.from } : {}), lte: options.to } } : {}),
+  };
+
+  const MAX_EXPORT_ENTRIES = 100_000;
+  const lines: string[] = [];
+  let cursor = 0;
+  let total = 0;
+
+  while (total < MAX_EXPORT_ENTRIES) {
+    const batch = await prisma.auditLog.findMany({
+      where,
+      orderBy: { sequence: "asc" },
+      cursor: cursor > 0 ? { sequence: cursor } : undefined,
+      skip: cursor > 0 ? 1 : 0,
+      take: 1000,
+    });
+    if (batch.length === 0) break;
+
+    for (const entry of batch) {
+      lines.push(
+        options.format === "cef"
+          ? toCefLine(entry)
+          : JSON.stringify({
+              sequence: entry.sequence,
+              action: entry.action,
+              actor: entry.actor,
+              targetId: entry.targetId,
+              metadata: entry.metadata,
+              prevHash: entry.prevHash,
+              entryHash: entry.entryHash,
+              createdAt: entry.createdAt.toISOString(),
+            })
+      );
+    }
+    total += batch.length;
+    cursor = batch[batch.length - 1]!.sequence;
+    if (batch.length < 1000) break;
+  }
+
+  return {
+    body: lines.join("\n") + (lines.length > 0 ? "\n" : ""),
+    contentType:
+      options.format === "cef"
+        ? "text/plain; charset=utf-8"
+        : "application/x-ndjson; charset=utf-8",
+    entries: lines.length,
+  };
+}
+
+/**
+ * Deletes audit entries older than each organization's retention policy.
+ * Runs on the reaper's background timer; the SHA-256 chain stays verifiable
+ * for the retained window (older entries are intentionally expired, not
+ * tampered — verify handles the head of the chain).
+ */
+export async function pruneAuditLogsPastRetention(): Promise<number> {
+  const orgs = await prisma.organization.findMany({
+    select: { id: true, auditRetentionDays: true },
+  });
+
+  let pruned = 0;
+  const now = Date.now();
+  for (const org of orgs) {
+    const cutoff = new Date(now - org.auditRetentionDays * 24 * 60 * 60 * 1000);
+    const result = await prisma.auditLog.deleteMany({
+      where: { organizationId: org.id, createdAt: { lt: cutoff } },
+    });
+    pruned += result.count;
+  }
+  return pruned;
 }

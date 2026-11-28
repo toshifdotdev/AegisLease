@@ -197,6 +197,48 @@ function parseDurationSeconds(raw: string): number {
   return Math.floor(amount * factor);
 }
 
+program
+  .command("export")
+  .description(
+    "Print resolved environment secrets (with personal overrides + ${VAR} interpolation) to stdout — RAM only, never written to disk; the lease is revoked immediately after"
+  )
+  .requiredOption("-p, --project <projectId>", "Target Project UUID")
+  .option("-e, --env <environment>", "Environment (dev | staging | prod)", "dev")
+  .option("--format <format>", "Output format: dotenv | json", "dotenv")
+  .option("--ttl <seconds>", "Lease TTL in seconds", "300")
+  .action(
+    async (opts: {
+      project: string;
+      env: string;
+      format: string;
+      ttl: string;
+    }) => {
+      const environment = EnvironmentNameSchema.parse(opts.env);
+      const ttlSeconds = Number(opts.ttl);
+      const cfg = loadCliConfig();
+      const client = new AegisApiClient(cfg);
+
+      const bundle = await client.issueEnvBundleLease({
+        projectId: opts.project,
+        environment,
+        ttlSeconds,
+      });
+
+      if (opts.format === "json") {
+        process.stdout.write(JSON.stringify(bundle.secrets, null, 2) + "\n");
+      } else {
+        const lines = Object.entries(bundle.secrets).map(
+          ([key, value]) => `${key}=${JSON.stringify(value)}`
+        );
+        process.stdout.write(lines.join("\n") + "\n");
+      }
+
+      // Clean up immediately — the values were consumed; nothing should keep
+      // an active lease around longer than the printed output.
+      await client.revokeLease(bundle.lease.id, "cli_export_consumed").catch(() => undefined);
+    }
+  );
+
 program.parseAsync(process.argv).catch((err: unknown) => {
   console.error(`[AegisLease CLI Error] ${(err as Error).message}`);
   process.exit(1);

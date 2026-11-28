@@ -1,6 +1,7 @@
 import { Queue, Worker, type Job } from "bullmq";
 import { createBullMqConnection } from "../../config/redis";
 import { prisma } from "../../config/prisma";
+import { pruneAuditLogsPastRetention } from "../audit/audit.service";
 
 export const LEASE_REAPER_QUEUE_NAME = "aegis-lease-reaper";
 
@@ -160,10 +161,17 @@ export function startLeaseReaperRuntime(
   }, reconcileIntervalMs);
   timer.unref();
 
+  // Audit retention pruning sweeps once an hour alongside lease reconciliation.
+  const auditPruneTimer = setInterval(() => {
+    pruneAuditLogsPastRetention().catch(() => undefined);
+  }, 60 * 60 * 1000);
+  auditPruneTimer.unref();
+
   return {
     worker,
     stop: async () => {
       clearInterval(timer);
+      clearInterval(auditPruneTimer);
       await worker.close();
       await workerConnection.quit();
     },

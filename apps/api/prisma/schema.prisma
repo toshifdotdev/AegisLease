@@ -90,6 +90,8 @@ enum AuditAction {
   TWO_FACTOR_DISABLED
   SESSION_REVOKED
   SECRET_REVEALED
+  REFRESH_TOKEN_REUSE
+  AUDIT_RETENTION_UPDATED
 }
 
 model User {
@@ -132,12 +134,13 @@ model RefreshSession {
 }
 
 model Organization {
-  id        String   @id @default(uuid())
-  name      String
-  slug      String   @unique
-  planTier  PlanTier @default(SPARK)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id                 String   @id @default(uuid())
+  name               String
+  slug               String   @unique
+  planTier           PlanTier @default(SPARK)
+  auditRetentionDays Int      @default(365)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
 
   members        OrgMember[]
   orgInvites     OrgInvite[]
@@ -267,6 +270,8 @@ model Secret {
   id             String   @id @default(uuid())
   environmentId  String
   key            String
+  folder         String?
+  tags           String[] @default([])
   currentVersion Int      @default(1)
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt

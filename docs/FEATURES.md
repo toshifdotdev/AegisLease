@@ -5,7 +5,7 @@
 > the matching section below. Newest additions are marked with the branch or
 > release that delivered them.
 
-- Last updated: 2026-11-28 (`account-access-hardening` branch — batch 2: webhook retries, pagination, fail-fast, metrics, logging, burn CLI, recovery runbook)
+- Last updated: 2026-11-28 (`platform-integrations` branch — P1: token security, audit ops, folders/search, Node SDK, GitHub Action, breach screening, CRITICAL alerts)
 
 ---
 
@@ -100,7 +100,31 @@ _(branch `infra-hardening`, merged to `main`)_
 - **OpenAPI 3.1 contract** — `docs/openapi.json` served read-only at `GET /api/openapi.json` (72 paths).
 - **PRAGMA hardening test suite** — `hardening.test.ts` verifies security headers, request-id propagation, rate-limit headers, and atomic 429 behavior; `auth-access.test.ts` covers verification, reset, 2FA, sessions, members, invites, and lockout end-to-end.
 
+## Developer Integrations & Token Security (P1)
+
+_(branch `platform-integrations`)_
+
+- **Refresh-token reuse detection (session-family revocation)** — replaying an already-rotated refresh token instantly revokes **every** session of that user, audits `REFRESH_TOKEN_REUSE`, and answers `401 REFRESH_TOKEN_REUSE`.
+  **Why:** refresh tokens are the keys that never leave your laptop. If one is stolen (malicious npm package, cloned disk, misconfigured backup), the attacker's first redemption silently replaces yours. Without detection, the thief owns a rolling 30-day identity forever while the real user never notices — their own session keeps "working". With detection, one replay = total lockout + a CRITICAL email, which is exactly how Stripe/Auth0 treat it. Real life: the 2023 CircleCI breach — attackers stole injected CI secrets; reuse detection is the tripwire that turns a silent theft into a loud lockout.
+- **Per-token rate limiting (leaked-credential defense)** — every authenticated request consumes a per-token sliding-window quota (`AEGIS_RATE_LIMIT_PRINCIPAL_MAX`, default 600/min), keyed by the token itself, independent of IP.
+  **Why:** IP rate limits are useless against a leaked `agl_st_` token: the attacker runs from their own server. Without it, one hardcoded token in a public repo (28.65M secrets leaked on GitHub in 2025 alone) means unbounded secret downloads until a human notices. With it, abuse trips 429 within a minute and the audit trail shows exactly which token. What happens without: your "read-only" CI token exfiltrates your entire env-bundle at 600 requests/second from a datacenter you can't block.
+- **Audit retention policy + SIEM export (JSONL / CEF)** — org-level `auditRetentionDays` (PATCH), hourly prune sweep on the reaper timer, and `GET /api/orgs/:orgId/audit/export?format=jsonl|cef` (sequence-ordered, hash chain included, 100k cap).
+  **Why:** compliance teams don't read dashboards — they ingest into Splunk/Sentinel. Without export, every SOC2/ISO auditor asks "show me 13 months of access logs" and the answer is "copy-paste from the UI". Without retention, the audit table grows forever (or gets wiped wholesale, destroying evidence). What happens without: a customer's security review stalls on the exact feature Vault sells as "audit everything", and a 2-year-old vault becomes a 400 GB table nobody can afford to query.
+- **Secret folders + tags + search** — `folder` (path-like) and `tags` (max 10) on secrets, `?search=&folder=&tag=` filters on the metadata list.
+  **Why:** at 40+ secrets per project, a flat alphabetical list is where prod credentials get pasted into the wrong service. Folders (`payments/stripe`) and tags (`billing`) give structure and blast-radius clarity; search finds "which env has the Resend key" in one query. What happens without: engineers stop maintaining the vault because it's unusable at scale, and secrets regress to `.env` files on laptops — the exact failure mode AegisLease exists to kill.
+- **`@aegislease/sdk` Node package** — the typed API client extracted from the CLI (env-bundle leases, dynamic PG leases, heartbeats, renew/revoke, burn links, whoami), now shared by the CLI and available to any Node/TS service.
+  **Why:** every backend team eventually needs secrets programmatically (worker starts, queue consumers, cron jobs). Without an SDK, they curl raw endpoints with hand-rolled auth and forget heartbeats — so Dead-Man's Switch kills their job at hour 2 of a 4-hour run. With it, one typed call provisions a least-privilege role with correct cleanup, the same way the CLI does. What happens without: SDK-shaped pressure pushes teams back to static `DATABASE_URL`s.
+- **Official GitHub Action (`integrations/github-action`)** — composite action: injects ephemeral secrets (and optional ephemeral PG lease) into the job's process RAM, redacts leaks to `[REDACTED:AEGIS]`, auto-revokes on exit, heartbeats supported.
+  **Why:** GitHub `secrets:` are masked but *static* — anything echoed into a build artifact or read by a dependency lives forever. Without this, "just paste the prod database URL into repo secrets" remains the default because the safe path is harder than the unsafe path. What happens without: CI becomes the largest standing collection of long-lived production credentials in the company (see: CircleCI 2023, Travis CI 2021).
+- **`aegislease export` CLI command** — prints resolved env (personal overrides + `${VAR}` interpolation) as dotenv/JSON **to stdout**, then immediately revokes the lease. RAM-only, nothing on disk.
+  **Why:** some tools can't run under `aegislease run` (debuggers, IDE launchers). Without export, the escape hatch becomes "download the .env file" — a permanent plaintext copy on disk that outlives the project. With it, even the exception path stays ephemeral.
+- **Breach-list password screening (HIBP k-anonymity)** — `AEGIS_PASSWORD_BREACH_CHECK=on` screens registration/reset passwords against known breaches using only a 5-char SHA-1 prefix (the password never leaves the process); fail-open on API outage.
+  **Why:** credential stuffing replays billions of leaked password pairs; a strong-looking password that was already pwned elsewhere is the #1 account-takeover vector. NIST SP 800-63B explicitly requires checking new passwords against breach corpora. What happens without: `CorrectHorse9!` gets used on the vault that holds every other credential — single point of total compromise via a password reused from a 2019 forum leak.
+- **CRITICAL-event email alerts** — canary trips, kill switches, and refresh-token reuse email every OWNER/ADMIN immediately (via Resend), suppressed 5 minutes per (org, action, target) so alert storms can't repeat.
+  **Why:** a canary trip at 3 AM is worthless as a dashboard row. Without push alerts, the mean-time-to-notice for an active intrusion is "whenever someone opens the audit tab" — days. What happens without: the Kill Switch fires, the attacker's sessions die, they retry hourly for a week until someone looks — and the vault that detected the breach still couldn't tell a human.
+
 ## Roadmap (tracked separately — see PR descriptions)
 
 - Remaining P0: billing wiring (Dodo Payments — other lane), JIT/webhook/2FA dashboard UI (frontend lane).
+- Remaining P1: OIDC SSO + WebAuthn/passkeys (need login-UI work, frontend lane), Slack/PagerDuty alert channels, cloud importers (AWS SM/Doppler/Vault).
 - Post-launch: OIDC SSO, folders/tags/search, Node SDK + GitHub Action, importers, SIEM export, MCP-native agent leasing, verified secret rotation with auto-rollback, Terraform provider, k8s operator.

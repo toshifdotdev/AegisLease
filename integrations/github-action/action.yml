@@ -1,0 +1,88 @@
+name: "AegisLease — Run with Ephemeral Secrets"
+description: >-
+  Runs your command with AegisLease secrets and an optional ephemeral
+  PostgreSQL lease injected into process RAM only — no .env files on disk, and
+  any accidental secret printed to logs is scrubbed to [REDACTED:AEGIS].
+
+branding:
+  icon: "shield"
+  color: "gray-dark"
+
+inputs:
+  api-url:
+    description: "AegisLease API base URL"
+    required: false
+    default: "https://api.aegislease.example.com"
+  token:
+    description: "CLI PAT (agl_pat_...) or environment-locked Service Token (agl_st_...)"
+    required: true
+  project:
+    description: "Target Project UUID"
+    required: true
+  environment:
+    description: "Environment (dev | staging | prod)"
+    required: false
+    default: "dev"
+  ttl:
+    description: "Lease TTL in seconds"
+    required: false
+    default: "900"
+  db:
+    description: "Also provision a dynamic PostgreSQL role lease (true/false)"
+    required: false
+    default: "false"
+  db-scope:
+    description: "Dynamic PostgreSQL scope (READ_ONLY | READ_WRITE)"
+    required: false
+    default: "READ_ONLY"
+  heartbeat:
+    description: "Enable the Dead-Man's Switch heartbeat interval (seconds)"
+    required: false
+    default: ""
+  command:
+    description: "Command to execute with secrets injected, e.g. `npm test`"
+    required: true
+
+runs:
+  using: "composite"
+  steps:
+    - name: Check out AegisLease sources (for the CLI)
+      uses: actions/checkout@v4
+      with:
+        repository: toshifdotdev/AegisLease
+        ref: main
+        path: aegislease-cli-src
+        persist-credentials: false
+
+    - name: Set up Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: "22"
+
+    - name: Install AegisLease CLI
+      shell: bash
+      run: npm ci --workspace=@aegislease/shared --workspace=@aegislease/sdk --workspace=@aegislease/cli
+      working-directory: aegislease-cli-src
+
+    - name: Run command with ephemeral secrets in RAM
+      id: run
+      shell: bash
+      env:
+        AEGIS_API_URL: ${{ inputs.api-url }}
+        AEGIS_API_TOKEN: ${{ inputs.token }}
+        AEGIS_PROJECT: ${{ inputs.project }}
+        AEGIS_ENVIRONMENT: ${{ inputs.environment }}
+        AEGIS_TTL: ${{ inputs.ttl }}
+        AEGIS_DB: ${{ inputs.db }}
+        AEGIS_DB_SCOPE: ${{ inputs.db-scope }}
+        AEGIS_HEARTBEAT: ${{ inputs.heartbeat }}
+      run: |
+        ARGS=(run -p "$AEGIS_PROJECT" -e "$AEGIS_ENVIRONMENT" --ttl "$AEGIS_TTL")
+        if [ "$AEGIS_DB" = "true" ]; then
+          ARGS+=(--db --db-scope "$AEGIS_DB_SCOPE")
+        fi
+        if [ -n "$AEGIS_HEARTBEAT" ]; then
+          ARGS+=(--heartbeat "$AEGIS_HEARTBEAT")
+        fi
+        cd aegislease-cli-src
+        npx tsx packages/cli/src/bin.ts "${ARGS[@]}" ${{ inputs.command }}

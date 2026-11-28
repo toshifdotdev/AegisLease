@@ -1,7 +1,7 @@
 {
   "name": "@aegislease/cli",
   "version": "0.1.0",
-  "description": "AegisLease CLI — Inject ephemeral secrets and dynamic DB leases strictly into process RAM",
+  "description": "AegisLease CLI \u2014 Inject ephemeral secrets and dynamic DB leases strictly into process RAM",
   "bin": {
     "aegislease": "./dist/bin.js"
   },
@@ -20,7 +20,8 @@
   },
   "dependencies": {
     "@aegislease/shared": "*",
-    "commander": "^13.1.0"
+    "commander": "^13.1.0",
+    "@aegislease/sdk": "*"
   },
   "devDependencies": {
     "@types/node": "^22.13.10",

@@ -4,6 +4,7 @@ import { parseListPagination } from "../../utils/pagination";
 import { createBullMqConnection } from "../../config/redis";
 import { assertOrgRole, getRequiredPrincipal } from "../auth/auth.middleware";
 import * as auditService from "./audit.service";
+import { UpdateAuditRetentionPolicySchema } from "@aegislease/shared";
 
 /**
  * Browser EventSource cannot attach custom Authorization headers natively,
@@ -109,4 +110,41 @@ export async function handleStreamOrganizationAuditLogs(
 
   req.on("close", cleanup);
   res.on("close", cleanup);
+}
+
+export async function handleUpdateAuditRetentionPolicy(
+  req: Request,
+  res: Response
+) {
+  const orgId = z.string().uuid().parse(req.params.orgId);
+  const input = UpdateAuditRetentionPolicySchema.parse(req.body);
+  const result = await auditService.updateAuditRetentionPolicy(
+    getRequiredPrincipal(req),
+    orgId,
+    input
+  );
+  res.json(result);
+}
+
+export async function handleExportAuditLogs(req: Request, res: Response) {
+  const orgId = z.string().uuid().parse(req.params.orgId);
+  const query = z
+    .object({
+      format: z.enum(["jsonl", "cef"]).default("jsonl"),
+      from: z.coerce.date().optional(),
+      to: z.coerce.date().optional(),
+    })
+    .parse(req.query);
+
+  const result = await auditService.exportOrganizationAuditLogs(
+    getRequiredPrincipal(req),
+    orgId,
+    query
+  );
+  res.setHeader("Content-Type", result.contentType);
+  res.setHeader(
+    "Content-Disposition",
+    `attachment; filename="aegis-audit-${orgId}.${query.format}"`
+  );
+  res.send(result.body);
 }

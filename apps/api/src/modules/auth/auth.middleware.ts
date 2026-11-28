@@ -1,4 +1,5 @@
 import type { NextFunction, Request, Response } from "express";
+import { consumePrincipalRateLimit } from "../../middlewares/rate-limiter";
 import {
   hasMinimumOrgRole,
   type EnvironmentName,
@@ -42,9 +43,31 @@ function extractRawToken(req: Request): string | null {
   return null;
 }
 
+/**
+ * Per-principal (per token) sliding-window quota — the leaked-credential
+ * defense. A stolen machine token is throttled regardless of source IP.
+ */
+async function enforcePrincipalQuota(
+  req: Request,
+  res: Response,
+  principalKey: string,
+  next: NextFunction
+): Promise<void> {
+  const verdict = await consumePrincipalRateLimit(principalKey);
+  if (!verdict.allowed) {
+    res.setHeader("Retry-After", String(verdict.retryAfterSeconds));
+    res.status(429).json({
+      error: "RATE_LIMITED",
+      message: `Authenticated request quota exhausted for this token. Retry after ${verdict.retryAfterSeconds}s.`,
+    });
+    return;
+  }
+  next();
+}
+
 export async function requireAuth(
   req: Request,
-  _res: Response,
+  res: Response,
   next: NextFunction
 ): Promise<void> {
   try {
@@ -89,7 +112,7 @@ export async function requireAuth(
         scopedEnvironment: st.environmentName,
         allowDynamicDb: st.allowDynamicDb,
       };
-      next();
+      await enforcePrincipalQuota(req, res, `st:${tokenHash}`, next);
       return;
     }
 
@@ -131,7 +154,7 @@ export async function requireAuth(
         authType: "API_TOKEN",
         scopedOrgId: apiToken.organizationId,
       };
-      next();
+      await enforcePrincipalQuota(req, res, `pat:${tokenHash}`, next);
       return;
     }
 
@@ -143,7 +166,7 @@ export async function requireAuth(
       name: payload.name,
       authType: "JWT",
     };
-    next();
+    await enforcePrincipalQuota(req, res, `jwt:${payload.sub}`, next);
   } catch (err) {
     next(err);
   }

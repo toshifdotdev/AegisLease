@@ -124,6 +124,55 @@ export const rateLimitProfiles = {
   },
 } satisfies Record<string, RedisRateLimiterOptions>;
 
+export interface PrincipalRateLimitResult {
+  allowed: boolean;
+  remaining: number;
+  retryAfterSeconds: number;
+}
+
+/**
+ * Sliding-window rate limit for an AUTHENTICATED principal (JWT user or
+ * machine token), independent of client IP. This is the leaked-credential
+ * defense: a stolen `agl_pat_` / `agl_st_` token that ends up in a public
+ * repo gets throttled no matter which IP it is used from. Fails open.
+ */
+export async function consumePrincipalRateLimit(
+  principalKey: string
+): Promise<PrincipalRateLimitResult> {
+  const maxRequests = positiveIntFromEnv("AEGIS_RATE_LIMIT_PRINCIPAL_MAX", 600);
+  const windowSeconds = positiveIntFromEnv(
+    "AEGIS_RATE_LIMIT_PRINCIPAL_WINDOW_SECONDS",
+    60
+  );
+  const key = `aegis:ratelimit:principal:${principalKey}`;
+
+  try {
+    const raw = (await redis.eval(
+      SLIDING_WINDOW_RATE_LIMIT_LUA,
+      1,
+      key,
+      String(Date.now()),
+      String(windowSeconds * 1000),
+      String(maxRequests),
+      `${Date.now()}:${crypto.randomUUID()}`
+    )) as [number, number, number];
+
+    const [allowed, remaining, retryAfterSeconds] = raw;
+    return {
+      allowed: allowed === 1,
+      remaining: Math.max(0, remaining),
+      retryAfterSeconds: Math.max(1, retryAfterSeconds),
+    };
+  } catch (err) {
+    // Fail open: availability first for authenticated traffic.
+    console.error(
+      "[AegisLease Rate Limiter] Principal eval failed — allowing request",
+      err
+    );
+    return { allowed: true, remaining: maxRequests - 1, retryAfterSeconds: 0 };
+  }
+}
+
 /**
  * Builds a reusable Redis-backed per-IP rate limiting middleware that sets
  * `X-RateLimit-Limit`, `X-RateLimit-Remaining` and (when blocked) `Retry-After`,

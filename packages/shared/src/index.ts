@@ -147,6 +147,8 @@ export const AuditActionSchema = z.enum([
   "TWO_FACTOR_DISABLED",
   "SESSION_REVOKED",
   "SECRET_REVEALED",
+  "REFRESH_TOKEN_REUSE",
+  "AUDIT_RETENTION_UPDATED",
 ]);
 export type AuditAction = z.infer<typeof AuditActionSchema>;
 
@@ -293,6 +295,19 @@ export type RegisterDatabaseTargetInput = z.infer<
   typeof RegisterDatabaseTargetSchema
 >;
 
+export const SecretFolderSchema = z
+  .string()
+  .trim()
+  .max(120)
+  .regex(
+    /^[a-zA-Z0-9][a-zA-Z0-9/_-]*$/,
+    "Folder is a path-like string (letters, numbers, '/', '-', '_')"
+  );
+
+export const SecretTagsSchema = z
+  .array(z.string().trim().min(1).max(32).regex(/^[a-zA-Z0-9:_-]+$/))
+  .max(10);
+
 export const CreateSecretSchema = z.object({
   projectId: z.string().uuid(),
   environment: EnvironmentNameSchema.default("dev"),
@@ -303,8 +318,17 @@ export const CreateSecretSchema = z.object({
     .max(128)
     .regex(/^[A-Z][A-Z0-9_]*$/, "Secret key must be UPPER_SNAKE_CASE"),
   value: z.string().min(1).max(32768),
+  folder: SecretFolderSchema.optional(),
+  tags: SecretTagsSchema.optional(),
 });
 export type CreateSecretInput = z.infer<typeof CreateSecretSchema>;
+
+export const UpdateAuditRetentionPolicySchema = z.object({
+  auditRetentionDays: z.number().int().min(7).max(3650),
+});
+export type UpdateAuditRetentionPolicyInput = z.infer<
+  typeof UpdateAuditRetentionPolicySchema
+>;
 
 /**
  * Bulk .env Import Schema

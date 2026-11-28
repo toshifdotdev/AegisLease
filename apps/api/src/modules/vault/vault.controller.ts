@@ -67,11 +67,20 @@ export async function handleDeleteSecret(req: Request, res: Response) {
 export async function handleListEnvironmentSecrets(req: Request, res: Response) {
   const projectId = z.string().uuid().parse(req.params.projectId);
   const envName = EnvironmentNameSchema.parse(req.params.envName);
+  const filters = z
+    .object({
+      search: z.string().trim().max(128).optional(),
+      folder: z.string().trim().max(120).optional(),
+      tag: z.string().trim().max(32).optional(),
+    })
+    .parse(req.query);
+
   const secrets = await vaultService.listEnvironmentSecretsMetadata(
     getRequiredPrincipal(req),
     projectId,
     envName,
-    parseListPagination(req.query)
+    parseListPagination(req.query),
+    filters
   );
   res.json(secrets);
 }
