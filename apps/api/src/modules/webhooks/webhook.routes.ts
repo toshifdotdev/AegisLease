@@ -5,21 +5,26 @@ import * as webhookController from "./webhook.controller";
 
 export const webhookRouter = Router();
 
-webhookRouter.use(requireAuth);
-
+// Auth is scoped per-route (NOT a path-less router.use) so unmatched /api/*
+// requests keep falling through to the 404 handler instead of being answered
+// 401 by this router's middleware.
 webhookRouter.post(
   "/projects/:projectId/webhooks",
+  requireAuth,
   asyncHandler(webhookController.handleCreateProjectWebhook)
 );
 webhookRouter.get(
   "/projects/:projectId/webhooks",
+  requireAuth,
   asyncHandler(webhookController.handleListProjectWebhooks)
 );
 webhookRouter.get(
   "/projects/:projectId/webhooks/:webhookId/deliveries",
+  requireAuth,
   asyncHandler(webhookController.handleListWebhookDeliveries)
 );
 webhookRouter.delete(
   "/projects/:projectId/webhooks/:webhookId",
+  requireAuth,
   asyncHandler(webhookController.handleDeleteProjectWebhook)
 );
