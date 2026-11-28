@@ -8,10 +8,84 @@ export const authRouter = Router();
 authRouter.post("/auth/register", asyncHandler(authController.handleRegisterUser));
 authRouter.post("/auth/login", asyncHandler(authController.handleLoginUser));
 authRouter.post("/auth/refresh", asyncHandler(authController.handleRefreshToken));
-authRouter.get(
-  "/auth/me",
+authRouter.get("/auth/verify-email", asyncHandler(authController.handleVerifyEmail));
+authRouter.post(
+  "/auth/forgot-password",
+  asyncHandler(authController.handleForgotPassword)
+);
+authRouter.post(
+  "/auth/reset-password",
+  asyncHandler(authController.handleResetPassword)
+);
+authRouter.post(
+  "/auth/resend-verification",
   requireAuth,
-  asyncHandler(authController.handleGetCurrentUser)
+  asyncHandler(authController.handleResendVerification)
+);
+authRouter.get("/auth/me", requireAuth, asyncHandler(authController.handleGetCurrentUser));
+
+// ── Two-factor authentication ────────────────────────────────────────────────
+authRouter.post(
+  "/auth/2fa/enroll",
+  requireAuth,
+  asyncHandler(authController.handleEnrollTwoFactor)
+);
+authRouter.post(
+  "/auth/2fa/confirm",
+  requireAuth,
+  asyncHandler(authController.handleConfirmTwoFactor)
+);
+authRouter.post(
+  "/auth/2fa/disable",
+  requireAuth,
+  asyncHandler(authController.handleDisableTwoFactor)
+);
+
+// ── Session management ───────────────────────────────────────────────────────
+authRouter.get("/auth/sessions", requireAuth, asyncHandler(authController.handleListSessions));
+authRouter.post(
+  "/auth/sessions/revoke-all",
+  requireAuth,
+  asyncHandler(authController.handleRevokeAllSessions)
+);
+authRouter.delete(
+  "/auth/sessions/:sessionId",
+  requireAuth,
+  asyncHandler(authController.handleRevokeSession)
+);
+
+// ── Organization member lifecycle ────────────────────────────────────────────
+authRouter.get("/orgs/:orgId/members", requireAuth, asyncHandler(authController.handleListOrgMembers));
+authRouter.patch(
+  "/orgs/:orgId/members/:userId",
+  requireAuth,
+  asyncHandler(authController.handleUpdateOrgMemberRole)
+);
+authRouter.delete(
+  "/orgs/:orgId/members/:userId",
+  requireAuth,
+  asyncHandler(authController.handleRemoveOrgMember)
+);
+authRouter.post(
+  "/orgs/:orgId/invites",
+  requireAuth,
+  asyncHandler(authController.handleCreateOrgInvite)
+);
+authRouter.get("/orgs/:orgId/invites", requireAuth, asyncHandler(authController.handleListOrgInvites));
+authRouter.post(
+  "/orgs/:orgId/invites/:inviteId/resend",
+  requireAuth,
+  asyncHandler(authController.handleResendOrgInvite)
+);
+authRouter.delete(
+  "/orgs/:orgId/invites/:inviteId",
+  requireAuth,
+  asyncHandler(authController.handleRevokeOrgInvite)
+);
+authRouter.post(
+  "/orgs/invites/accept",
+  requireAuth,
+  asyncHandler(authController.handleAcceptOrgInvite)
 );
 
 authRouter.post(

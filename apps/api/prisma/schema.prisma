@@ -80,6 +80,16 @@ enum AuditAction {
   CANARY_CREATED
   CANARY_TRIGGERED
   SANDBOX_QUERY_EXECUTED
+  EMAIL_VERIFIED
+  PASSWORD_RESET
+  MEMBER_INVITED
+  MEMBER_INVITE_REVOKED
+  MEMBER_REMOVED
+  MEMBER_ROLE_CHANGED
+  TWO_FACTOR_ENABLED
+  TWO_FACTOR_DISABLED
+  SESSION_REVOKED
+  SECRET_REVEALED
 }
 
 model User {
@@ -87,6 +97,10 @@ model User {
   email        String   @unique
   name         String
   passwordHash String
+  emailVerified         Boolean  @default(false)
+  twoFactorEnabled      Boolean  @default(false)
+  twoFactorSecret       String?
+  twoFactorRecoveryCodes String?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
@@ -98,12 +112,16 @@ model User {
   issuedLeases       Lease[]                  @relation("LeaseCreatedBy")
   accessRequests     AccessRequest[]          @relation("AccessRequestedBy")
   reviewedRequests   AccessRequest[]          @relation("AccessReviewedBy")
+  sentOrgInvites     OrgInvite[]              @relation("OrgInviteSentBy")
 }
 
 model RefreshSession {
   id        String    @id @default(uuid())
   userId    String
   tokenHash String    @unique
+  userAgent String?
+  ipAddress String?
+  lastUsedAt DateTime?
   expiresAt DateTime
   revokedAt DateTime?
   createdAt DateTime  @default(now())
@@ -122,6 +140,7 @@ model Organization {
   updatedAt DateTime @updatedAt
 
   members        OrgMember[]
+  orgInvites     OrgInvite[]
   apiTokens      ApiToken[]
   serviceTokens  ServiceToken[]
   projects       Project[]
@@ -144,6 +163,25 @@ model OrgMember {
 
   @@unique([organizationId, userId])
   @@index([userId])
+}
+
+model OrgInvite {
+  id              String    @id @default(uuid())
+  organizationId  String
+  email           String
+  role            OrgRole   @default(DEVELOPER)
+  tokenHash       String    @unique
+  invitedByUserId String
+  expiresAt       DateTime
+  acceptedAt      DateTime?
+  revokedAt       DateTime?
+  createdAt       DateTime  @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  invitedBy    User         @relation("OrgInviteSentBy", fields: [invitedByUserId], references: [id], onDelete: Cascade)
+
+  @@index([email])
+  @@index([organizationId])
 }
 
 model ApiToken {

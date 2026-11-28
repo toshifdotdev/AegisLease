@@ -1,17 +1,33 @@
 import crypto from "node:crypto";
 import {
   PLAN_QUOTAS,
+  type AcceptOrgInviteInput,
   type AddOrgMemberInput,
+  type ConfirmTwoFactorInput,
   type CreateApiTokenInput,
+  type CreateOrgInviteInput,
   type CreateOrganizationInput,
   type CreateServiceTokenInput,
+  type DisableTwoFactorInput,
   type LoginUserInput,
   type RegisterUserInput,
+  type ResetPasswordInput,
+  type SecretEnvelope,
+  type UpdateOrgMemberRoleInput,
 } from "@aegislease/shared";
 import { prisma } from "../../config/prisma";
-import { markApiTokenRevokedInRedis } from "../../config/redis";
+import { markApiTokenRevokedInRedis, redis } from "../../config/redis";
+import { env } from "../../config/env";
 import { HttpError } from "../../utils/http-error";
 import { recordAuditEvent } from "../audit/audit.service";
+import {
+  isEmailDeliveryConfigured,
+  sendEmailVerificationEmail,
+  sendOrgInviteEmail,
+  sendPasswordResetEmail,
+} from "../email/email.service";
+import { decryptSecret, encryptSecret } from "../crypto/envelope";
+import { keyring } from "../crypto/keyring";
 import type { AuthenticatedPrincipal } from "./auth.middleware";
 import { assertOrgRole } from "./auth.middleware";
 import {
@@ -23,20 +39,35 @@ import {
   signAccessToken,
   verifyPassword,
 } from "./crypto-auth";
+import {
+  buildOtpauthUrl,
+  generateTotpSecret,
+  verifyTotpCode,
+} from "./totp";
+import { ORG_ROLE_WEIGHT, type OrgRole } from "@aegislease/shared";
 
 const REFRESH_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const VERIFY_EMAIL_TTL_SECONDS = 24 * 60 * 60;
+const PASSWORD_RESET_TTL_SECONDS = 15 * 60;
+const PASSWORD_RESET_REQUEST_WINDOW_SECONDS = 60 * 60;
+const PASSWORD_RESET_MAX_REQUESTS_PER_HOUR = 5;
+const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const RECOVERY_CODE_COUNT = 8;
 
-function slugifyOrgName(name: string): string {
-  const base = name
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 36);
-  const suffix = crypto.randomBytes(3).toString("hex");
-  return `${base || "org"}-${suffix}`;
+const VERIFY_EMAIL_PREFIX = "aegis:verify-email:";
+const PASSWORD_RESET_PREFIX = "aegis:pwreset:";
+const PASSWORD_RESET_REQUEST_PREFIX = "aegis:pwreset:req:";
+const ACCOUNT_LOCKOUT_PREFIX = "aegis:acctlock:";
+
+export interface SessionDeviceMeta {
+  userAgent?: string | null;
+  ipAddress?: string | null;
 }
 
-async function issueAuthTokens(user: { id: string; email: string; name: string }) {
+async function issueAuthTokens(
+  user: { id: string; email: string; name: string },
+  device?: SessionDeviceMeta
+) {
   const accessToken = signAccessToken({
     sub: user.id,
     email: user.email,
@@ -48,6 +79,8 @@ async function issueAuthTokens(user: { id: string; email: string; name: string }
     data: {
       userId: user.id,
       tokenHash: refresh.tokenHash,
+      userAgent: device?.userAgent ?? null,
+      ipAddress: device?.ipAddress ?? null,
       expiresAt: new Date(Date.now() + REFRESH_TTL_MS),
     },
   });
@@ -58,7 +91,20 @@ async function issueAuthTokens(user: { id: string; email: string; name: string }
   };
 }
 
-export async function registerUser(input: RegisterUserInput) {
+function slugifyOrgName(name: string): string {
+  const base = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 36);
+  const suffix = crypto.randomBytes(3).toString("hex");
+  return `${base || "org"}-${suffix}`;
+}
+
+export async function registerUser(
+  input: RegisterUserInput,
+  device?: SessionDeviceMeta
+) {
   const existing = await prisma.user.findUnique({
     where: { email: input.email },
   });
@@ -66,9 +112,31 @@ export async function registerUser(input: RegisterUserInput) {
     throw new HttpError(409, "An account with this email already exists", "EMAIL_EXISTS");
   }
 
+  const invite = input.inviteToken
+    ? await prisma.orgInvite.findUnique({ where: { tokenHash: sha256Hex(input.inviteToken) } })
+    : null;
+  if (input.inviteToken) {
+    if (
+      !invite ||
+      invite.acceptedAt ||
+      invite.revokedAt ||
+      invite.expiresAt.getTime() <= Date.now()
+    ) {
+      throw new HttpError(400, "This invite is invalid, expired, or already used", "INVALID_INVITE");
+    }
+    if (invite.email !== input.email) {
+      throw new HttpError(
+        400,
+        "This invite was issued for a different email address",
+        "INVITE_EMAIL_MISMATCH"
+      );
+    }
+  }
+
   const passwordHash = await hashPassword(input.password);
   const orgName = input.organizationName ?? `${input.name}'s Workspace`;
   const orgSlug = slugifyOrgName(orgName);
+  const emailDeliverable = isEmailDeliveryConfigured();
 
   const created = await prisma.$transaction(async (tx) => {
     const user = await tx.user.create({
@@ -76,6 +144,10 @@ export async function registerUser(input: RegisterUserInput) {
         email: input.email,
         name: input.name,
         passwordHash,
+        // With no mail provider configured (local dev / CI) accounts are
+        // verified immediately; with Resend configured, login is gated until
+        // the verification link is clicked.
+        emailVerified: !emailDeliverable,
       },
     });
 
@@ -104,23 +176,83 @@ export async function registerUser(input: RegisterUserInput) {
       tx
     );
 
+    if (invite) {
+      await tx.orgMember.create({
+        data: {
+          organizationId: invite.organizationId,
+          userId: user.id,
+          role: invite.role,
+        },
+      });
+      await tx.orgInvite.update({
+        where: { id: invite.id },
+        data: { acceptedAt: new Date() },
+      });
+      await recordAuditEvent(
+        {
+          organizationId: invite.organizationId,
+          actor: user.email,
+          action: "MEMBER_ADDED",
+          targetId: user.id,
+          metadata: { memberEmail: user.email, role: invite.role, viaInvite: true },
+        },
+        tx
+      );
+    }
+
     return { user, organization };
   });
 
-  const tokens = await issueAuthTokens(created.user);
+  const tokens = await issueAuthTokens(created.user, device);
+
+  if (emailDeliverable) {
+    const verifyUrl = await createEmailVerificationToken(created.user.id);
+    sendEmailVerificationEmail(created.user.email, created.user.name, verifyUrl);
+  }
 
   return {
     user: {
       id: created.user.id,
       email: created.user.email,
       name: created.user.name,
+      emailVerified: created.user.emailVerified,
     },
     organization: created.organization,
     ...tokens,
   };
 }
 
-export async function loginUser(input: LoginUserInput) {
+async function assertAccountNotLocked(emailHash: string): Promise<void> {
+  const lockKey = `${ACCOUNT_LOCKOUT_PREFIX}${emailHash}`;
+  const failCount = await redis.get(lockKey);
+  if (failCount && Number(failCount) >= env.AEGIS_ACCOUNT_LOCKOUT_MAX_ATTEMPTS) {
+    const ttl = await redis.ttl(lockKey);
+    throw new HttpError(
+      423,
+      `Account temporarily locked after ${env.AEGIS_ACCOUNT_LOCKOUT_MAX_ATTEMPTS} failed login attempts. Try again in ${Math.max(
+        1,
+        Math.ceil(ttl / 60)
+      )} minute(s).`,
+      "ACCOUNT_LOCKED"
+    );
+  }
+}
+
+async function recordFailedLoginAttempt(emailHash: string): Promise<void> {
+  const lockKey = `${ACCOUNT_LOCKOUT_PREFIX}${emailHash}`;
+  const attempts = await redis.incr(lockKey);
+  if (attempts === 1) {
+    await redis.expire(lockKey, env.AEGIS_ACCOUNT_LOCKOUT_WINDOW_SECONDS);
+  }
+}
+
+export async function loginUser(
+  input: LoginUserInput,
+  device?: SessionDeviceMeta
+) {
+  const emailHash = sha256Hex(input.email);
+  await assertAccountNotLocked(emailHash);
+
   const user = await prisma.user.findUnique({
     where: { email: input.email },
     include: {
@@ -131,16 +263,62 @@ export async function loginUser(input: LoginUserInput) {
   });
 
   if (!user || !(await verifyPassword(input.password, user.passwordHash))) {
+    if (user) {
+      await recordFailedLoginAttempt(emailHash);
+    }
     throw new HttpError(401, "Invalid email or password", "INVALID_CREDENTIALS");
   }
 
-  const tokens = await issueAuthTokens(user);
+  if (!user.emailVerified) {
+    throw new HttpError(
+      403,
+      "Email not verified. Check your inbox for the verification link, or log in and request a new one.",
+      "EMAIL_NOT_VERIFIED"
+    );
+  }
+
+  if (user.twoFactorEnabled) {
+    if (input.totpCode) {
+      const secretBase32 = await decryptUserTwoFactorSecret(user);
+      if (!verifyTotpCode(secretBase32, input.totpCode)) {
+        await recordFailedLoginAttempt(emailHash);
+        throw new HttpError(401, "Invalid two-factor code", "TWO_FACTOR_INVALID");
+      }
+    } else if (input.recoveryCode) {
+      const normalized = normalizeRecoveryCode(input.recoveryCode);
+      const hashes = JSON.parse(user.twoFactorRecoveryCodes ?? "[]") as string[];
+      const codeHash = sha256Hex(normalized);
+      const index = hashes.indexOf(codeHash);
+      if (index === -1) {
+        await recordFailedLoginAttempt(emailHash);
+        throw new HttpError(401, "Invalid two-factor recovery code", "TWO_FACTOR_INVALID");
+      }
+      // Single-use: burn the recovery code on success.
+      hashes.splice(index, 1);
+      await prisma.user.update({
+        where: { id: user.id },
+        data: { twoFactorRecoveryCodes: JSON.stringify(hashes) },
+      });
+    } else {
+      throw new HttpError(
+        401,
+        "Two-factor authentication is enabled for this account. Provide a 6-digit authenticator code.",
+        "TWO_FACTOR_REQUIRED"
+      );
+    }
+  }
+
+  await redis.del(ACCOUNT_LOCKOUT_PREFIX + emailHash);
+
+  const tokens = await issueAuthTokens(user, device);
 
   return {
     user: {
       id: user.id,
       email: user.email,
       name: user.name,
+      emailVerified: user.emailVerified,
+      twoFactorEnabled: user.twoFactorEnabled,
     },
     organizations: user.memberships.map((m) => ({
       ...m.organization,
@@ -150,7 +328,10 @@ export async function loginUser(input: LoginUserInput) {
   };
 }
 
-export async function rotateRefreshToken(rawRefreshToken: string) {
+export async function rotateRefreshToken(
+  rawRefreshToken: string,
+  device?: SessionDeviceMeta
+) {
   const tokenHash = sha256Hex(rawRefreshToken);
   const session = await prisma.refreshSession.findUnique({
     where: { tokenHash },
@@ -167,10 +348,10 @@ export async function rotateRefreshToken(rawRefreshToken: string) {
 
   await prisma.refreshSession.update({
     where: { id: session.id },
-    data: { revokedAt: new Date() },
+    data: { revokedAt: new Date(), lastUsedAt: new Date() },
   });
 
-  return issueAuthTokens(session.user);
+  return issueAuthTokens(session.user, device);
 }
 
 export async function getCurrentUserProfile(principal: AuthenticatedPrincipal) {
@@ -192,6 +373,8 @@ export async function getCurrentUserProfile(principal: AuthenticatedPrincipal) {
     email: principal.email,
     name: principal.name,
     authType: principal.authType,
+    emailVerified: user.emailVerified,
+    twoFactorEnabled: user.twoFactorEnabled,
     scopedOrgId: principal.scopedOrgId ?? null,
     scopedProjectId: principal.scopedProjectId ?? null,
     scopedEnvironment: principal.scopedEnvironment ?? null,
@@ -524,3 +707,777 @@ export async function revokeProjectServiceToken(
 
   return { id: token.id, revoked: true };
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Account & access integrity: email verification, password reset, 2FA,
+// session management, member lifecycle, and email invites.
+// ─────────────────────────────────────────────────────────────────────────────
+
+function requireJwtPrincipal(principal: AuthenticatedPrincipal): void {
+  if (principal.authType !== "JWT") {
+    throw new HttpError(
+      403,
+      "This action requires an interactive browser session, not a machine token",
+      "FORBIDDEN"
+    );
+  }
+}
+
+// Exported for integration tests and future admin tooling.
+export async function createEmailVerificationToken(userId: string): Promise<string> {
+  const rawToken = `agl_vf_${crypto.randomBytes(24).toString("hex")}`;
+  await redis.set(
+    `${VERIFY_EMAIL_PREFIX}${sha256Hex(rawToken)}`,
+    userId,
+    "EX",
+    VERIFY_EMAIL_TTL_SECONDS
+  );
+  return `${env.APP_BASE_URL}/verify-email?token=${rawToken}`;
+}
+
+export async function resendVerificationEmail(
+  principal: AuthenticatedPrincipal
+): Promise<{ sent: boolean }> {
+  requireJwtPrincipal(principal);
+  const user = await prisma.user.findUnique({ where: { id: principal.userId } });
+  if (!user) {
+    throw new HttpError(404, "User not found", "NOT_FOUND");
+  }
+  if (user.emailVerified) {
+    return { sent: false };
+  }
+  const verifyUrl = await createEmailVerificationToken(user.id);
+  sendEmailVerificationEmail(user.email, user.name, verifyUrl);
+  return { sent: true };
+}
+
+export async function verifyEmailToken(rawToken: string): Promise<{ verified: boolean }> {
+  const tokenHash = sha256Hex(rawToken);
+  const userId = await redis.get(`${VERIFY_EMAIL_PREFIX}${tokenHash}`);
+  if (!userId) {
+    throw new HttpError(
+      400,
+      "This verification link is invalid, expired, or already used",
+      "VERIFICATION_TOKEN_INVALID"
+    );
+  }
+
+  const user = await prisma.user.findUnique({ where: { id: userId } });
+  if (!user) {
+    throw new HttpError(404, "User not found", "NOT_FOUND");
+  }
+
+  await prisma.user.update({ where: { id: user.id }, data: { emailVerified: true } });
+  await redis.del(`${VERIFY_EMAIL_PREFIX}${tokenHash}`);
+
+  await recordAuditEvent({
+    organizationId: null,
+    actor: user.email,
+    action: "EMAIL_VERIFIED",
+    targetId: user.id,
+    metadata: { email: user.email },
+  });
+
+  return { verified: true };
+}
+
+export async function requestPasswordReset(email: string): Promise<{ accepted: boolean }> {
+  const emailHash = sha256Hex(email);
+  const reqKey = `${PASSWORD_RESET_REQUEST_PREFIX}${emailHash}`;
+  const requests = await redis.incr(reqKey);
+  if (requests === 1) {
+    await redis.expire(reqKey, PASSWORD_RESET_REQUEST_WINDOW_SECONDS);
+  }
+  if (requests > PASSWORD_RESET_MAX_REQUESTS_PER_HOUR) {
+    throw new HttpError(
+      429,
+      "Too many password reset requests for this address. Try again later.",
+      "TOO_MANY_RESET_REQUESTS"
+    );
+  }
+
+  const user = await prisma.user.findUnique({ where: { email } });
+  if (user) {
+    const rawToken = `agl_pr_${crypto.randomBytes(24).toString("hex")}`;
+    await redis.set(
+      `${PASSWORD_RESET_PREFIX}${sha256Hex(rawToken)}`,
+      user.id,
+      "EX",
+      PASSWORD_RESET_TTL_SECONDS
+    );
+    sendPasswordResetEmail(user.email, `${env.APP_BASE_URL}/reset-password?token=${rawToken}`);
+  }
+
+  // Always the same response whether or not the account exists, so the
+  // endpoint cannot be used to enumerate registered emails.
+  return { accepted: true };
+}
+
+export async function resetPassword(
+  input: ResetPasswordInput
+): Promise<{ reset: boolean }> {
+  const tokenHash = sha256Hex(input.token);
+  const userId = await redis.get(`${PASSWORD_RESET_PREFIX}${tokenHash}`);
+  if (!userId) {
+    throw new HttpError(
+      400,
+      "This reset link is invalid, expired, or already used",
+      "RESET_TOKEN_INVALID"
+    );
+  }
+
+  const user = await prisma.user.findUnique({ where: { id: userId } });
+  if (!user) {
+    throw new HttpError(404, "User not found", "NOT_FOUND");
+  }
+
+  const passwordHash = await hashPassword(input.password);
+
+  await prisma.$transaction([
+    prisma.user.update({ where: { id: user.id }, data: { passwordHash } }),
+    // A password change invalidates every active session everywhere.
+    prisma.refreshSession.updateMany({
+      where: { userId: user.id, revokedAt: null },
+      data: { revokedAt: new Date() },
+    }),
+  ]);
+
+  await redis.del(`${PASSWORD_RESET_PREFIX}${tokenHash}`);
+  await redis.del(`${ACCOUNT_LOCKOUT_PREFIX}${sha256Hex(user.email)}`);
+
+  await recordAuditEvent({
+    organizationId: null,
+    actor: user.email,
+    action: "PASSWORD_RESET",
+    targetId: user.id,
+    metadata: { email: user.email, sessionsRevoked: "all" },
+  });
+
+  return { reset: true };
+}
+
+// ── Two-factor authentication (RFC 6238 TOTP, zero dependencies) ────────────
+
+async function decryptUserTwoFactorSecret(user: {
+  twoFactorSecret: string | null;
+}): Promise<string> {
+  if (!user.twoFactorSecret) {
+    throw new HttpError(401, "Two-factor authentication is not configured", "TWO_FACTOR_REQUIRED");
+  }
+  const envelope = JSON.parse(user.twoFactorSecret) as SecretEnvelope;
+  const kekHex = keyring.getKekForVersion(envelope.kekVersion);
+  return decryptSecret(envelope, kekHex);
+}
+
+function normalizeRecoveryCode(raw: string): string {
+  return raw.trim().toLowerCase();
+}
+
+export async function enrollTwoFactor(principal: AuthenticatedPrincipal) {
+  requireJwtPrincipal(principal);
+
+  const user = await prisma.user.findUnique({ where: { id: principal.userId } });
+  if (!user) {
+    throw new HttpError(404, "User not found", "NOT_FOUND");
+  }
+  if (user.twoFactorEnabled) {
+    throw new HttpError(409, "Two-factor authentication is already enabled", "TWO_FACTOR_ALREADY_ENABLED");
+  }
+
+  const secretBase32 = generateTotpSecret();
+  const activeKek = keyring.getActiveKek();
+  const envelope = encryptSecret(secretBase32, activeKek.hex, activeKek.version);
+
+  await prisma.user.update({
+    where: { id: user.id },
+    data: { twoFactorSecret: JSON.stringify(envelope), twoFactorEnabled: false },
+  });
+
+  return {
+    secret: secretBase32,
+    otpauthUrl: buildOtpauthUrl(user.email, secretBase32),
+  };
+}
+
+export async function confirmTwoFactor(
+  principal: AuthenticatedPrincipal,
+  input: ConfirmTwoFactorInput
+): Promise<{ enabled: boolean; recoveryCodes: string[] }> {
+  requireJwtPrincipal(principal);
+
+  const user = await prisma.user.findUnique({ where: { id: principal.userId } });
+  if (!user) {
+    throw new HttpError(404, "User not found", "NOT_FOUND");
+  }
+  if (user.twoFactorEnabled) {
+    throw new HttpError(409, "Two-factor authentication is already enabled", "TWO_FACTOR_ALREADY_ENABLED");
+  }
+  if (!user.twoFactorSecret) {
+    throw new HttpError(400, "Start enrollment first via POST /api/auth/2fa/enroll", "TWO_FACTOR_NOT_PENDING");
+  }
+
+  const secretBase32 = await decryptUserTwoFactorSecret(user);
+  if (!verifyTotpCode(secretBase32, input.code)) {
+    throw new HttpError(400, "That code did not match. Make sure your clock is accurate and try the next code.", "TWO_FACTOR_INVALID");
+  }
+
+  const recoveryCodes = Array.from({ length: RECOVERY_CODE_COUNT }, () =>
+    `aegl_rc_${crypto.randomBytes(6).toString("hex")}`
+  );
+  const recoveryHashes = recoveryCodes.map((code) => sha256Hex(normalizeRecoveryCode(code)));
+
+  await prisma.user.update({
+    where: { id: user.id },
+    data: {
+      twoFactorEnabled: true,
+      twoFactorRecoveryCodes: JSON.stringify(recoveryHashes),
+    },
+  });
+
+  await recordAuditEvent({
+    organizationId: null,
+    actor: principal.email,
+    action: "TWO_FACTOR_ENABLED",
+    targetId: user.id,
+    metadata: { email: user.email },
+  });
+
+  return { enabled: true, recoveryCodes };
+}
+
+export async function disableTwoFactor(
+  principal: AuthenticatedPrincipal,
+  input: DisableTwoFactorInput
+): Promise<{ enabled: boolean }> {
+  requireJwtPrincipal(principal);
+
+  const user = await prisma.user.findUnique({ where: { id: principal.userId } });
+  if (!user) {
+    throw new HttpError(404, "User not found", "NOT_FOUND");
+  }
+  if (!user.twoFactorEnabled) {
+    throw new HttpError(409, "Two-factor authentication is not enabled", "TWO_FACTOR_NOT_ENABLED");
+  }
+
+  const passwordValid = await verifyPassword(input.password, user.passwordHash);
+  if (!passwordValid) {
+    throw new HttpError(401, "Password confirmation failed", "INVALID_CREDENTIALS");
+  }
+
+  await prisma.user.update({
+    where: { id: user.id },
+    data: { twoFactorEnabled: false, twoFactorSecret: null, twoFactorRecoveryCodes: null },
+  });
+
+  await recordAuditEvent({
+    organizationId: null,
+    actor: principal.email,
+    action: "TWO_FACTOR_DISABLED",
+    targetId: user.id,
+    metadata: { email: user.email },
+  });
+
+  return { enabled: false };
+}
+
+// ── Session management ───────────────────────────────────────────────────────
+
+export async function listMySessions(principal: AuthenticatedPrincipal) {
+  requireJwtPrincipal(principal);
+
+  const sessions = await prisma.refreshSession.findMany({
+    where: { userId: principal.userId, revokedAt: null, expiresAt: { gt: new Date() } },
+    orderBy: { createdAt: "desc" },
+    select: {
+      id: true,
+      userAgent: true,
+      ipAddress: true,
+      lastUsedAt: true,
+      createdAt: true,
+      expiresAt: true,
+    },
+  });
+  return { sessions };
+}
+
+export async function revokeMySession(
+  principal: AuthenticatedPrincipal,
+  sessionId: string
+): Promise<{ revoked: boolean }> {
+  requireJwtPrincipal(principal);
+
+  const session = await prisma.refreshSession.findFirst({
+    where: { id: sessionId, userId: principal.userId },
+  });
+  if (!session) {
+    throw new HttpError(404, "Session not found", "NOT_FOUND");
+  }
+
+  await prisma.refreshSession.update({
+    where: { id: session.id },
+    data: { revokedAt: new Date() },
+  });
+
+  await recordAuditEvent({
+    organizationId: null,
+    actor: principal.email,
+    action: "SESSION_REVOKED",
+    targetId: session.id,
+    metadata: { email: principal.email, sessionId: session.id },
+  });
+
+  return { revoked: true };
+}
+
+export async function revokeAllMySessions(
+  principal: AuthenticatedPrincipal
+): Promise<{ revokedCount: number }> {
+  requireJwtPrincipal(principal);
+
+  const result = await prisma.refreshSession.updateMany({
+    where: { userId: principal.userId, revokedAt: null },
+    data: { revokedAt: new Date() },
+  });
+
+  await recordAuditEvent({
+    organizationId: null,
+    actor: principal.email,
+    action: "SESSION_REVOKED",
+    targetId: principal.userId,
+    metadata: { email: principal.email, revokedCount: result.count, scope: "all" },
+  });
+
+  return { revokedCount: result.count };
+}
+
+// ── Organization member lifecycle ────────────────────────────────────────────
+
+export async function listOrgMembers(principal: AuthenticatedPrincipal, organizationId: string) {
+  await assertOrgRole(principal, organizationId, "READER");
+
+  const members = await prisma.orgMember.findMany({
+    where: { organizationId },
+    orderBy: { createdAt: "asc" },
+    include: {
+      user: { select: { id: true, email: true, name: true, emailVerified: true } },
+    },
+  });
+
+  return {
+    members: members.map((m) => ({
+      id: m.id,
+      userId: m.user.id,
+      email: m.user.email,
+      name: m.user.name,
+      emailVerified: m.user.emailVerified,
+      role: m.role,
+      createdAt: m.createdAt,
+    })),
+  };
+}
+
+async function assertTargetWeightBelowActor(
+  actorRole: OrgRole,
+  targetRole: OrgRole,
+  actionLabel: string
+): Promise<void> {
+  if (ORG_ROLE_WEIGHT[targetRole] >= ORG_ROLE_WEIGHT[actorRole]) {
+    throw new HttpError(
+      403,
+      `You cannot ${actionLabel} a member with an equal or higher role (${targetRole})`,
+      "INSUFFICIENT_ROLE"
+    );
+  }
+}
+
+async function assertNotLastOwner(
+  tx: { orgMember: { count(args: { where: { organizationId: string; role: OrgRole } }): Promise<number> } },
+  organizationId: string
+): Promise<void> {
+  const ownerCount = await tx.orgMember.count({
+    where: { organizationId, role: "OWNER" },
+  });
+  if (ownerCount <= 1) {
+    throw new HttpError(
+      409,
+      "Cannot remove or demote the last OWNER of this organization",
+      "LAST_OWNER"
+    );
+  }
+}
+
+export async function removeOrgMember(
+  principal: AuthenticatedPrincipal,
+  organizationId: string,
+  targetUserId: string
+): Promise<{ removed: boolean }> {
+  const { membership: actorMembership } = await assertOrgRole(principal, organizationId, "ADMIN");
+
+  const target = await prisma.orgMember.findUnique({
+    where: { organizationId_userId: { organizationId, userId: targetUserId } },
+    include: { user: { select: { id: true, email: true } } },
+  });
+  if (!target) {
+    throw new HttpError(404, "Member not found in this organization", "NOT_FOUND");
+  }
+  if (target.userId === principal.userId) {
+    throw new HttpError(400, "You cannot remove yourself from the organization", "CANNOT_REMOVE_SELF");
+  }
+  await assertTargetWeightBelowActor(actorMembership.role, target.role, "remove");
+
+  const orgTokens = await prisma.apiToken.findMany({
+    where: { organizationId, userId: target.userId, revokedAt: null },
+    select: { id: true, tokenHash: true, tokenPrefix: true },
+  });
+
+  await prisma.$transaction(async (tx) => {
+    if (target.role === "OWNER") {
+      await assertNotLastOwner(tx, organizationId);
+    }
+    await tx.orgMember.delete({ where: { id: target.id } });
+    // Kill every active session so removed members cannot keep operating.
+    await tx.refreshSession.updateMany({
+      where: { userId: target.userId, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+    await tx.apiToken.updateMany({
+      where: { id: { in: orgTokens.map((t) => t.id) }, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+    await recordAuditEvent(
+      {
+        organizationId,
+        actor: principal.email,
+        action: "MEMBER_REMOVED",
+        targetId: target.userId,
+        metadata: {
+          memberEmail: target.user.email,
+          role: target.role,
+          revokedSessions: "all",
+          revokedApiTokens: orgTokens.length,
+        },
+      },
+      tx
+    );
+  });
+
+  for (const token of orgTokens) {
+    await markApiTokenRevokedInRedis(token.tokenHash);
+  }
+
+  return { removed: true };
+}
+
+export async function updateOrgMemberRole(
+  principal: AuthenticatedPrincipal,
+  organizationId: string,
+  targetUserId: string,
+  input: UpdateOrgMemberRoleInput
+) {
+  const { membership: actorMembership } = await assertOrgRole(principal, organizationId, "ADMIN");
+
+  const target = await prisma.orgMember.findUnique({
+    where: { organizationId_userId: { organizationId, userId: targetUserId } },
+    include: { user: { select: { id: true, email: true } } },
+  });
+  if (!target) {
+    throw new HttpError(404, "Member not found in this organization", "NOT_FOUND");
+  }
+  if (target.userId === principal.userId) {
+    throw new HttpError(400, "You cannot change your own role", "CANNOT_CHANGE_OWN_ROLE");
+  }
+  await assertTargetWeightBelowActor(actorMembership.role, target.role, "change the role of");
+
+  if (target.role === "OWNER" || input.role === "OWNER") {
+    if (actorMembership.role !== "OWNER") {
+      throw new HttpError(403, "Only an OWNER can grant or change OWNER roles", "INSUFFICIENT_ROLE");
+    }
+  }
+  if (target.role === "OWNER" && input.role !== "OWNER") {
+    await assertNotLastOwner(prisma, organizationId);
+  }
+
+  const updated = await prisma.$transaction(async (tx) => {
+    const member = await tx.orgMember.update({
+      where: { id: target.id },
+      data: { role: input.role },
+      include: { user: { select: { id: true, email: true, name: true } } },
+    });
+    await recordAuditEvent(
+      {
+        organizationId,
+        actor: principal.email,
+        action: "MEMBER_ROLE_CHANGED",
+        targetId: target.userId,
+        metadata: { memberEmail: target.user.email, previousRole: target.role, newRole: input.role },
+      },
+      tx
+    );
+    return member;
+  });
+
+  return {
+    id: updated.id,
+    userId: updated.user.id,
+    email: updated.user.email,
+    name: updated.user.name,
+    role: updated.role,
+  };
+}
+
+// ── Email invites ────────────────────────────────────────────────────────────
+
+function buildInviteUrl(rawToken: string): string {
+  return `${env.APP_BASE_URL}/register?invite=${rawToken}`;
+}
+
+async function createOrgInviteRecord(params: {
+  organizationId: string;
+  email: string;
+  role: OrgRole;
+  invitedByUserId: string;
+  inviterName: string;
+  inviterEmail: string;
+  orgName: string;
+}) {
+  const rawToken = `agl_inv_${crypto.randomBytes(24).toString("hex")}`;
+
+  const invite = await prisma.orgInvite.create({
+    data: {
+      organizationId: params.organizationId,
+      email: params.email,
+      role: params.role,
+      tokenHash: sha256Hex(rawToken),
+      invitedByUserId: params.invitedByUserId,
+      expiresAt: new Date(Date.now() + INVITE_TTL_MS),
+    },
+  });
+
+  const inviteUrl = buildInviteUrl(rawToken);
+  sendOrgInviteEmail(params.email, params.orgName, params.inviterName, params.role, inviteUrl);
+
+  await recordAuditEvent({
+    organizationId: params.organizationId,
+    actor: params.inviterEmail,
+    action: "MEMBER_INVITED",
+    targetId: invite.id,
+    metadata: { inviteEmail: params.email, role: params.role },
+  });
+
+  return { invite, inviteUrl };
+}
+
+export async function createOrgInvite(
+  principal: AuthenticatedPrincipal,
+  organizationId: string,
+  input: CreateOrgInviteInput
+) {
+  const { membership: actorMembership, organization } = await assertOrgRole(
+    principal,
+    organizationId,
+    "ADMIN"
+  );
+
+  if (input.role === "OWNER" && actorMembership.role !== "OWNER") {
+    throw new HttpError(403, "Only an OWNER can invite someone as OWNER", "INSUFFICIENT_ROLE");
+  }
+
+  const quota = PLAN_QUOTAS[organization.planTier];
+  const [memberCount, pendingInviteCount] = await Promise.all([
+    prisma.orgMember.count({ where: { organizationId } }),
+    prisma.orgInvite.count({
+      where: { organizationId, acceptedAt: null, revokedAt: null, expiresAt: { gt: new Date() } },
+    }),
+  ]);
+  if (memberCount + pendingInviteCount >= quota.maxSeats) {
+    throw new HttpError(
+      403,
+      `Seat limit reached for ${organization.planTier} tier (${quota.maxSeats} seats max). Upgrade plan to invite more teammates.`,
+      "PLAN_QUOTA_EXCEEDED"
+    );
+  }
+
+  const existingMember = await prisma.orgMember.findFirst({
+    where: { organizationId, user: { email: input.email } },
+  });
+  if (existingMember) {
+    throw new HttpError(409, "This user is already in the organization", "MEMBER_EXISTS");
+  }
+
+  // Re-issuing for the same email replaces any stale pending invite.
+  await prisma.orgInvite.updateMany({
+    where: { organizationId, email: input.email, acceptedAt: null, revokedAt: null },
+    data: { revokedAt: new Date() },
+  });
+
+  const { invite, inviteUrl } = await createOrgInviteRecord({
+    organizationId,
+    email: input.email,
+    role: input.role,
+    invitedByUserId: principal.userId,
+    inviterName: principal.name,
+    inviterEmail: principal.email,
+    orgName: organization.name,
+  });
+
+  return {
+    id: invite.id,
+    email: invite.email,
+    role: invite.role,
+    expiresAt: invite.expiresAt,
+    inviteUrl,
+    // In dev mode (no mail provider) the raw link is returned so flows can be
+    // completed locally and in CI without a real inbox.
+    devInviteUrl: isEmailDeliveryConfigured() ? undefined : inviteUrl,
+  };
+}
+
+export async function listOrgInvites(principal: AuthenticatedPrincipal, organizationId: string) {
+  await assertOrgRole(principal, organizationId, "ADMIN");
+
+  const invites = await prisma.orgInvite.findMany({
+    where: { organizationId, acceptedAt: null, revokedAt: null, expiresAt: { gt: new Date() } },
+    orderBy: { createdAt: "desc" },
+    select: {
+      id: true,
+      email: true,
+      role: true,
+      invitedByUserId: true,
+      expiresAt: true,
+      createdAt: true,
+    },
+  });
+  return { invites };
+}
+
+export async function resendOrgInvite(
+  principal: AuthenticatedPrincipal,
+  organizationId: string,
+  inviteId: string
+) {
+  const { organization } = await assertOrgRole(principal, organizationId, "ADMIN");
+
+  const invite = await prisma.orgInvite.findFirst({
+    where: { id: inviteId, organizationId, acceptedAt: null, revokedAt: null },
+  });
+  if (!invite) {
+    throw new HttpError(404, "Pending invite not found", "NOT_FOUND");
+  }
+  if (invite.expiresAt.getTime() <= Date.now()) {
+    throw new HttpError(410, "This invite has expired — create a new one", "INVITE_EXPIRED");
+  }
+
+  const rawToken = `agl_inv_${crypto.randomBytes(24).toString("hex")}`;
+  const updated = await prisma.orgInvite.update({
+    where: { id: invite.id },
+    data: {
+      tokenHash: sha256Hex(rawToken),
+      expiresAt: new Date(Date.now() + INVITE_TTL_MS),
+    },
+  });
+
+  const inviteUrl = buildInviteUrl(rawToken);
+  sendOrgInviteEmail(invite.email, organization.name, principal.name, invite.role, inviteUrl);
+
+  await recordAuditEvent({
+    organizationId,
+    actor: principal.email,
+    action: "MEMBER_INVITED",
+    targetId: invite.id,
+    metadata: { inviteEmail: invite.email, role: invite.role, resent: true },
+  });
+
+  return {
+    id: updated.id,
+    email: updated.email,
+    role: updated.role,
+    expiresAt: updated.expiresAt,
+    devInviteUrl: isEmailDeliveryConfigured() ? undefined : inviteUrl,
+  };
+}
+
+export async function revokeOrgInvite(
+  principal: AuthenticatedPrincipal,
+  organizationId: string,
+  inviteId: string
+): Promise<{ revoked: boolean }> {
+  await assertOrgRole(principal, organizationId, "ADMIN");
+
+  const invite = await prisma.orgInvite.findFirst({
+    where: { id: inviteId, organizationId, acceptedAt: null, revokedAt: null },
+  });
+  if (!invite) {
+    throw new HttpError(404, "Pending invite not found", "NOT_FOUND");
+  }
+
+  await prisma.orgInvite.update({
+    where: { id: invite.id },
+    data: { revokedAt: new Date() },
+  });
+
+  await recordAuditEvent({
+    organizationId,
+    actor: principal.email,
+    action: "MEMBER_INVITE_REVOKED",
+    targetId: invite.id,
+    metadata: { inviteEmail: invite.email, role: invite.role },
+  });
+
+  return { revoked: true };
+}
+
+export async function acceptOrgInvite(
+  principal: AuthenticatedPrincipal,
+  input: AcceptOrgInviteInput
+) {
+  requireJwtPrincipal(principal);
+
+  const invite = await prisma.orgInvite.findUnique({
+    where: { tokenHash: sha256Hex(input.token) },
+    include: { organization: { select: { id: true, name: true, slug: true } } },
+  });
+  if (!invite || invite.acceptedAt || invite.revokedAt || invite.expiresAt.getTime() <= Date.now()) {
+    throw new HttpError(400, "This invite is invalid, expired, or already used", "INVALID_INVITE");
+  }
+  if (invite.email !== principal.email) {
+    throw new HttpError(400, "This invite was issued for a different email address", "INVITE_EMAIL_MISMATCH");
+  }
+
+  const existingMember = await prisma.orgMember.findUnique({
+    where: { organizationId_userId: { organizationId: invite.organizationId, userId: principal.userId } },
+  });
+  if (existingMember) {
+    throw new HttpError(409, "You are already in this organization", "MEMBER_EXISTS");
+  }
+
+  const member = await prisma.$transaction(async (tx) => {
+    const created = await tx.orgMember.create({
+      data: {
+        organizationId: invite.organizationId,
+        userId: principal.userId,
+        role: invite.role,
+      },
+    });
+    await tx.orgInvite.update({
+      where: { id: invite.id },
+      data: { acceptedAt: new Date() },
+    });
+    await recordAuditEvent(
+      {
+        organizationId: invite.organizationId,
+        actor: principal.email,
+        action: "MEMBER_ADDED",
+        targetId: principal.userId,
+        metadata: { memberEmail: principal.email, role: invite.role, viaInvite: true },
+      },
+      tx
+    );
+    return created;
+  });
+
+  return {
+    organization: invite.organization,
+    role: member.role,
+  };
+}
+

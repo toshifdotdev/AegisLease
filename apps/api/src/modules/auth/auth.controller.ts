@@ -1,25 +1,40 @@
 import type { Request, Response } from "express";
 import {
+  AcceptOrgInviteSchema,
   AddOrgMemberSchema,
+  ConfirmTwoFactorSchema,
   CreateApiTokenSchema,
+  CreateOrgInviteSchema,
   CreateOrganizationSchema,
   CreateServiceTokenSchema,
+  DisableTwoFactorSchema,
+  ForgotPasswordSchema,
   LoginUserSchema,
   RegisterUserSchema,
+  ResetPasswordSchema,
+  UpdateOrgMemberRoleSchema,
 } from "@aegislease/shared";
 import { z } from "zod";
 import { getRequiredPrincipal } from "./auth.middleware";
 import * as authService from "./auth.service";
+import type { SessionDeviceMeta } from "./auth.service";
+
+function sessionDeviceMeta(req: Request): SessionDeviceMeta {
+  return {
+    userAgent: typeof req.headers["user-agent"] === "string" ? req.headers["user-agent"] : null,
+    ipAddress: req.ip ?? null,
+  };
+}
 
 export async function handleRegisterUser(req: Request, res: Response) {
   const input = RegisterUserSchema.parse(req.body);
-  const result = await authService.registerUser(input);
+  const result = await authService.registerUser(input, sessionDeviceMeta(req));
   res.status(201).json(result);
 }
 
 export async function handleLoginUser(req: Request, res: Response) {
   const input = LoginUserSchema.parse(req.body);
-  const result = await authService.loginUser(input);
+  const result = await authService.loginUser(input, sessionDeviceMeta(req));
   res.json(result);
 }
 
@@ -27,8 +42,128 @@ export async function handleRefreshToken(req: Request, res: Response) {
   const { refreshToken } = z
     .object({ refreshToken: z.string().min(10) })
     .parse(req.body);
-  const tokens = await authService.rotateRefreshToken(refreshToken);
+  const tokens = await authService.rotateRefreshToken(
+    refreshToken,
+    sessionDeviceMeta(req)
+  );
   res.json(tokens);
+}
+
+export async function handleVerifyEmail(req: Request, res: Response) {
+  const { token } = z
+    .object({ token: z.string().trim().min(10).max(200) })
+    .parse(req.query);
+  const result = await authService.verifyEmailToken(token);
+  res.json(result);
+}
+
+export async function handleForgotPassword(req: Request, res: Response) {
+  const input = ForgotPasswordSchema.parse(req.body);
+  const result = await authService.requestPasswordReset(input.email);
+  res.json(result);
+}
+
+export async function handleResetPassword(req: Request, res: Response) {
+  const input = ResetPasswordSchema.parse(req.body);
+  const result = await authService.resetPassword(input);
+  res.json(result);
+}
+
+export async function handleResendVerification(req: Request, res: Response) {
+  const result = await authService.resendVerificationEmail(getRequiredPrincipal(req));
+  res.json(result);
+}
+
+export async function handleListSessions(req: Request, res: Response) {
+  const result = await authService.listMySessions(getRequiredPrincipal(req));
+  res.json(result);
+}
+
+export async function handleRevokeSession(req: Request, res: Response) {
+  const sessionId = z.string().uuid().parse(req.params.sessionId);
+  const result = await authService.revokeMySession(getRequiredPrincipal(req), sessionId);
+  res.json(result);
+}
+
+export async function handleRevokeAllSessions(req: Request, res: Response) {
+  const result = await authService.revokeAllMySessions(getRequiredPrincipal(req));
+  res.json(result);
+}
+
+export async function handleEnrollTwoFactor(req: Request, res: Response) {
+  const result = await authService.enrollTwoFactor(getRequiredPrincipal(req));
+  res.status(201).json(result);
+}
+
+export async function handleConfirmTwoFactor(req: Request, res: Response) {
+  const input = ConfirmTwoFactorSchema.parse(req.body);
+  const result = await authService.confirmTwoFactor(getRequiredPrincipal(req), input);
+  res.json(result);
+}
+
+export async function handleDisableTwoFactor(req: Request, res: Response) {
+  const input = DisableTwoFactorSchema.parse(req.body);
+  const result = await authService.disableTwoFactor(getRequiredPrincipal(req), input);
+  res.json(result);
+}
+
+export async function handleListOrgMembers(req: Request, res: Response) {
+  const orgId = z.string().uuid().parse(req.params.orgId);
+  const result = await authService.listOrgMembers(getRequiredPrincipal(req), orgId);
+  res.json(result);
+}
+
+export async function handleRemoveOrgMember(req: Request, res: Response) {
+  const orgId = z.string().uuid().parse(req.params.orgId);
+  const userId = z.string().uuid().parse(req.params.userId);
+  const result = await authService.removeOrgMember(getRequiredPrincipal(req), orgId, userId);
+  res.json(result);
+}
+
+export async function handleUpdateOrgMemberRole(req: Request, res: Response) {
+  const orgId = z.string().uuid().parse(req.params.orgId);
+  const userId = z.string().uuid().parse(req.params.userId);
+  const input = UpdateOrgMemberRoleSchema.parse(req.body);
+  const result = await authService.updateOrgMemberRole(
+    getRequiredPrincipal(req),
+    orgId,
+    userId,
+    input
+  );
+  res.json(result);
+}
+
+export async function handleCreateOrgInvite(req: Request, res: Response) {
+  const orgId = z.string().uuid().parse(req.params.orgId);
+  const input = CreateOrgInviteSchema.parse(req.body);
+  const result = await authService.createOrgInvite(getRequiredPrincipal(req), orgId, input);
+  res.status(201).json(result);
+}
+
+export async function handleListOrgInvites(req: Request, res: Response) {
+  const orgId = z.string().uuid().parse(req.params.orgId);
+  const result = await authService.listOrgInvites(getRequiredPrincipal(req), orgId);
+  res.json(result);
+}
+
+export async function handleResendOrgInvite(req: Request, res: Response) {
+  const orgId = z.string().uuid().parse(req.params.orgId);
+  const inviteId = z.string().uuid().parse(req.params.inviteId);
+  const result = await authService.resendOrgInvite(getRequiredPrincipal(req), orgId, inviteId);
+  res.json(result);
+}
+
+export async function handleRevokeOrgInvite(req: Request, res: Response) {
+  const orgId = z.string().uuid().parse(req.params.orgId);
+  const inviteId = z.string().uuid().parse(req.params.inviteId);
+  const result = await authService.revokeOrgInvite(getRequiredPrincipal(req), orgId, inviteId);
+  res.json(result);
+}
+
+export async function handleAcceptOrgInvite(req: Request, res: Response) {
+  const input = AcceptOrgInviteSchema.parse(req.body);
+  const result = await authService.acceptOrgInvite(getRequiredPrincipal(req), input);
+  res.json(result);
 }
 
 export async function handleGetCurrentUser(req: Request, res: Response) {

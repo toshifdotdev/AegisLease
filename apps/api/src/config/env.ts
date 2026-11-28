@@ -30,6 +30,17 @@ const EnvSchema = z.object({
     .default("aegislease-dev-jwt-secret-change-in-production-9f8e7d6c5b4a"),
   API_PORT: z.coerce.number().int().positive().default(4000),
   CORS_ORIGIN: z.string().default("http://localhost:3000"),
+  // ── Email (Resend) ────────────────────────────────────────────────────────
+  // When RESEND_API_KEY is empty the API runs in dev mode: emails are printed
+  // to the server log and new accounts are auto-verified so local flows and CI
+  // never block on a mail provider.
+  RESEND_API_KEY: z.string().default(""),
+  EMAIL_FROM: z.string().default("AegisLease <onboarding@resend.dev>"),
+  // Base URL used inside verification / reset / invite email links (web app).
+  APP_BASE_URL: z.string().default("http://localhost:3000"),
+  // ── Per-account brute-force lockout ──────────────────────────────────────
+  AEGIS_ACCOUNT_LOCKOUT_MAX_ATTEMPTS: z.coerce.number().int().min(1).default(5),
+  AEGIS_ACCOUNT_LOCKOUT_WINDOW_SECONDS: z.coerce.number().int().min(10).default(900),
 });
 
 export const env = EnvSchema.parse(process.env);

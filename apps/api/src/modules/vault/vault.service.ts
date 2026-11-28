@@ -848,6 +848,20 @@ export async function revealSecretValue(
     kekHex
   );
 
+  // Every plaintext reveal is written into the tamper-evident audit chain.
+  await recordAuditEvent({
+    organizationId: secret.environment.project.organizationId,
+    projectId: secret.environment.project.id,
+    actor: principal.email,
+    action: "SECRET_REVEALED",
+    targetId: secret.id,
+    metadata: {
+      key: secret.key,
+      environment: secret.environment.name,
+      version: secretVersion.version,
+    },
+  });
+
   return {
     id: secret.id,
     key: secret.key,

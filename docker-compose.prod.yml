@@ -81,6 +81,9 @@ services:
       AEGIS_MASTER_KEK: ${AEGIS_MASTER_KEK:?set AEGIS_MASTER_KEK in your .env (64 hex chars)}
       AEGIS_KEK_VERSION: ${AEGIS_KEK_VERSION:-1}
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in your .env}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      EMAIL_FROM: ${EMAIL_FROM:-AegisLease <onboarding@resend.dev>}
+      APP_BASE_URL: ${APP_BASE_URL:-http://localhost:3000}
       API_PORT: "4000"
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3000}
     ports:

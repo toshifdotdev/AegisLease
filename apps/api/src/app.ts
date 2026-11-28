@@ -79,6 +79,7 @@ export function createApp() {
   const sandboxRateLimiter = createRedisRateLimiter(rateLimitProfiles.sandbox);
   app.use("/api/auth/login", authRateLimiter);
   app.use("/api/auth/register", authRateLimiter);
+  app.use("/api/auth/forgot-password", authRateLimiter);
   app.use("/api/sandbox", sandboxRateLimiter);
   app.use("/api/burn", burnRateLimiter);
 

@@ -137,6 +137,16 @@ export const AuditActionSchema = z.enum([
   "CANARY_CREATED",
   "CANARY_TRIGGERED",
   "SANDBOX_QUERY_EXECUTED",
+  "EMAIL_VERIFIED",
+  "PASSWORD_RESET",
+  "MEMBER_INVITED",
+  "MEMBER_INVITE_REVOKED",
+  "MEMBER_REMOVED",
+  "MEMBER_ROLE_CHANGED",
+  "TWO_FACTOR_ENABLED",
+  "TWO_FACTOR_DISABLED",
+  "SESSION_REVOKED",
+  "SECRET_REVEALED",
 ]);
 export type AuditAction = z.infer<typeof AuditActionSchema>;
 
@@ -145,14 +155,54 @@ export const RegisterUserSchema = z.object({
   password: z.string().min(8).max(128),
   name: z.string().trim().min(2).max(80),
   organizationName: z.string().trim().min(2).max(64).optional(),
+  inviteToken: z.string().trim().min(10).max(200).optional(),
 });
 export type RegisterUserInput = z.infer<typeof RegisterUserSchema>;
 
 export const LoginUserSchema = z.object({
   email: z.string().trim().toLowerCase().email(),
   password: z.string().min(1).max(128),
+  totpCode: z.string().trim().regex(/^\d{6}$/).optional(),
+  recoveryCode: z.string().trim().min(6).max(64).optional(),
 });
 export type LoginUserInput = z.infer<typeof LoginUserSchema>;
+
+export const ForgotPasswordSchema = z.object({
+  email: z.string().trim().toLowerCase().email(),
+});
+export type ForgotPasswordInput = z.infer<typeof ForgotPasswordSchema>;
+
+export const ResetPasswordSchema = z.object({
+  token: z.string().trim().min(10).max(200),
+  password: z.string().min(8).max(128),
+});
+export type ResetPasswordInput = z.infer<typeof ResetPasswordSchema>;
+
+export const CreateOrgInviteSchema = z.object({
+  email: z.string().trim().toLowerCase().email(),
+  role: OrgRoleSchema.default("DEVELOPER"),
+});
+export type CreateOrgInviteInput = z.infer<typeof CreateOrgInviteSchema>;
+
+export const UpdateOrgMemberRoleSchema = z.object({
+  role: OrgRoleSchema,
+});
+export type UpdateOrgMemberRoleInput = z.infer<typeof UpdateOrgMemberRoleSchema>;
+
+export const ConfirmTwoFactorSchema = z.object({
+  code: z.string().trim().regex(/^\d{6}$/, "Expected a 6-digit TOTP code"),
+});
+export type ConfirmTwoFactorInput = z.infer<typeof ConfirmTwoFactorSchema>;
+
+export const DisableTwoFactorSchema = z.object({
+  password: z.string().min(1).max(128),
+});
+export type DisableTwoFactorInput = z.infer<typeof DisableTwoFactorSchema>;
+
+export const AcceptOrgInviteSchema = z.object({
+  token: z.string().trim().min(10).max(200),
+});
+export type AcceptOrgInviteInput = z.infer<typeof AcceptOrgInviteSchema>;
 
 export const CreateOrganizationSchema = z.object({
   name: z.string().trim().min(2).max(64),
