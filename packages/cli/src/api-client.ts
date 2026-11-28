@@ -37,6 +37,14 @@ export interface DynamicPgLeaseResponse {
   };
 }
 
+export interface BurnLinkResponse {
+  token: string;
+  tokenPrefix: string;
+  label: string | null;
+  ttlSeconds: number;
+  expiresAt: string;
+}
+
 export class AegisApiClient {
   private readonly apiUrl: string;
   private readonly apiToken: string;
@@ -78,6 +86,14 @@ export class AegisApiClient {
 
   public verifyWhoami(): Promise<WhoamiResponse> {
     return this.requestJson<WhoamiResponse>("GET", "/api/auth/me");
+  }
+
+  public createBurnLink(params: {
+    payload: string;
+    ttlSeconds: number;
+    label?: string;
+  }): Promise<BurnLinkResponse> {
+    return this.requestJson<BurnLinkResponse>("POST", "/api/burn", params);
   }
 
   public issueEnvBundleLease(params: {

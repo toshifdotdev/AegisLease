@@ -6,6 +6,7 @@ import {
   RenewLeaseSchema,
 } from "@aegislease/shared";
 import { z } from "zod";
+import { parseListPagination, buildPagination } from "../../utils/pagination";
 import { getRequiredPrincipal } from "../auth/auth.middleware";
 import * as leaseService from "./lease.service";
 
@@ -65,11 +66,12 @@ export async function handleRenewLease(req: Request, res: Response) {
 
 export async function handleListProjectLeases(req: Request, res: Response) {
   const projectId = z.string().uuid().parse(req.params.projectId);
-  const leases = await leaseService.listProjectLeases(
+  const result = await leaseService.listProjectLeases(
     getRequiredPrincipal(req),
-    projectId
+    projectId,
+    parseListPagination(req.query)
   );
-  res.json({ leases });
+  res.json(result);
 }
 
 export async function handleRevokeSingleLease(req: Request, res: Response) {

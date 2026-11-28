@@ -44,3 +44,45 @@ const EnvSchema = z.object({
 });
 
 export const env = EnvSchema.parse(process.env);
+
+const DEV_DEFAULT_JWT_SECRETS = new Set([
+  "aegislease-dev-jwt-secret-change-in-production-9f8e7d6c5b4a",
+  "replace-with-strong-random-jwt-secret",
+]);
+const DEV_DEFAULT_MASTER_KEK = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+/**
+ * Fail-fast guard: production deployments must never run on the public
+ * development defaults — a default Master KEK encrypts nothing meaningfully
+ * and a default JWT secret lets anyone mint access tokens.
+ */
+export function assertProductionSecretSafety(
+  values: { JWT_SECRET: string; AEGIS_MASTER_KEK: string },
+  nodeEnv: string | undefined
+): void {
+  if (nodeEnv !== "production") {
+    return;
+  }
+  if (values.AEGIS_MASTER_KEK === DEV_DEFAULT_MASTER_KEK) {
+    throw new Error(
+      "Refusing to start: AEGIS_MASTER_KEK is the public development default. " +
+        "Generate a real 256-bit KEK: node -e \"console.log(require('node:crypto').randomBytes(32).toString('hex'))\" " +
+        "and back it up offline (see docs/RECOVERY.md)."
+    );
+  }
+  if (DEV_DEFAULT_JWT_SECRETS.has(values.JWT_SECRET)) {
+    throw new Error(
+      "Refusing to start: JWT_SECRET is a known development default. " +
+        "Set a strong 64+ character random secret in your deployment secrets."
+    );
+  }
+}
+
+assertProductionSecretSafety(env, process.env.NODE_ENV);
+
+if (process.env.NODE_ENV === "production" && !process.env.AEGIS_KEK_ARCHIVE) {
+  console.warn(
+    "[AegisLease] No AEGIS_KEK_ARCHIVE configured. Keep an offline backup of every Master KEK version — " +
+      "a lost KEK makes all encrypted secrets unrecoverable. Procedure: docs/RECOVERY.md"
+  );
+}

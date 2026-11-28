@@ -1,0 +1,246 @@
+import crypto from "node:crypto";
+import http from "node:http";
+import request from "supertest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createApp } from "../src/app";
+import { prisma } from "../src/config/prisma";
+import { redis } from "../src/config/redis";
+import { leaseReaperQueue } from "../src/modules/reaper/reaper.queue";
+
+const app = createApp();
+
+describe("Platform hardening — pagination, webhook delivery log, metrics, fail-fast", () => {
+  const runSuffix = Date.now().toString(36);
+  let server: http.Server;
+  let ownerToken = "";
+  let orgId = "";
+  let projectId = "";
+
+  const webhookReceiverRequests: Array<{ event: string; signature: string }> = [];
+  let receiverServer!: http.Server;
+  let receiverUrl = "";
+
+  beforeAll(async () => {
+    await new Promise<void>((resolve) => {
+      server = app.listen(0, () => {
+        const addr = server.address();
+        if (addr && typeof addr === "object") {
+          resolve();
+        }
+      });
+    });
+
+    receiverServer = http.createServer((req, res) => {
+      webhookReceiverRequests.push({
+        event: String(req.headers["x-aegis-event"] ?? ""),
+        signature: String(req.headers["x-aegis-signature"] ?? ""),
+      });
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ received: true }));
+    });
+    await new Promise<void>((resolve) => {
+      receiverServer.listen(0, () => {
+        const addr = receiverServer.address();
+        if (addr && typeof addr === "object") {
+          receiverUrl = `http://127.0.0.1:${addr.port}`;
+        }
+        resolve();
+      });
+    });
+
+    const reg = await request(app)
+      .post("/api/auth/register")
+      .send({
+        email: `platform-owner-${runSuffix}@aegislease.dev`,
+        password: "StrongPassword123!",
+        name: "Platform Owner",
+        organizationName: `PlatformOrg-${runSuffix}`,
+      })
+      .expect(201);
+    ownerToken = reg.body.accessToken;
+    orgId = reg.body.organization.id;
+
+    await prisma.organization.update({
+      where: { id: orgId },
+      data: { planTier: "SHIELD" },
+    });
+
+    const proj = await request(app)
+      .post("/api/projects")
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .send({ organizationId: orgId, name: `platform-${runSuffix}` })
+      .expect(201);
+    projectId = proj.body.id;
+  });
+
+  afterAll(async () => {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await new Promise<void>((resolve) => receiverServer.close(() => resolve()));
+    await leaseReaperQueue.close();
+    await redis.quit();
+    await prisma.$disconnect();
+  });
+
+  it("paginates the environment secret list with total/hasMore metadata", async () => {
+    for (let i = 1; i <= 5; i++) {
+      await request(app)
+        .post("/api/secrets")
+        .set("Authorization", `Bearer ${ownerToken}`)
+        .send({
+          projectId,
+          environment: "dev",
+          key: `PAGING_KEY_${i}`,
+          value: `value-${i}`,
+        })
+        .expect(201);
+    }
+
+    const page1 = await request(app)
+      .get(`/api/projects/${projectId}/environments/dev/secrets?limit=2&offset=0`)
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .expect(200);
+    expect(page1.body.secrets).toHaveLength(2);
+    expect(page1.body.pagination).toMatchObject({ total: 5, offset: 0, limit: 2, hasMore: true });
+
+    const page3 = await request(app)
+      .get(`/api/projects/${projectId}/environments/dev/secrets?limit=2&offset=4`)
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .expect(200);
+    expect(page3.body.secrets).toHaveLength(1);
+    expect(page3.body.pagination.hasMore).toBe(false);
+
+    // Default page (no params) still returns data for old clients.
+    const unpaginated = await request(app)
+      .get(`/api/projects/${projectId}/environments/dev/secrets`)
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .expect(200);
+    expect(unpaginated.body.secrets).toHaveLength(5);
+    expect(unpaginated.body.pagination.limit).toBe(50);
+  });
+
+  it("paginates org projects, leases, and audit entries with the same contract", async () => {
+    const projects = await request(app)
+      .get(`/api/orgs/${orgId}/projects?limit=1&offset=0`)
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .expect(200);
+    expect(projects.body.pagination.limit).toBe(1);
+    expect(projects.body.pagination.total).toBeGreaterThanOrEqual(1);
+
+    const audit = await request(app)
+      .get(`/api/orgs/${orgId}/audit?limit=3`)
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .expect(200);
+    expect(audit.body.entries.length).toBeLessThanOrEqual(3);
+    expect(audit.body.pagination.hasMore).toBe(true);
+
+    const leases = await request(app)
+      .get(`/api/projects/${projectId}/leases`)
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .expect(200);
+    expect(leases.body.pagination).toBeDefined();
+    expect(leases.body.leases).toBeInstanceOf(Array);
+  });
+
+  it("records signed webhook deliveries with attempt + status in a queryable log", async () => {
+    const hook = await request(app)
+      .post(`/api/projects/${projectId}/webhooks`)
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .send({
+        projectId,
+        url: receiverUrl,
+        events: ["SECRET_CREATED"],
+      })
+      .expect(201);
+
+    // Trigger an event → inline first attempt should succeed immediately.
+    await request(app)
+      .post("/api/secrets")
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .send({
+        projectId,
+        environment: "dev",
+        key: "WEBHOOK_TRIGGER_KEY",
+        value: "trigger-value",
+      })
+      .expect(201);
+
+    // Receiver got a signed call…
+    await new Promise((r) => setTimeout(r, 300));
+    expect(webhookReceiverRequests.length).toBeGreaterThanOrEqual(1);
+    expect(webhookReceiverRequests[0]!.event).toBe("SECRET_CREATED");
+    expect(webhookReceiverRequests[0]!.signature).toMatch(/^t=\d+,v1=[0-9a-f]{64}$/);
+
+    // …and the delivery log has the successful attempt.
+    const deliveries = await request(app)
+      .get(`/api/projects/${projectId}/webhooks/${hook.body.id}/deliveries`)
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .expect(200);
+    expect(deliveries.body.deliveries.length).toBe(1);
+    expect(deliveries.body.deliveries[0]).toMatchObject({
+      event: "SECRET_CREATED",
+      attempt: 1,
+      statusCode: 200,
+      ok: true,
+    });
+    expect(deliveries.body.pagination.total).toBe(1);
+  });
+
+  it("exposes Prometheus metrics keyed by route template (never raw ids)", async () => {
+    await request(app).get("/api/health").expect(200);
+    await request(app).get("/api/health").expect(200);
+
+    const metrics = await request(app).get("/metrics").expect(200);
+    expect(metrics.text).toContain("# TYPE aegislease_http_requests_total counter");
+    expect(metrics.text).toContain('route="/api/health"');
+    expect(metrics.text).toContain("# TYPE aegislease_http_request_duration_ms histogram");
+    expect(metrics.text).toContain('le="100"');
+    expect(metrics.text).toContain("aegislease_process_uptime_seconds");
+
+    // Unmatched 404 paths collapse into the bounded "unmatched" bucket.
+    await request(app).get(`/api/does-not-exist-${runSuffix}`).expect(404);
+    const after = await request(app).get("/metrics").expect(200);
+    expect(after.text).toContain('route="unmatched"');
+  });
+
+  it("refuses production boot on public development defaults (fail-fast)", async () => {
+    const { assertProductionSecretSafety } = await import("../src/config/env");
+
+    expect(() =>
+      assertProductionSecretSafety(
+        {
+          JWT_SECRET: "aegislease-dev-jwt-secret-change-in-production-9f8e7d6c5b4a",
+          AEGIS_MASTER_KEK: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        },
+        "production"
+      )
+    ).toThrow(/AEGIS_MASTER_KEK/);
+
+    expect(() =>
+      assertProductionSecretSafety(
+        {
+          JWT_SECRET: "replace-with-strong-random-jwt-secret",
+          AEGIS_MASTER_KEK: crypto.randomBytes(32).toString("hex"),
+        },
+        "production"
+      )
+    ).toThrow(/JWT_SECRET/);
+
+    // Real secrets pass; dev environment never trips the guard.
+    const realKek = crypto.randomBytes(32).toString("hex");
+    expect(() =>
+      assertProductionSecretSafety(
+        { JWT_SECRET: "a-strong-production-jwt-secret-value-0123456789", AEGIS_MASTER_KEK: realKek },
+        "production"
+      )
+    ).not.toThrow();
+    expect(() =>
+      assertProductionSecretSafety(
+        {
+          JWT_SECRET: "aegislease-dev-jwt-secret-change-in-production-9f8e7d6c5b4a",
+          AEGIS_MASTER_KEK: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        },
+        "test"
+      )
+    ).not.toThrow();
+  });
+});

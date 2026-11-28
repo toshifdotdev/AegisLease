@@ -2,10 +2,13 @@ import { createApp } from "./app";
 import { env } from "./config/env";
 import { prisma } from "./config/prisma";
 import { redis } from "./config/redis";
+import { log } from "./utils/logger";
 import { reapOrRevokeLease } from "./modules/leases/lease.service";
+import { performWebhookDelivery } from "./modules/webhooks/webhook.service";
 import {
   leaseReaperQueue,
   startLeaseReaperRuntime,
+  startWebhookDeliveryRuntime,
 } from "./modules/reaper/reaper.queue";
 
 const FORCED_EXIT_TIMEOUT_MS = 10_000;
@@ -13,9 +16,10 @@ const FORCED_EXIT_TIMEOUT_MS = 10_000;
 async function bootstrap() {
   const app = createApp();
   const reaper = startLeaseReaperRuntime(reapOrRevokeLease);
+  const webhookRunner = startWebhookDeliveryRuntime(performWebhookDelivery);
 
   const server = app.listen(env.API_PORT, () => {
-    console.log(`[AegisLease API] Listening on http://localhost:${env.API_PORT}`);
+    log("info", "AegisLease API listening", { port: env.API_PORT });
   });
 
   let shutdownStarted = false;
@@ -25,16 +29,14 @@ async function bootstrap() {
     }
     shutdownStarted = true;
 
-    console.log(
-      `[AegisLease API] ${signal} received — starting graceful shutdown`
-    );
+    log("info", "graceful shutdown started", { signal });
 
     // Hard deadline: if any drain step wedges (long-lived SSE streams, stuck
     // sockets), exit anyway so container orchestrators do not wait forever.
     const forceExitTimer = setTimeout(() => {
-      console.error(
-        `[AegisLease API] Graceful shutdown exceeded ${FORCED_EXIT_TIMEOUT_MS}ms — forcing exit`
-      );
+      log("error", "graceful shutdown exceeded deadline — forcing exit", {
+        timeoutMs: FORCED_EXIT_TIMEOUT_MS,
+      });
       process.exit(1);
     }, FORCED_EXIT_TIMEOUT_MS);
     forceExitTimer.unref();
@@ -53,7 +55,9 @@ async function bootstrap() {
       // 2. Stop the BullMQ lease reaper worker and its dedicated connection.
       await reaper.stop();
 
-      // 3. Close the reaper queue producer connection.
+      // 3. Stop the webhook delivery worker, then close the shared queue
+      //    connection that backs both the reaper and delivery queues.
+      await webhookRunner.stop();
       await leaseReaperQueue.close();
 
       // 4. Drain Redis (rate limiting, burn links, proxy firewall, audit SSE).
@@ -63,10 +67,12 @@ async function bootstrap() {
       await prisma.$disconnect();
 
       clearTimeout(forceExitTimer);
-      console.log("[AegisLease API] Graceful shutdown complete");
+      log("info", "graceful shutdown complete");
       process.exit(0);
     } catch (err) {
-      console.error("[AegisLease API] Error during graceful shutdown", err);
+      log("error", "error during graceful shutdown", {
+        error: err instanceof Error ? err.message : String(err),
+      });
       process.exit(1);
     }
   };
@@ -76,6 +82,8 @@ async function bootstrap() {
 }
 
 bootstrap().catch((err) => {
-  console.error("[AegisLease Bootstrap Fatal]", err);
+  log("error", "bootstrap fatal", {
+    error: err instanceof Error ? err.message : String(err),
+  });
   process.exit(1);
 });

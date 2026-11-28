@@ -419,11 +419,32 @@ model ProjectWebhook {
   lastStatusCode  Int?
   createdAt       DateTime      @default(now())
 
+  deliveries WebhookDelivery[]
+
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   project      Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
   @@index([projectId, isActive])
   @@index([kekVersion])
+}
+
+model WebhookDelivery {
+  id            String      @id @default(uuid())
+  webhookId     String
+  event         AuditAction
+  payload       String
+  attempt       Int         @default(0)
+  maxAttempts   Int         @default(5)
+  statusCode    Int?
+  ok            Boolean     @default(false)
+  error         String?
+  lastAttemptAt DateTime?
+  completedAt   DateTime?
+  createdAt     DateTime    @default(now())
+
+  webhook ProjectWebhook @relation(fields: [webhookId], references: [id], onDelete: Cascade)
+
+  @@index([webhookId, createdAt])
 }
 
 model CanaryToken {

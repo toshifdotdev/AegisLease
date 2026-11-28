@@ -169,3 +169,65 @@ export function startLeaseReaperRuntime(
     },
   };
 }
+
+// ── Signed webhook delivery with automatic retries ───────────────────────────
+// The first delivery attempt happens inline (same request context as the
+// triggering event). Only failures are scheduled here for exponential-backoff
+// retries; every attempt — inline or queued — is recorded in WebhookDelivery.
+
+export const WEBHOOK_DELIVERY_QUEUE_NAME = "aegis-webhook-delivery";
+
+export interface WebhookDeliveryJobData {
+  deliveryId: string;
+}
+
+const webhookDeliveryQueue = new Queue<WebhookDeliveryJobData>(
+  WEBHOOK_DELIVERY_QUEUE_NAME,
+  {
+    connection: queueConnection,
+    defaultJobOptions: {
+      attempts: 4, // 4 queued retries on top of the inline first attempt
+      backoff: { type: "exponential", delay: 1000 },
+      removeOnComplete: 500,
+      removeOnFail: 500,
+    },
+  }
+);
+
+export async function scheduleWebhookDeliveryRetry(
+  deliveryId: string
+): Promise<void> {
+  await webhookDeliveryQueue.add(
+    "deliver-webhook",
+    { deliveryId },
+    { jobId: `whd-${deliveryId}` }
+  );
+}
+
+export function startWebhookDeliveryRuntime(
+  handler: (deliveryId: string, attempt: number) => Promise<void>
+): {
+  worker: Worker<WebhookDeliveryJobData>;
+  stop: () => Promise<void>;
+} {
+  const workerConnection = createBullMqConnection();
+
+  const worker = new Worker<WebhookDeliveryJobData>(
+    WEBHOOK_DELIVERY_QUEUE_NAME,
+    async (job: Job<WebhookDeliveryJobData>) => {
+      await handler(job.data.deliveryId, job.attemptsMade + 2);
+    },
+    {
+      connection: workerConnection,
+      concurrency: 5,
+    }
+  );
+
+  return {
+    worker,
+    stop: async () => {
+      await worker.close();
+      await workerConnection.quit();
+    },
+  };
+}

@@ -56,6 +56,17 @@ export interface RedisRateLimiterOptions {
   windowSeconds: number;
   /** Maximum admitted requests per client IP within the window. */
   maxRequests: number;
+  /**
+   * Behavior when Redis is unreachable: "open" lets the request through
+   * (availability first), "closed" answers 503 (security first). The auth
+   * surface switches to closed via AEGIS_RATE_LIMIT_FAIL_MODE=closed.
+   */
+  failMode?: "open" | "closed";
+}
+
+function failModeFromEnv(name: string, fallback: "open" | "closed"): "open" | "closed" {
+  const raw = process.env[name];
+  return raw === "closed" || raw === "open" ? raw : fallback;
 }
 
 function positiveIntFromEnv(name: string, fallback: number): number {
@@ -84,6 +95,8 @@ export const rateLimitProfiles = {
       DEFAULT_RATE_LIMIT_WINDOW_SECONDS
     ),
     maxRequests: positiveIntFromEnv("AEGIS_RATE_LIMIT_AUTH_MAX", DEFAULT_RATE_LIMIT_MAX_REQUESTS),
+    // The vault's front door prefers security over availability on Redis outage.
+    failMode: failModeFromEnv("AEGIS_RATE_LIMIT_FAIL_MODE", "open"),
   },
   burn: {
     keyPrefix: "aegis:ratelimit:burn:",
@@ -92,6 +105,7 @@ export const rateLimitProfiles = {
       DEFAULT_RATE_LIMIT_WINDOW_SECONDS
     ),
     maxRequests: positiveIntFromEnv("AEGIS_RATE_LIMIT_BURN_MAX", DEFAULT_RATE_LIMIT_MAX_REQUESTS),
+    failMode: "open" as const,
   },
   sandbox: {
     // Note: deliberately distinct from the service-level sandbox limiter
@@ -106,6 +120,7 @@ export const rateLimitProfiles = {
       "AEGIS_RATE_LIMIT_SANDBOX_MAX",
       DEFAULT_RATE_LIMIT_MAX_REQUESTS
     ),
+    failMode: "open" as const,
   },
 } satisfies Record<string, RedisRateLimiterOptions>;
 
@@ -119,6 +134,7 @@ export function createRedisRateLimiter(
 ): RequestHandler {
   const windowMs = Math.max(1, Math.floor(options.windowSeconds)) * 1000;
   const maxRequests = Math.max(1, Math.floor(options.maxRequests));
+  const failMode = options.failMode ?? "open";
 
   return (req, res, next) => {
     const clientIp = req.ip ?? "unknown";
@@ -159,6 +175,19 @@ export function createRedisRateLimiter(
         });
       })
       .catch((err) => {
+        if (failMode === "closed") {
+          // Fail closed: the vault's front door refuses to serve un-metered.
+          console.error(
+            "[AegisLease Rate Limiter] Redis eval failed — failing closed (503)",
+            err
+          );
+          res.status(503).json({
+            error: "RATE_LIMIT_UNAVAILABLE",
+            message:
+              "The rate limiting backend is temporarily unavailable. Retry shortly.",
+          });
+          return;
+        }
         // Fail open: a Redis outage must not take the whole API down with it.
         console.error(
           "[AegisLease Rate Limiter] Redis eval failed — allowing request",

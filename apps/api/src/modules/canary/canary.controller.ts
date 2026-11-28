@@ -1,6 +1,7 @@
 import type { Request, Response } from "express";
 import { CreateCanarySecretSchema } from "@aegislease/shared";
 import { z } from "zod";
+import { parseListPagination, buildPagination } from "../../utils/pagination";
 import { getRequiredPrincipal } from "../auth/auth.middleware";
 import * as canaryService from "./canary.service";
 
@@ -44,9 +45,10 @@ export async function handleCreateCanarySecret(req: Request, res: Response) {
 
 export async function handleListProjectCanaries(req: Request, res: Response) {
   const projectId = z.string().uuid().parse(req.params.projectId);
-  const canaries = await canaryService.listProjectCanaries(
+  const result = await canaryService.listProjectCanaries(
     getRequiredPrincipal(req),
-    projectId
+    projectId,
+    parseListPagination(req.query)
   );
-  res.json({ canaries });
+  res.json(result);
 }

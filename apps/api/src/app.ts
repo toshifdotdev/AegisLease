@@ -12,6 +12,7 @@ import {
   securityHeaders,
 } from "./middlewares/security-headers";
 import { errorHandler } from "./middlewares/error-handler";
+import { metricsEndpoint, metricsRecorder } from "./middlewares/metrics";
 import { auditRouter } from "./modules/audit/audit.routes";
 import { authRouter } from "./modules/auth/auth.routes";
 import { burnRouter } from "./modules/burn/burn.routes";
@@ -62,6 +63,10 @@ export function createApp() {
   }
   app.use(attachRequestId);
   app.use(securityHeaders);
+  // Prometheus scrape endpoint (network-level protection recommended) and
+  // per-request counters/histograms keyed by route template.
+  app.get("/metrics", metricsEndpoint);
+  app.use(metricsRecorder);
   app.use(
     cors({
       origin: env.CORS_ORIGIN,

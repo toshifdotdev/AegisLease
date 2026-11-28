@@ -3,6 +3,7 @@ import type { Prisma } from "@prisma/client";
 import type { AuditAction } from "@aegislease/shared";
 import { prisma } from "../../config/prisma";
 import { redis } from "../../config/redis";
+import { buildPagination } from "../../utils/pagination";
 import {
   assertOrgRole,
   type AuthenticatedPrincipal,
@@ -226,17 +227,25 @@ export async function verifyOrganizationAuditChain(
 export async function listOrganizationAuditLogs(
   principal: AuthenticatedPrincipal,
   organizationId: string,
-  options: { limit?: number; projectId?: string }
+  options: { limit?: number; offset?: number; projectId?: string }
 ) {
   await assertOrgRole(principal, organizationId, "READER");
   const limit = Math.min(Math.max(options.limit ?? 50, 1), 200);
+  const offset = Math.max(options.offset ?? 0, 0);
+  const where = {
+    organizationId,
+    ...(options.projectId ? { projectId: options.projectId } : {}),
+  };
 
-  return prisma.auditLog.findMany({
-    where: {
-      organizationId,
-      ...(options.projectId ? { projectId: options.projectId } : {}),
-    },
-    orderBy: { sequence: "desc" },
-    take: limit,
-  });
+  const [entries, total] = await Promise.all([
+    prisma.auditLog.findMany({
+      where,
+      orderBy: { sequence: "desc" },
+      skip: offset,
+      take: limit,
+    }),
+    prisma.auditLog.count({ where }),
+  ]);
+
+  return { entries, pagination: buildPagination(total, offset, limit) };
 }

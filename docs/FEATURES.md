@@ -5,7 +5,7 @@
 > the matching section below. Newest additions are marked with the branch or
 > release that delivered them.
 
-- Last updated: 2026-11-28 (`account-access-hardening` branch)
+- Last updated: 2026-11-28 (`account-access-hardening` branch — batch 2: webhook retries, pagination, fail-fast, metrics, logging, burn CLI, recovery runbook)
 
 ---
 
@@ -78,6 +78,17 @@ _(branch `account-access-hardening`)_
 
 ## Production Hardening & Infrastructure
 
+_(branch `account-access-hardening`, batch 2 — reliability, observability, operability)_
+
+- **Reliable signed webhook deliveries** — attempt 1 runs inline; failures are retried up to 4 more times with exponential backoff (1s/2s/4s/8s) on a BullMQ queue. Every attempt is persisted in a **`WebhookDelivery` log** (event, attempt number, status code, error, timestamps) queryable at `GET /api/projects/:projectId/webhooks/:webhookId/deliveries`; delivery workers start with the API and drain during graceful shutdown.
+- **Pagination on every list endpoint** — shared `?offset=&limit=` contract (max 200) with a `pagination { total, offset, limit, hasMore }` block next to the existing array key: org projects, environment secrets, project leases, webhooks, webhook deliveries, canaries, service tokens, org members, org invites, access requests, and audit entries (old clients keep working — no params still returns data).
+- **Production fail-fast config guard** — the API **refuses to boot** in `NODE_ENV=production` on the public development `AEGIS_MASTER_KEK` or `JWT_SECRET` defaults (`assertProductionSecretSafety`).
+- **Rate limiter fail mode** — `AEGIS_RATE_LIMIT_FAIL_MODE=open|closed`: the auth surface can fail **closed** (503 `RATE_LIMIT_UNAVAILABLE`) during a Redis outage instead of serving un-metered login attempts; burn/sandbox stay fail-open for availability.
+- **Prometheus `/metrics` endpoint** — zero-dependency exposition: `aegislease_http_requests_total{method,route,status}`, `aegislease_http_request_duration_ms` histogram (standard buckets), uptime + heap gauges; route labels are Express route templates (bounded cardinality), unmatched 404 paths collapse into `route="unmatched"`.
+- **Structured JSON logging** — `utils/logger.ts`; unhandled errors log with the `x-request-id` correlation id (matching the response header), shutdown/bootstrap/limiter failures emit JSON lines instead of free-text console output.
+- **KEK break-glass & backup runbook** — `docs/RECOVERY.md`: offline KEK backup procedure (split knowledge), break-glass steps when a KEK version goes missing, rotation-with-archive guidance, Vault DB pg_dump/PITR backup + restore runbook with audit-chain verification, Redis persistence semantics, and a full-stack recovery checklist; production boot warns when `AEGIS_KEK_ARCHIVE` is unset.
+- **`aegislease burn` CLI command** — `npx aegislease burn --payload <text> | --file <path> [--ttl 15m|--label …]` (the landing page's advertised command): human-duration parsing (30s/15m/1h/24h or seconds), file payloads, anonymous or token-scoped creation, prints the shareable `/burn/<token>` URL + expiry. New `createBurnLink` in the CLI API client.
+
 _(branch `infra-hardening`, merged to `main`)_
 
 - **HTTP security headers + request correlation** — nosniff, `X-Frame-Options: DENY`, Referrer-Policy, Permissions-Policy, HSTS (prod-only), `x-powered-by` disabled; `x-request-id` minted or propagated on every request/response.
@@ -91,5 +102,5 @@ _(branch `infra-hardening`, merged to `main`)_
 
 ## Roadmap (tracked separately — see PR descriptions)
 
-- Pending P0: billing wiring (Dodo Payments), pagination on all list endpoints, production config fail-fast, webhook retry/backoff + delivery log, `burn` CLI command, `/metrics` + structured logging, KEK-loss break-glass recovery procedure, JIT/webhook dashboard UI.
+- Remaining P0: billing wiring (Dodo Payments — other lane), JIT/webhook/2FA dashboard UI (frontend lane).
 - Post-launch: OIDC SSO, folders/tags/search, Node SDK + GitHub Action, importers, SIEM export, MCP-native agent leasing, verified secret rotation with auto-rollback, Terraform provider, k8s operator.

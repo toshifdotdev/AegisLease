@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import type { CreateCanarySecretInput } from "@aegislease/shared";
 import { prisma } from "../../config/prisma";
 import { HttpError } from "../../utils/http-error";
+import { parseListPagination, buildPagination, type ListPagination } from "../../utils/pagination";
 import { recordAuditEvent } from "../audit/audit.service";
 import {
   assertOrgRole,
@@ -97,7 +98,8 @@ export async function createCanarySecret(
 
 export async function listProjectCanaries(
   principal: AuthenticatedPrincipal,
-  projectId: string
+  projectId: string,
+  pagination?: ListPagination
 ) {
   assertServiceTokenScope(principal, projectId);
   const project = await prisma.project.findUnique({ where: { id: projectId } });
@@ -106,13 +108,22 @@ export async function listProjectCanaries(
   }
   await assertOrgRole(principal, project.organizationId, "READER");
 
-  return prisma.canaryToken.findMany({
-    where: { projectId },
-    orderBy: { createdAt: "desc" },
-    include: {
-      environment: { select: { name: true } },
-    },
-  });
+  const where = { projectId };
+  const { offset, limit } = pagination ?? { offset: 0, limit: 50 };
+  const [canaries, total] = await Promise.all([
+    prisma.canaryToken.findMany({
+      where,
+      orderBy: { createdAt: "desc" },
+      skip: offset,
+      take: limit,
+      include: {
+        environment: { select: { name: true } },
+      },
+    }),
+    prisma.canaryToken.count({ where }),
+  ]);
+
+  return { canaries, pagination: buildPagination(total, offset, limit) };
 }
 
 /**

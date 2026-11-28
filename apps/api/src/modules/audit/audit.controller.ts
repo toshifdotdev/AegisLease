@@ -1,5 +1,6 @@
 import type { NextFunction, Request, Response } from "express";
 import { z } from "zod";
+import { parseListPagination } from "../../utils/pagination";
 import { createBullMqConnection } from "../../config/redis";
 import { assertOrgRole, getRequiredPrincipal } from "../auth/auth.middleware";
 import * as auditService from "./audit.service";
@@ -31,12 +32,12 @@ export async function handleListOrganizationAuditLogs(
     })
     .parse(req.query);
 
-  const entries = await auditService.listOrganizationAuditLogs(
+  const result = await auditService.listOrganizationAuditLogs(
     getRequiredPrincipal(req),
     orgId,
-    query
+    { ...query, ...parseListPagination(req.query) }
   );
-  res.json({ entries });
+  res.json(result);
 }
 
 export async function handleVerifyOrganizationAuditChain(

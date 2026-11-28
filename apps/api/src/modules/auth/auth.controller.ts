@@ -15,6 +15,7 @@ import {
   UpdateOrgMemberRoleSchema,
 } from "@aegislease/shared";
 import { z } from "zod";
+import { parseListPagination, buildPagination } from "../../utils/pagination";
 import { getRequiredPrincipal } from "./auth.middleware";
 import * as authService from "./auth.service";
 import type { SessionDeviceMeta } from "./auth.service";
@@ -109,7 +110,11 @@ export async function handleDisableTwoFactor(req: Request, res: Response) {
 
 export async function handleListOrgMembers(req: Request, res: Response) {
   const orgId = z.string().uuid().parse(req.params.orgId);
-  const result = await authService.listOrgMembers(getRequiredPrincipal(req), orgId);
+  const result = await authService.listOrgMembers(
+    getRequiredPrincipal(req),
+    orgId,
+    parseListPagination(req.query)
+  );
   res.json(result);
 }
 
@@ -142,7 +147,11 @@ export async function handleCreateOrgInvite(req: Request, res: Response) {
 
 export async function handleListOrgInvites(req: Request, res: Response) {
   const orgId = z.string().uuid().parse(req.params.orgId);
-  const result = await authService.listOrgInvites(getRequiredPrincipal(req), orgId);
+  const result = await authService.listOrgInvites(
+    getRequiredPrincipal(req),
+    orgId,
+    parseListPagination(req.query)
+  );
   res.json(result);
 }
 
@@ -230,11 +239,12 @@ export async function handleCreateServiceToken(req: Request, res: Response) {
 
 export async function handleListServiceTokens(req: Request, res: Response) {
   const projectId = z.string().uuid().parse(req.params.projectId);
-  const tokens = await authService.listProjectServiceTokens(
+  const result = await authService.listProjectServiceTokens(
     getRequiredPrincipal(req),
-    projectId
+    projectId,
+    parseListPagination(req.query)
   );
-  res.json({ serviceTokens: tokens });
+  res.json(result);
 }
 
 export async function handleRevokeServiceToken(req: Request, res: Response) {

@@ -12,6 +12,7 @@ import {
 import { prisma } from "../../config/prisma";
 import { registerActiveLeaseInRedis } from "../../config/redis";
 import { HttpError } from "../../utils/http-error";
+import { parseListPagination, buildPagination, type ListPagination } from "../../utils/pagination";
 import { recordAuditEvent } from "../audit/audit.service";
 import {
   assertOrgRole,
@@ -34,27 +35,37 @@ import {
 
 export async function listOrganizationProjects(
   principal: AuthenticatedPrincipal,
-  organizationId: string
+  organizationId: string,
+  pagination?: ListPagination
 ) {
   await assertOrgRole(principal, organizationId, "READER");
 
-  return prisma.project.findMany({
-    where: {
-      organizationId,
-      ...(principal.scopedProjectId ? { id: principal.scopedProjectId } : {}),
-    },
-    orderBy: { createdAt: "desc" },
-    include: {
-      environments: {
-        include: {
-          _count: { select: { secrets: true, leases: true } },
+  const where = {
+    organizationId,
+    ...(principal.scopedProjectId ? { id: principal.scopedProjectId } : {}),
+  };
+  const { offset, limit } = pagination ?? { offset: 0, limit: 50 };
+  const [projects, total] = await Promise.all([
+    prisma.project.findMany({
+      where,
+      orderBy: { createdAt: "desc" },
+      skip: offset,
+      take: limit,
+      include: {
+        environments: {
+          include: {
+            _count: { select: { secrets: true, leases: true } },
+          },
+        },
+        _count: {
+          select: { databaseTargets: true, leases: true },
         },
       },
-      _count: {
-        select: { databaseTargets: true, leases: true },
-      },
-    },
-  });
+    }),
+    prisma.project.count({ where }),
+  ]);
+
+  return { projects, pagination: buildPagination(total, offset, limit) };
 }
 
 export async function updateEnvironmentPolicy(
@@ -738,7 +749,8 @@ export async function deletePersonalSecretOverride(
 export async function listEnvironmentSecretsMetadata(
   principal: AuthenticatedPrincipal,
   projectId: string,
-  environmentName: EnvironmentName
+  environmentName: EnvironmentName,
+  pagination?: ListPagination
 ) {
   assertServiceTokenScope(principal, projectId, environmentName);
 
@@ -757,27 +769,36 @@ export async function listEnvironmentSecretsMetadata(
     throw new HttpError(404, "Environment not found", "NOT_FOUND");
   }
 
-  return prisma.secret.findMany({
-    where: { environmentId: environment.id },
-    orderBy: { key: "asc" },
-    select: {
-      id: true,
-      key: true,
-      currentVersion: true,
-      createdAt: true,
-      updatedAt: true,
-      versions: {
-        orderBy: { version: "desc" },
-        select: {
-          id: true,
-          version: true,
-          kekVersion: true,
-          createdBy: true,
-          createdAt: true,
+  const where = { environmentId: environment.id };
+  const { offset, limit } = pagination ?? { offset: 0, limit: 50 };
+  const [secrets, total] = await Promise.all([
+    prisma.secret.findMany({
+      where,
+      orderBy: { key: "asc" },
+      skip: offset,
+      take: limit,
+      select: {
+        id: true,
+        key: true,
+        currentVersion: true,
+        createdAt: true,
+        updatedAt: true,
+        versions: {
+          orderBy: { version: "desc" },
+          select: {
+            id: true,
+            version: true,
+            kekVersion: true,
+            createdBy: true,
+            createdAt: true,
+          },
         },
       },
-    },
-  });
+    }),
+    prisma.secret.count({ where }),
+  ]);
+
+  return { secrets, pagination: buildPagination(total, offset, limit) };
 }
 
 export async function revealSecretValue(

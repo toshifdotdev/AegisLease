@@ -4,6 +4,7 @@ import {
   ReviewAccessRequestSchema,
 } from "@aegislease/shared";
 import { z } from "zod";
+import { parseListPagination, buildPagination } from "../../utils/pagination";
 import { getRequiredPrincipal } from "../auth/auth.middleware";
 import * as jitService from "./jit.service";
 
@@ -21,11 +22,12 @@ export async function handleListProjectAccessRequests(
   res: Response
 ) {
   const projectId = z.string().uuid().parse(req.params.projectId);
-  const requests = await jitService.listProjectAccessRequests(
+  const result = await jitService.listProjectAccessRequests(
     getRequiredPrincipal(req),
-    projectId
+    projectId,
+    parseListPagination(req.query)
   );
-  res.json({ accessRequests: requests });
+  res.json(result);
 }
 
 export async function handleReviewAccessRequest(req: Request, res: Response) {

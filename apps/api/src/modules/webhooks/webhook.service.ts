@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import type { AuditAction, CreateProjectWebhookInput } from "@aegislease/shared";
 import { prisma } from "../../config/prisma";
 import { HttpError } from "../../utils/http-error";
+import { parseListPagination, buildPagination } from "../../utils/pagination";
 import { recordAuditEvent } from "../audit/audit.service";
 import {
   assertOrgRole,
@@ -10,6 +11,10 @@ import {
 } from "../auth/auth.middleware";
 import { decryptSecret, encryptSecret } from "../crypto/envelope";
 import { keyring } from "../crypto/keyring";
+import { scheduleWebhookDeliveryRetry } from "../reaper/reaper.queue";
+
+const WEBHOOK_FETCH_TIMEOUT_MS = 8000;
+const WEBHOOK_MAX_ATTEMPTS = 5;
 
 export async function createProjectWebhook(
   principal: AuthenticatedPrincipal,
@@ -76,7 +81,8 @@ export async function createProjectWebhook(
 
 export async function listProjectWebhooks(
   principal: AuthenticatedPrincipal,
-  projectId: string
+  projectId: string,
+  pagination?: { offset: number; limit: number }
 ) {
   assertServiceTokenScope(principal, projectId);
   const project = await prisma.project.findUnique({ where: { id: projectId } });
@@ -85,20 +91,75 @@ export async function listProjectWebhooks(
   }
   await assertOrgRole(principal, project.organizationId, "READER");
 
-  return prisma.projectWebhook.findMany({
-    where: { projectId },
-    orderBy: { createdAt: "desc" },
-    select: {
-      id: true,
-      url: true,
-      description: true,
-      events: true,
-      isActive: true,
-      lastTriggeredAt: true,
-      lastStatusCode: true,
-      createdAt: true,
-    },
+  const { offset, limit } = pagination ?? { offset: 0, limit: 50 };
+  const [webhooks, total] = await Promise.all([
+    prisma.projectWebhook.findMany({
+      where: { projectId },
+      orderBy: { createdAt: "desc" },
+      skip: offset,
+      take: limit,
+      select: {
+        id: true,
+        url: true,
+        description: true,
+        events: true,
+        isActive: true,
+        lastTriggeredAt: true,
+        lastStatusCode: true,
+        createdAt: true,
+      },
+    }),
+    prisma.projectWebhook.count({ where: { projectId } }),
+  ]);
+
+  return { webhooks, pagination: buildPagination(total, offset, limit) };
+}
+
+export async function listWebhookDeliveries(
+  principal: AuthenticatedPrincipal,
+  projectId: string,
+  webhookId: string,
+  pagination?: { offset: number; limit: number }
+) {
+  assertServiceTokenScope(principal, projectId);
+  const project = await prisma.project.findUnique({ where: { id: projectId } });
+  if (!project) {
+    throw new HttpError(404, "Project not found", "NOT_FOUND");
+  }
+  await assertOrgRole(principal, project.organizationId, "READER");
+
+  const webhook = await prisma.projectWebhook.findFirst({
+    where: { id: webhookId, projectId },
+    select: { id: true },
   });
+  if (!webhook) {
+    throw new HttpError(404, "Webhook endpoint not found", "NOT_FOUND");
+  }
+
+  const { offset, limit } = pagination ?? { offset: 0, limit: 50 };
+  const [deliveries, total] = await Promise.all([
+    prisma.webhookDelivery.findMany({
+      where: { webhookId },
+      orderBy: { createdAt: "desc" },
+      skip: offset,
+      take: limit,
+      select: {
+        id: true,
+        event: true,
+        attempt: true,
+        maxAttempts: true,
+        statusCode: true,
+        ok: true,
+        error: true,
+        lastAttemptAt: true,
+        completedAt: true,
+        createdAt: true,
+      },
+    }),
+    prisma.webhookDelivery.count({ where: { webhookId } }),
+  ]);
+
+  return { deliveries, pagination: buildPagination(total, offset, limit) };
 }
 
 export async function deleteProjectWebhook(
@@ -140,7 +201,110 @@ export function signWebhookPayload(
 }
 
 /**
+ * Executes one delivery attempt against the receiving endpoint and records it.
+ * Throws on failure so the BullMQ worker retries with exponential backoff.
+ */
+export async function performWebhookDelivery(
+  deliveryId: string,
+  attempt: number
+): Promise<void> {
+  const delivery = await prisma.webhookDelivery.findUnique({
+    where: { id: deliveryId },
+    include: { webhook: true },
+  });
+  if (!delivery || delivery.ok) {
+    return; // already delivered (or purged with its webhook) — nothing to do
+  }
+
+  const hook = delivery.webhook;
+  if (!hook.isActive) {
+    await prisma.webhookDelivery.update({
+      where: { id: delivery.id },
+      data: { error: "webhook endpoint is inactive", lastAttemptAt: new Date() },
+    });
+    return;
+  }
+
+  try {
+    const signingSecret = decryptSecret(
+      {
+        ciphertext: hook.ciphertext,
+        iv: hook.iv,
+        authTag: hook.authTag,
+        encryptedDek: hook.encryptedDek,
+        dekIv: hook.dekIv,
+        dekAuthTag: hook.dekAuthTag,
+        kekVersion: hook.kekVersion,
+      },
+      keyring.getKekForVersion(hook.kekVersion)
+    );
+    // A fresh timestamp on every attempt keeps the signature replay-window valid.
+    const timestampSec = Math.floor(Date.now() / 1000);
+    const signatureHeader = signWebhookPayload(
+      signingSecret,
+      timestampSec,
+      delivery.payload
+    );
+
+    const res = await fetch(hook.url, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-aegis-event": delivery.event,
+        "x-aegis-signature": signatureHeader,
+      },
+      body: delivery.payload,
+      signal: AbortSignal.timeout(WEBHOOK_FETCH_TIMEOUT_MS),
+    });
+
+    const ok = res.status >= 200 && res.status < 300;
+    await prisma.$transaction([
+      prisma.webhookDelivery.update({
+        where: { id: delivery.id },
+        data: {
+          attempt,
+          statusCode: res.status,
+          ok,
+          error: ok ? null : `receiver answered HTTP ${res.status}`,
+          lastAttemptAt: new Date(),
+          completedAt: ok ? new Date() : null,
+        },
+      }),
+      prisma.projectWebhook.update({
+        where: { id: hook.id },
+        data: { lastTriggeredAt: new Date(), lastStatusCode: res.status },
+      }),
+    ]);
+
+    if (!ok) {
+      throw new Error(`receiver answered HTTP ${res.status}`);
+    }
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "delivery failed";
+    await prisma.webhookDelivery.update({
+      where: { id: delivery.id },
+      data: {
+        attempt,
+        statusCode: 0,
+        ok: false,
+        error: message,
+        lastAttemptAt: new Date(),
+      },
+    });
+    await prisma.projectWebhook.update({
+      where: { id: hook.id },
+      data: { lastTriggeredAt: new Date(), lastStatusCode: 0 },
+    });
+    throw err;
+  }
+}
+
+/**
  * Dispatches signed outbound webhooks subscribed to `event` for `projectId`.
+ *
+ * Attempt 1 runs inline (same request context). Failures are scheduled onto
+ * the BullMQ delivery queue for exponential-backoff retries; every attempt is
+ * persisted in the WebhookDelivery log (attempt, status, error, timestamps).
  */
 export async function dispatchProjectWebhooks(
   projectId: string,
@@ -168,53 +332,21 @@ export async function dispatchProjectWebhooks(
 
   await Promise.all(
     hooks.map(async (hook) => {
+      const delivery = await prisma.webhookDelivery.create({
+        data: {
+          webhookId: hook.id,
+          event,
+          payload: bodyJson,
+          attempt: 1,
+          maxAttempts: WEBHOOK_MAX_ATTEMPTS,
+        },
+      });
+
       try {
-        const signingSecret = decryptSecret(
-          {
-            ciphertext: hook.ciphertext,
-            iv: hook.iv,
-            authTag: hook.authTag,
-            encryptedDek: hook.encryptedDek,
-            dekIv: hook.dekIv,
-            dekAuthTag: hook.dekAuthTag,
-            kekVersion: hook.kekVersion,
-          },
-          keyring.getKekForVersion(hook.kekVersion)
-        );
-        const signatureHeader = signWebhookPayload(
-          signingSecret,
-          timestampSec,
-          bodyJson
-        );
-
-        const res = await fetch(hook.url, {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            "x-aegis-event": event,
-            "x-aegis-signature": signatureHeader,
-          },
-          body: bodyJson,
-          signal: AbortSignal.timeout(4000),
-        });
-
-        await prisma.projectWebhook.update({
-          where: { id: hook.id },
-          data: {
-            lastTriggeredAt: new Date(),
-            lastStatusCode: res.status,
-          },
-        });
+        await performWebhookDelivery(delivery.id, 1);
       } catch {
-        await prisma.projectWebhook
-          .update({
-            where: { id: hook.id },
-            data: {
-              lastTriggeredAt: new Date(),
-              lastStatusCode: 0,
-            },
-          })
-          .catch(() => undefined);
+        // First attempt failed — hand off to the retry queue (attempts 2..N).
+        await scheduleWebhookDeliveryRetry(delivery.id).catch(() => undefined);
       }
     })
   );

@@ -1,6 +1,7 @@
 import type { NextFunction, Request, Response } from "express";
 import { ZodError } from "zod";
 import { HttpError } from "../utils/http-error";
+import { log } from "../utils/logger";
 
 export function errorHandler(
   err: unknown,
@@ -28,7 +29,11 @@ export function errorHandler(
     return;
   }
 
-  console.error("[AegisLease API Error]", err);
+  log("error", "unhandled API error", {
+    requestId: (res.locals.requestId as string | undefined) ?? null,
+    error: err instanceof Error ? err.message : String(err),
+    stack: err instanceof Error ? err.stack : undefined,
+  });
   res.status(500).json({
     error: "INTERNAL_SERVER_ERROR",
     message: "An unexpected internal server error occurred",

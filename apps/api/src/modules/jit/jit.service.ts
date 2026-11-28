@@ -5,6 +5,7 @@ import type {
 import { prisma } from "../../config/prisma";
 import { redis } from "../../config/redis";
 import { HttpError } from "../../utils/http-error";
+import { parseListPagination, buildPagination, type ListPagination } from "../../utils/pagination";
 import { recordAuditEvent } from "../audit/audit.service";
 import {
   assertOrgRole,
@@ -76,7 +77,8 @@ export async function createAccessRequest(
 
 export async function listProjectAccessRequests(
   principal: AuthenticatedPrincipal,
-  projectId: string
+  projectId: string,
+  pagination?: ListPagination
 ) {
   const project = await prisma.project.findUnique({ where: { id: projectId } });
   if (!project) {
@@ -84,14 +86,23 @@ export async function listProjectAccessRequests(
   }
   await assertOrgRole(principal, project.organizationId, "READER");
 
-  return prisma.accessRequest.findMany({
-    where: { projectId },
-    orderBy: { createdAt: "desc" },
-    include: {
-      requestedBy: { select: { id: true, email: true, name: true } },
-      reviewedBy: { select: { id: true, email: true, name: true } },
-    },
-  });
+  const where = { projectId };
+  const { offset, limit } = pagination ?? { offset: 0, limit: 50 };
+  const [requests, total] = await Promise.all([
+    prisma.accessRequest.findMany({
+      where,
+      orderBy: { createdAt: "desc" },
+      skip: offset,
+      take: limit,
+      include: {
+        requestedBy: { select: { id: true, email: true, name: true } },
+        reviewedBy: { select: { id: true, email: true, name: true } },
+      },
+    }),
+    prisma.accessRequest.count({ where }),
+  ]);
+
+  return { requests, pagination: buildPagination(total, offset, limit) };
 }
 
 /**

@@ -10,16 +10,18 @@ import {
   UpsertPersonalOverrideSchema,
 } from "@aegislease/shared";
 import { z } from "zod";
+import { parseListPagination, buildPagination } from "../../utils/pagination";
 import { getRequiredPrincipal } from "../auth/auth.middleware";
 import * as vaultService from "./vault.service";
 
 export async function handleListOrgProjects(req: Request, res: Response) {
   const orgId = z.string().uuid().parse(req.params.orgId);
-  const projects = await vaultService.listOrganizationProjects(
+  const result = await vaultService.listOrganizationProjects(
     getRequiredPrincipal(req),
-    orgId
+    orgId,
+    parseListPagination(req.query)
   );
-  res.json({ projects });
+  res.json(result);
 }
 
 export async function handleUpdateEnvironmentPolicy(req: Request, res: Response) {
@@ -68,9 +70,10 @@ export async function handleListEnvironmentSecrets(req: Request, res: Response) 
   const secrets = await vaultService.listEnvironmentSecretsMetadata(
     getRequiredPrincipal(req),
     projectId,
-    envName
+    envName,
+    parseListPagination(req.query)
   );
-  res.json({ secrets });
+  res.json(secrets);
 }
 
 export async function handleExportEnvironmentSecrets(

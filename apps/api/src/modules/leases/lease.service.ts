@@ -12,6 +12,7 @@ import {
   registerActiveLeaseInRedis,
 } from "../../config/redis";
 import { HttpError } from "../../utils/http-error";
+import { parseListPagination, buildPagination, type ListPagination } from "../../utils/pagination";
 import { recordAuditEvent } from "../audit/audit.service";
 import {
   assertOrgRole,
@@ -662,7 +663,8 @@ export async function triggerProjectKillSwitch(
 
 export async function listProjectLeases(
   principal: AuthenticatedPrincipal,
-  projectId: string
+  projectId: string,
+  pagination?: ListPagination
 ) {
   assertServiceTokenScope(principal, projectId);
 
@@ -673,12 +675,21 @@ export async function listProjectLeases(
 
   await assertOrgRole(principal, project.organizationId, "READER");
 
-  return prisma.lease.findMany({
-    where: { projectId: project.id },
-    orderBy: { createdAt: "desc" },
-    include: {
-      environment: { select: { name: true } },
-      databaseTarget: { select: { id: true, name: true } },
-    },
-  });
+  const where = { projectId: project.id };
+  const { offset, limit } = pagination ?? { offset: 0, limit: 50 };
+  const [leases, total] = await Promise.all([
+    prisma.lease.findMany({
+      where,
+      orderBy: { createdAt: "desc" },
+      skip: offset,
+      take: limit,
+      include: {
+        environment: { select: { name: true } },
+        databaseTarget: { select: { id: true, name: true } },
+      },
+    }),
+    prisma.lease.count({ where }),
+  ]);
+
+  return { leases, pagination: buildPagination(total, offset, limit) };
 }

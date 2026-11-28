@@ -2,6 +2,7 @@ import type { Request, Response } from "express";
 import { CreateProjectWebhookSchema } from "@aegislease/shared";
 import { z } from "zod";
 import { getRequiredPrincipal } from "../auth/auth.middleware";
+import { parseListPagination } from "../../utils/pagination";
 import * as webhookService from "./webhook.service";
 
 export async function handleCreateProjectWebhook(req: Request, res: Response) {
@@ -19,11 +20,24 @@ export async function handleCreateProjectWebhook(req: Request, res: Response) {
 
 export async function handleListProjectWebhooks(req: Request, res: Response) {
   const projectId = z.string().uuid().parse(req.params.projectId);
-  const webhooks = await webhookService.listProjectWebhooks(
+  const result = await webhookService.listProjectWebhooks(
     getRequiredPrincipal(req),
-    projectId
+    projectId,
+    parseListPagination(req.query)
   );
-  res.json({ webhooks });
+  res.json(result);
+}
+
+export async function handleListWebhookDeliveries(req: Request, res: Response) {
+  const projectId = z.string().uuid().parse(req.params.projectId);
+  const webhookId = z.string().uuid().parse(req.params.webhookId);
+  const result = await webhookService.listWebhookDeliveries(
+    getRequiredPrincipal(req),
+    projectId,
+    webhookId,
+    parseListPagination(req.query)
+  );
+  res.json(result);
 }
 
 export async function handleDeleteProjectWebhook(req: Request, res: Response) {

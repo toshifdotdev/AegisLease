@@ -18,6 +18,7 @@ import {
 import { prisma } from "../../config/prisma";
 import { markApiTokenRevokedInRedis, redis } from "../../config/redis";
 import { env } from "../../config/env";
+import { parseListPagination, buildPagination, type ListPagination } from "../../utils/pagination";
 import { HttpError } from "../../utils/http-error";
 import { recordAuditEvent } from "../audit/audit.service";
 import {
@@ -647,7 +648,8 @@ export async function createEnvironmentServiceToken(
 
 export async function listProjectServiceTokens(
   principal: AuthenticatedPrincipal,
-  projectId: string
+  projectId: string,
+  pagination?: ListPagination
 ) {
   const project = await prisma.project.findUnique({ where: { id: projectId } });
   if (!project) {
@@ -655,21 +657,30 @@ export async function listProjectServiceTokens(
   }
   await assertOrgRole(principal, project.organizationId, "READER");
 
-  return prisma.serviceToken.findMany({
-    where: { projectId },
-    orderBy: { createdAt: "desc" },
-    select: {
-      id: true,
-      name: true,
-      environmentName: true,
-      tokenPrefix: true,
-      allowDynamicDb: true,
-      lastUsedAt: true,
-      expiresAt: true,
-      revokedAt: true,
-      createdAt: true,
-    },
-  });
+  const where = { projectId };
+  const { offset, limit } = pagination ?? { offset: 0, limit: 50 };
+  const [serviceTokens, total] = await Promise.all([
+    prisma.serviceToken.findMany({
+      where,
+      orderBy: { createdAt: "desc" },
+      skip: offset,
+      take: limit,
+      select: {
+        id: true,
+        name: true,
+        environmentName: true,
+        tokenPrefix: true,
+        allowDynamicDb: true,
+        lastUsedAt: true,
+        expiresAt: true,
+        revokedAt: true,
+        createdAt: true,
+      },
+    }),
+    prisma.serviceToken.count({ where }),
+  ]);
+
+  return { serviceTokens, pagination: buildPagination(total, offset, limit) };
 }
 
 export async function revokeProjectServiceToken(
@@ -1052,18 +1063,30 @@ export async function revokeAllMySessions(
 
 // ── Organization member lifecycle ────────────────────────────────────────────
 
-export async function listOrgMembers(principal: AuthenticatedPrincipal, organizationId: string) {
+export async function listOrgMembers(
+  principal: AuthenticatedPrincipal,
+  organizationId: string,
+  pagination?: ListPagination
+) {
   await assertOrgRole(principal, organizationId, "READER");
 
-  const members = await prisma.orgMember.findMany({
-    where: { organizationId },
-    orderBy: { createdAt: "asc" },
-    include: {
-      user: { select: { id: true, email: true, name: true, emailVerified: true } },
-    },
-  });
+  const where = { organizationId };
+  const { offset, limit } = pagination ?? { offset: 0, limit: 50 };
+  const [members, total] = await Promise.all([
+    prisma.orgMember.findMany({
+      where,
+      orderBy: { createdAt: "asc" },
+      skip: offset,
+      take: limit,
+      include: {
+        user: { select: { id: true, email: true, name: true, emailVerified: true } },
+      },
+    }),
+    prisma.orgMember.count({ where }),
+  ]);
 
   return {
+    pagination: buildPagination(total, offset, limit),
     members: members.map((m) => ({
       id: m.id,
       userId: m.user.id,
@@ -1332,22 +1355,38 @@ export async function createOrgInvite(
   };
 }
 
-export async function listOrgInvites(principal: AuthenticatedPrincipal, organizationId: string) {
+export async function listOrgInvites(
+  principal: AuthenticatedPrincipal,
+  organizationId: string,
+  pagination?: ListPagination
+) {
   await assertOrgRole(principal, organizationId, "ADMIN");
 
-  const invites = await prisma.orgInvite.findMany({
-    where: { organizationId, acceptedAt: null, revokedAt: null, expiresAt: { gt: new Date() } },
-    orderBy: { createdAt: "desc" },
-    select: {
-      id: true,
-      email: true,
-      role: true,
-      invitedByUserId: true,
-      expiresAt: true,
-      createdAt: true,
-    },
-  });
-  return { invites };
+  const where = {
+    organizationId,
+    acceptedAt: null,
+    revokedAt: null,
+    expiresAt: { gt: new Date() },
+  };
+  const { offset, limit } = pagination ?? { offset: 0, limit: 50 };
+  const [invites, total] = await Promise.all([
+    prisma.orgInvite.findMany({
+      where,
+      orderBy: { createdAt: "desc" },
+      skip: offset,
+      take: limit,
+      select: {
+        id: true,
+        email: true,
+        role: true,
+        invitedByUserId: true,
+        expiresAt: true,
+        createdAt: true,
+      },
+    }),
+    prisma.orgInvite.count({ where }),
+  ]);
+  return { invites, pagination: buildPagination(total, offset, limit) };
 }
 
 export async function resendOrgInvite(
