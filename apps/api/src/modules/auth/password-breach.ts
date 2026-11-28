@@ -58,7 +58,7 @@ export async function countPasswordBreaches(
   const suffix = sha1.slice(5);
 
   const suffixes = await fetchPrefixCounts(prefix, fetchImpl);
-  return suffixes.get(suffix) ?? 0;
+  return suffixes.get(suffix.toLowerCase()) ?? 0;
 }
 
 /**

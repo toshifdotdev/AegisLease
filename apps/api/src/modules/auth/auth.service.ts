@@ -348,7 +348,12 @@ export async function rotateRefreshToken(
     throw new HttpError(401, "Invalid or expired refresh token", "UNAUTHORIZED");
   }
 
-  if (session.revokedAt !== null && session.revokedReason === "rotation") {
+  if (session.revokedAt !== null && session.revokedReason !== "rotation") {
+    // Manually revoked / member-removed / password-reset: plain rejection.
+    throw new HttpError(401, "Invalid or expired refresh token", "UNAUTHORIZED");
+  }
+
+  if (session.revokedAt !== null) {
     // REFRESH-TOKEN REUSE DETECTION: this token was already rotated once and
     // is being presented again — the classic signal of a stolen refresh token
     // (the legitimate client replaced it on first use). Kill the whole
