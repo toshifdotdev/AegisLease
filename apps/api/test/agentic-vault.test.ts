@@ -106,10 +106,9 @@ describe("Agentic vault — MCP server, verified rotation, dead-man proxies, usa
     await bootstrap.connect();
     const oldPassword = `Old-${crypto.randomBytes(12).toString("base64url")}`;
     const newPassword = `New-${crypto.randomBytes(12).toString("base64url")}`;
+    // base64url passwords contain no quote characters — single-quote literal.
     await bootstrap.query(
-      `CREATE ROLE rot_admin_${runSuffix} WITH LOGIN PASSWORD ${JSON.stringify(
-        oldPassword
-      )};`
+      `CREATE ROLE rot_admin_${runSuffix} WITH LOGIN PASSWORD '${oldPassword}';`
     );
     await bootstrap.end().catch(() => undefined);
 
