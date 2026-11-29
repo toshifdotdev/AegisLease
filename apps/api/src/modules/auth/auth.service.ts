@@ -265,19 +265,19 @@ export async function loginUser(
     },
   });
 
-  if (!user || !(await verifyPassword(input.password, user.passwordHash))) {
-    if (user) {
-      await recordFailedLoginAttempt(emailHash);
-    }
-    throw new HttpError(401, "Invalid email or password", "INVALID_CREDENTIALS");
-  }
-
-  if (user.deactivatedAt !== null) {
+  if (user && user.deactivatedAt !== null) {
     throw new HttpError(
       403,
       "This account has been deactivated by your organization. Contact your administrator.",
       "ACCOUNT_DEACTIVATED"
     );
+  }
+
+  if (!user || !(await verifyPassword(input.password, user.passwordHash))) {
+    if (user) {
+      await recordFailedLoginAttempt(emailHash);
+    }
+    throw new HttpError(401, "Invalid email or password", "INVALID_CREDENTIALS");
   }
 
   if (!user.emailVerified) {

@@ -3,6 +3,7 @@ import zlib from "node:zlib";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
+import { env } from "../src/config/env";
 import { prisma } from "../src/config/prisma";
 import { redis } from "../src/config/redis";
 import { exclusiveC14n, parseXml } from "../src/modules/saml/xml";
@@ -401,7 +402,7 @@ describe("SAML 2.0 SP — config, metadata, signed login initiation, ACS validat
     const metadata = await request(app)
       .get(`/api/auth/saml/${orgId}/metadata`)
       .expect(200);
-    expect(metadata.text).toContain(`entityID="${process.env.APP_BASE_URL}`);
+    expect(metadata.text).toContain(`entityID="${env.APP_BASE_URL}`);
     expect(metadata.text).toContain("AssertionConsumerService");
   });
 
@@ -417,7 +418,7 @@ describe("SAML 2.0 SP — config, metadata, signed login initiation, ACS validat
       .inflateRawSync(Buffer.from(samlRequestParam, "base64"))
       .toString("utf8");
     expect(decoded).toContain("<samlp:AuthnRequest");
-    expect(decoded).toContain(`AssertionConsumerServiceURL="${process.env.APP_BASE_URL}`);
+    expect(decoded).toContain(`AssertionConsumerServiceURL="${env.APP_BASE_URL}`);
   });
 
   it("consumes a signed SAMLResponse: link-or-create user, issue tokens", async () => {
@@ -426,9 +427,9 @@ describe("SAML 2.0 SP — config, metadata, signed login initiation, ACS validat
 
     const fixture = signAssertionFixture({
       assertionId: `_${crypto.randomBytes(12).toString("hex")}`,
-      audience: `${process.env.APP_BASE_URL}/api/auth/saml/${orgId}/metadata`,
+      audience: `${env.APP_BASE_URL}/api/auth/saml/${orgId}/metadata`,
       inResponseTo: requestId,
-      recipient: `${process.env.APP_BASE_URL}/api/auth/saml/${orgId}/acs`,
+      recipient: `${env.APP_BASE_URL}/api/auth/saml/${orgId}/acs`,
       email: `saml-user-${runSuffix}@example.com`,
       privateKey: idp.privateKey,
     });
@@ -466,9 +467,9 @@ describe("SAML 2.0 SP — config, metadata, signed login initiation, ACS validat
 
     const fixture = signAssertionFixture({
       assertionId: `_${crypto.randomBytes(12).toString("hex")}`,
-      audience: `${process.env.APP_BASE_URL}/api/auth/saml/${orgId}/metadata`,
+      audience: `${env.APP_BASE_URL}/api/auth/saml/${orgId}/metadata`,
       inResponseTo: requestId,
-      recipient: `${process.env.APP_BASE_URL}/api/auth/saml/${orgId}/acs`,
+      recipient: `${env.APP_BASE_URL}/api/auth/saml/${orgId}/acs`,
       email: `saml-tamper-${runSuffix}@example.com`,
       privateKey: idp.privateKey,
     });
@@ -492,9 +493,9 @@ describe("SAML 2.0 SP — config, metadata, signed login initiation, ACS validat
 
     const fixture = signAssertionFixture({
       assertionId: `_${crypto.randomBytes(12).toString("hex")}`,
-      audience: `${process.env.APP_BASE_URL}/api/auth/saml/${orgId}/metadata`,
+      audience: `${env.APP_BASE_URL}/api/auth/saml/${orgId}/metadata`,
       inResponseTo: requestId,
-      recipient: `${process.env.APP_BASE_URL}/api/auth/saml/${orgId}/acs`,
+      recipient: `${env.APP_BASE_URL}/api/auth/saml/${orgId}/acs`,
       email: `saml-expired-${runSuffix}@example.com`,
       notOnOrAfter: new Date(Date.now() - 600_000).toISOString(),
       privateKey: idp.privateKey,
@@ -515,7 +516,7 @@ describe("SAML 2.0 SP — config, metadata, signed login initiation, ACS validat
       assertionId: `_${crypto.randomBytes(12).toString("hex")}`,
       audience: "https://evil.example.com/sp",
       inResponseTo: requestId,
-      recipient: `${process.env.APP_BASE_URL}/api/auth/saml/${orgId}/acs`,
+      recipient: `${env.APP_BASE_URL}/api/auth/saml/${orgId}/acs`,
       email: `saml-audience-${runSuffix}@example.com`,
       privateKey: idp.privateKey,
     });
