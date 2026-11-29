@@ -105,7 +105,6 @@ describe("Agentic vault — MCP server, verified rotation, dead-man proxies, usa
     const bootstrap = new Client({ connectionString: env.SANDBOX_TARGET_DATABASE_URL });
     await bootstrap.connect();
     const oldPassword = `Old-${crypto.randomBytes(12).toString("base64url")}`;
-    const newPassword = `New-${crypto.randomBytes(12).toString("base64url")}`;
     // base64url passwords contain no quote characters — single-quote literal.
     await bootstrap.query(
       `CREATE ROLE rot_admin_${runSuffix} WITH LOGIN PASSWORD '${oldPassword}';`
@@ -157,7 +156,10 @@ describe("Agentic vault — MCP server, verified rotation, dead-man proxies, usa
       },
       env.AEGIS_MASTER_KEK
     );
-    expect(storedUrl).toContain(newPassword);
+    // The endpoint mints its own password internally — assert it replaced the
+    // stored URL (the connection check below is the real proof it works).
+    expect(storedUrl).not.toBe(targetUrl);
+    expect(storedUrl).toContain(`rot_admin_${runSuffix}`);
     const newClient = new Client({ connectionString: storedUrl, connectionTimeoutMillis: 5000 });
     await newClient.connect();
     await newClient.query("SELECT 1;");
