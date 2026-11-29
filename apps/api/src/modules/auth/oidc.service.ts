@@ -184,7 +184,7 @@ async function fetchProfile(accessToken: string): Promise<OidcProfile> {
   };
 }
 
-async function issueSessionTokens(user: {
+export async function issueSessionTokens(user: {
   id: string;
   email: string;
   name: string;
@@ -206,7 +206,7 @@ async function issueSessionTokens(user: {
   return { accessToken, refreshToken: refresh.rawToken };
 }
 
-async function linkOrCreateUser(
+export async function linkOrCreateUser(
   profile: OidcProfile
 ): Promise<{ id: string; email: string; name: string }> {
   const existing = await prisma.user.findUnique({

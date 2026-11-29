@@ -140,6 +140,14 @@ export async function requireAuth(
         );
       }
 
+      if (apiToken.user.deactivatedAt !== null) {
+        throw new HttpError(
+          401,
+          "This account has been deactivated by your organization",
+          "ACCOUNT_DEACTIVATED"
+        );
+      }
+
       prisma.apiToken
         .update({
           where: { id: apiToken.id },
@@ -160,6 +168,17 @@ export async function requireAuth(
 
     // 3. Standard User JWT
     const payload = verifyAccessToken(rawToken);
+    const jwtUser = await prisma.user.findUnique({
+      where: { id: payload.sub },
+      select: { deactivatedAt: true },
+    });
+    if (!jwtUser || jwtUser.deactivatedAt !== null) {
+      throw new HttpError(
+        401,
+        "This account has been deactivated by your organization",
+        "ACCOUNT_DEACTIVATED"
+      );
+    }
     req.principal = {
       userId: payload.sub,
       email: payload.email,

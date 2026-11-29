@@ -96,6 +96,13 @@ enum AuditAction {
   AGENT_IDENTITY_CREATED
   AGENT_IDENTITY_REVOKED
   OIDC_LOGIN
+  SAML_CONFIGURED
+  SAML_LOGIN
+  SCIM_TOKEN_CREATED
+  SCIM_TOKEN_REVOKED
+  SCIM_USER_PROVISIONED
+  SCIM_USER_UPDATED
+  SCIM_USER_DEACTIVATED
 }
 
 model User {
@@ -104,6 +111,8 @@ model User {
   name         String
   passwordHash String
   emailVerified         Boolean  @default(false)
+  deactivatedAt         DateTime?
+  samlNameId            String?
   twoFactorEnabled      Boolean  @default(false)
   twoFactorSecret       String?
   twoFactorRecoveryCodes String?
@@ -148,6 +157,9 @@ model Organization {
   // which is itself wrapped by the deployment Master KEK.
   orgKekEnvelope     String?
   dataKekVersion     Int      @default(1)
+  samlIdpEntityId    String?
+  samlSsoUrl         String?
+  samlIdpCertificate String?
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 
@@ -155,6 +167,7 @@ model Organization {
   orgInvites     OrgInvite[]
   agentIdentities AgentIdentity[]
   apiTokens      ApiToken[]
+  scimTokens     ScimToken[]
   serviceTokens  ServiceToken[]
   projects       Project[]
   leases         Lease[]
@@ -506,6 +519,20 @@ model AgentIdentity {
   leases       Lease[]
 
   @@unique([projectId, name])
+  @@index([organizationId])
+}
+
+model ScimToken {
+  id             String    @id @default(uuid())
+  organizationId String
+  tokenPrefix    String
+  tokenHash      String    @unique
+  lastUsedAt     DateTime?
+  revokedAt      DateTime?
+  createdAt      DateTime  @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
   @@index([organizationId])
 }
 

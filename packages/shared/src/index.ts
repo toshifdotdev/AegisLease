@@ -157,6 +157,13 @@ export const AuditActionSchema = z.enum([
   "AGENT_IDENTITY_CREATED",
   "AGENT_IDENTITY_REVOKED",
   "OIDC_LOGIN",
+  "SAML_CONFIGURED",
+  "SAML_LOGIN",
+  "SCIM_TOKEN_CREATED",
+  "SCIM_TOKEN_REVOKED",
+  "SCIM_USER_PROVISIONED",
+  "SCIM_USER_UPDATED",
+  "SCIM_USER_DEACTIVATED",
 ]);
 export type AuditAction = z.infer<typeof AuditActionSchema>;
 
@@ -467,6 +474,22 @@ export const CreateScopedProxyLeaseSchema = z.object({
   // Register the lease against a named agent identity (agent registry).
   agentId: z.string().uuid().optional(),
 });
+
+export const ConfigureSamlSchema = z.object({
+  idpEntityId: z.string().trim().min(3).max(512),
+  ssoUrl: z.string().trim().url().max(512),
+  certificate: z
+    .string()
+    .trim()
+    .min(100)
+    .refine(
+      (v) =>
+        v.includes("BEGIN CERTIFICATE") ||
+        /^[A-Za-z0-9+/=\s]{100,}$/.test(v),
+      "Certificate must be a PEM X.509 certificate or base64 DER"
+    ),
+});
+export type ConfigureSamlInput = z.infer<typeof ConfigureSamlSchema>;
 
 export const CreateAgentIdentitySchema = z.object({
   name: z

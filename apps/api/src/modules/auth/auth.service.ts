@@ -272,6 +272,14 @@ export async function loginUser(
     throw new HttpError(401, "Invalid email or password", "INVALID_CREDENTIALS");
   }
 
+  if (user.deactivatedAt !== null) {
+    throw new HttpError(
+      403,
+      "This account has been deactivated by your organization. Contact your administrator.",
+      "ACCOUNT_DEACTIVATED"
+    );
+  }
+
   if (!user.emailVerified) {
     throw new HttpError(
       403,
