@@ -107,10 +107,14 @@ export async function getSamlConfig(
   let certificateFingerprint: string | null = null;
   if (org.samlIdpCertificate) {
     try {
-      const cert = new crypto.X509Certificate(
-        `-----BEGIN CERTIFICATE-----\n${org.samlIdpCertificate}\n-----END CERTIFICATE-----`
-      );
-      certificateFingerprint = cert.fingerprint256;
+      // Fingerprint = SHA-256 over the raw DER bytes of the certificate.
+      const der = Buffer.from(org.samlIdpCertificate, "base64");
+      certificateFingerprint = crypto
+        .createHash("sha256")
+        .update(der)
+        .digest("hex")
+        .toUpperCase()
+        .replace(/(.{2})(?=.)/g, "$1:");
     } catch {
       certificateFingerprint = null;
     }
@@ -231,6 +235,8 @@ export async function consumeSamlResponse(params: {
   }
 
   const certificatePem = `-----BEGIN CERTIFICATE-----\n${org.samlIdpCertificate}\n-----END CERTIFICATE-----`;
+  // crypto.createPublicKey accepts a certificate PEM and yields its public key.
+  const idpPublicKey = crypto.createPublicKey(certificatePem);
 
   // InResponseTo must reference a login this org actually started (when the
   // IdP echoes it — IdP-initiated flows have none and are rejected for
@@ -253,7 +259,7 @@ export async function consumeSamlResponse(params: {
 
   const verified = verifySignedAssertionSafe({
     responseXml: xml,
-    idpCertificatePem: certificatePem,
+    idpPublicKey,
     expectedInResponseTo: inResponseTo,
     expectedAudience: spEntityId(params.organizationId),
     expectedRecipient: acsUrl(params.organizationId),
