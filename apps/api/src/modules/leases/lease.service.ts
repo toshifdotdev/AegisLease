@@ -854,6 +854,9 @@ export async function getLeaseUsage(principal: AuthenticatedPrincipal, leaseId: 
     usedRequests: usage?.usedRequests ?? null,
     remainingRequests: usage?.remainingRequests ?? null,
     maxRequests: usage?.maxRequests ?? null,
+    costPerRequestUsd: usage?.costPerRequestUsd ?? null,
+    spendCapUsd: usage?.spendCapUsd ?? null,
+    spentUsd: usage?.spentUsd ?? null,
   };
 }
 
