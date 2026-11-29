@@ -255,7 +255,7 @@ export interface VerifiedAssertion {
  */
 export function verifySignedAssertion(params: {
   responseXml: string;
-  idpCertificatePem: string;
+  idpPublicKey: crypto.KeyObject;
   expectedInResponseTo: string;
   expectedAudience: string;
   expectedRecipient: string;
@@ -281,8 +281,7 @@ export function verifySignedAssertion(params: {
     );
   }
 
-  const cert = new crypto.X509Certificate(params.idpCertificatePem);
-  const publicKey = cert.publicKey;
+  const publicKey = params.idpPublicKey;
 
   // 1. digest over the canonical assertion WITHOUT its signature element
   const assertionWithoutSig: XmlNode = {
@@ -457,7 +456,7 @@ export function assertSamlValid(fn: () => VerifiedAssertion): VerifiedAssertion 
 
 export function verifySignedAssertionSafe(params: {
   responseXml: string;
-  idpCertificatePem: string;
+  idpPublicKey: crypto.KeyObject;
   expectedInResponseTo: string;
   expectedAudience: string;
   expectedRecipient: string;
