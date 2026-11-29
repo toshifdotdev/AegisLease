@@ -141,6 +141,10 @@ model Organization {
   slug               String   @unique
   planTier           PlanTier @default(SPARK)
   auditRetentionDays Int      @default(365)
+  // Per-tenant KEK: each organization's DEKs are wrapped by its own key,
+  // which is itself wrapped by the deployment Master KEK.
+  orgKekEnvelope     String?
+  dataKekVersion     Int      @default(1)
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 
@@ -295,6 +299,7 @@ model SecretVersion {
   dekIv        String
   dekAuthTag   String
   kekVersion   Int      @default(1)
+  keyType      String?
   createdBy    String   @default("owner")
   createdAt    DateTime @default(now())
 
@@ -316,6 +321,7 @@ model PersonalSecretOverride {
   dekIv         String
   dekAuthTag    String
   kekVersion    Int      @default(1)
+  keyType       String?
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
@@ -339,6 +345,7 @@ model DatabaseTarget {
   dekIv              String
   dekAuthTag         String
   kekVersion         Int      @default(1)
+  keyType            String?
   isSandbox          Boolean  @default(false)
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
@@ -421,6 +428,7 @@ model ProjectWebhook {
   dekIv           String
   dekAuthTag      String
   kekVersion      Int           @default(1)
+  keyType        String?
   isActive        Boolean       @default(true)
   lastTriggeredAt DateTime?
   lastStatusCode  Int?

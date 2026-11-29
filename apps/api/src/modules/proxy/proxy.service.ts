@@ -15,6 +15,7 @@ import {
 import { sha256Hex } from "../auth/crypto-auth";
 import { decryptSecret } from "../crypto/envelope";
 import { keyring } from "../crypto/keyring";
+import { getOrgKek, resolveEnvelopeKek } from "../crypto/org-kek";
 import { scheduleLeaseExpiryJob } from "../reaper/reaper.queue";
 
 const PROXY_REDIS_PREFIX = "aegis:proxy:token:";
@@ -86,6 +87,17 @@ if maxRpm and maxRpm > 0 then
   local nextRpm = redis.call("INCR", rpmKey)
   if nextRpm == 1 then
     redis.call("EXPIRE", rpmKey, 65)
+  end
+end
+
+-- Currency spend cap (micro-USD integers): projected spend of the NEXT
+-- request must stay under the cap, enforced atomically in this same script.
+local costMicro = tonumber(redis.call("HGET", proxyKey, "costPerRequestMicroUsd") or "0")
+local capMicro = tonumber(redis.call("HGET", proxyKey, "spendCapMicroUsd") or "0")
+if capMicro > 0 and costMicro > 0 then
+  local usedSoFar = tonumber(redis.call("HGET", proxyKey, "usedRequests") or "0")
+  if (usedSoFar + 1) * costMicro > capMicro then
+    return { -8, "SPEND_CAP_EXCEEDED" }
   end
 end
 
@@ -231,7 +243,15 @@ export async function issueScopedProxyLease(
   await redis
     .multi()
     .set(`aegis:proxy:lease-index:${lease.id}`, proxyRedisKey, "EX", effectiveTtlSeconds)
-    .hset(proxyRedisKey, { issuedTo: input.issuedTo ?? principal.email })
+    .hset(proxyRedisKey, {
+      issuedTo: input.issuedTo ?? principal.email,
+      costPerRequestMicroUsd: String(
+        Math.round((input.costPerRequestUsd ?? 0) * 1_000_000)
+      ),
+      spendCapMicroUsd: String(
+        Math.round((input.spendCapUsd ?? 0) * 1_000_000)
+      ),
+    })
     .exec();
 
   await registerActiveLeaseInRedis(lease.id, effectiveTtlSeconds);
@@ -280,6 +300,9 @@ export async function getScopedProxyUsage(leaseId: string): Promise<{
   remainingRequests: number;
   maxRequests: number;
   issuedTo: string | null;
+  costPerRequestUsd: number;
+  spendCapUsd: number;
+  spentUsd: number;
 } | null> {
   const indexKey = `aegis:proxy:lease-index:${leaseId}`;
   const proxyKey = await redis.get(indexKey);
@@ -290,18 +313,26 @@ export async function getScopedProxyUsage(leaseId: string): Promise<{
   if (!fields || Object.keys(fields).length === 0) {
     return null;
   }
+  const costPerRequestUsd =
+    Number(fields.costPerRequestMicroUsd ?? 0) / 1_000_000;
+  const usedRequests = Number(fields.usedRequests ?? 0);
   return {
-    usedRequests: Number(fields.usedRequests ?? 0),
+    usedRequests,
     remainingRequests: Number(fields.remainingRequests ?? 0),
     maxRequests: Number(fields.maxRequests ?? 0),
     issuedTo: fields.issuedTo ?? null,
+    costPerRequestUsd,
+    spendCapUsd: Number(fields.spendCapMicroUsd ?? 0) / 1_000_000,
+    spentUsd: usedRequests * costPerRequestUsd,
   };
 }
 
 export interface ProxyForwardResult {
   status: number;
   headers: Record<string, string>;
-  bodyBuffer: Buffer;
+  bodyBuffer: Buffer | undefined;
+  /** Present only for text/event-stream upstreams — pipe it to the client. */
+  bodyStream: ReadableStream<Uint8Array> | undefined;
   remainingRequests: number;
 }
 
@@ -366,6 +397,13 @@ export async function consumeAndForwardScopedProxy(params: {
       "PROXY_RATE_LIMITED"
     );
   }
+  if (statusLabel === "SPEND_CAP_EXCEEDED") {
+    throw new HttpError(
+      429,
+      "Estimated spend cap exhausted for this scoped proxy lease",
+      "SPEND_CAP_EXCEEDED"
+    );
+  }
   if (statusLabel === "QUOTA_EXHAUSTED") {
     throw new HttpError(
       429,
@@ -378,7 +416,10 @@ export async function consumeAndForwardScopedProxy(params: {
     throw new HttpError(500, "Corrupted proxy lease metadata", "PROXY_METADATA_ERROR");
   }
 
-  const secret = await prisma.secret.findUnique({ where: { id: secretId } });
+  const secret = await prisma.secret.findUnique({
+    where: { id: secretId },
+    include: { environment: { include: { project: true } } },
+  });
   if (!secret) {
     throw new HttpError(404, "Backing secret no longer exists", "SECRET_NOT_FOUND");
   }
@@ -405,7 +446,10 @@ export async function consumeAndForwardScopedProxy(params: {
       dekAuthTag: secretVersion.dekAuthTag,
       kekVersion: secretVersion.kekVersion,
     },
-    keyring.getKekForVersion(secretVersion.kekVersion)
+    await resolveEnvelopeKek(
+      secretVersion,
+      secret.environment.project.organizationId
+    )
   );
 
   const cleanSub = params.subPath.replace(/^\/+/, "");
@@ -441,7 +485,6 @@ export async function consumeAndForwardScopedProxy(params: {
     body: hasBody ? new Uint8Array(params.rawBody!) : undefined,
   });
 
-  const arrayBuffer = await upstreamResponse.arrayBuffer();
   const responseHeaders: Record<string, string> = {
     "x-aegis-quota-remaining": String(codeOrRemaining),
   };
@@ -452,10 +495,26 @@ export async function consumeAndForwardScopedProxy(params: {
     if (val) responseHeaders[h] = val;
   }
 
+  // SSE / streaming upstreams pass through incrementally — buffering would
+  // destroy the token-by-token streaming experience AI clients depend on.
+  const contentType = upstreamResponse.headers.get("content-type") ?? "";
+  if (contentType.includes("text/event-stream") && upstreamResponse.body) {
+    return {
+      status: upstreamResponse.status,
+      headers: responseHeaders,
+      bodyBuffer: undefined,
+      bodyStream: upstreamResponse.body,
+      remainingRequests: codeOrRemaining,
+    };
+  }
+
+  const arrayBuffer = await upstreamResponse.arrayBuffer();
+
   return {
     status: upstreamResponse.status,
     headers: responseHeaders,
     bodyBuffer: Buffer.from(arrayBuffer),
+    bodyStream: undefined,
     remainingRequests: codeOrRemaining,
   };
 }

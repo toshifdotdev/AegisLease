@@ -5,7 +5,7 @@
 > the matching section below. Newest additions are marked with the branch or
 > release that delivered them.
 
-- Last updated: 2026-11-29 (`agentic-vault` branch — P2: MCP server for agents, verified credential rotation, proxy dead-man switch, agent usage reporting, honey-burn links)
+- Last updated: 2026-11-29 (`agentic-vault` branch — P2 complete: MCP server + hosted HTTP transport, per-tenant KEK vault, verified rotation, proxy dead-man switch + SSE passthrough + spend caps, agent usage, honey-burn links)
 
 ---
 
@@ -139,9 +139,21 @@ _(branch `agentic-vault`)_
   **Why:** Slack/DM-shared credentials are the top leak vector — this turns the leak vector into a sensor: whoever reveals the bait proves they trafficked in stolen credentials, and the response is automatic.
 - **SDK grew with the platform:** `listOrgProjects`, `listEnvironmentSecretMetadata`, `getLeaseUsage` — and the MCP server is built entirely on `@aegislease/sdk`, proving the SDK surface.
 
+## Per-Tenant Vault & Agent Streaming (P2, continued)
+
+_(branch `agentic-vault`)_
+
+- **Per-tenant embedded vault (per-org KEK hierarchy)** — every organization now mints its **own 256-bit tenant KEK** on first use, wrapped by the deployment Master KEK (`Organization.orgKekEnvelope` + `dataKekVersion`). All org-scoped data — secret versions, database-target URLs, webhook signing secrets, JIT claim credentials — is DEK-wrapped by **that org's KEK** (`keyType: "org"` on every envelope; legacy rows without keyType keep decrypting via the deployment keyring, fully backwards compatible). `POST /orgs/:orgId/rotate-kek` now rotates the **tenant** KEK and re-wraps the org's DEKs in one transaction — deployment key changes never touch tenant DEKs (the keyring archive covers old org-KEK wrappers).
+  **Why:** multi-tenancy previously meant shared infrastructure but a shared encryption key — one keyring compromise exposed every tenant. **With it:** tenant A's compromise is cryptographically contained; a SaaS builder can hand auditors per-tenant key boundaries; and this is the foundation the embedded-vault product needs.
+- **Proxy SSE streaming passthrough** — upstream `text/event-stream` responses (OpenAI/Anthropic token streaming) now pipe through the proxy **chunk by chunk** instead of buffering; every chunk still passes through the same Lua firewall decision made up front.
+  **Why:** AI clients (and the agents using them) depend on token-by-token streaming — a buffering proxy turns a 1-second first token into a 30-second blank screen and breaks SSE client libraries outright.
+- **Currency spend caps for agent proxy leases** — `costPerRequestUsd` + `spendCapUsd` on scoped proxy leases, enforced **atomically inside the Lua firewall** (micro-USD integer math): the projected spend of the *next* request that would exceed the cap answers `429 SPEND_CAP_EXCEEDED` before any upstream call. Usage endpoints report `spentUsd` per lease/agent.
+  **Why:** request-count quotas don't map to money — one expensive model call ≠ one cheap call. **Without it:** a runaway agent with a 10k-request quota can burn real dollars; **with it:** the budget ceiling is enforced in the same atomic decision as the quota, no race window.
+- **Hosted MCP HTTP transport** — `POST /api/mcp` speaks the MCP protocol directly (JSON-RPC over HTTP, bearer/PAT auth): agents connect to the hosted endpoint without running the stdio server locally. Every tool call rides the normal auth, RBAC, per-token rate limit, and audit stack.
+
 ## Roadmap (tracked separately — see PR descriptions)
 
 - Remaining P0: billing wiring (Dodo Payments — other lane), JIT/webhook/2FA dashboard UI (frontend lane).
 - Remaining P1: OIDC SSO + WebAuthn/passkeys (need login-UI work, frontend lane), Slack/PagerDuty alert channels, cloud importers (AWS SM/Doppler/Vault).
-- Remaining P2: per-tenant embedded vault (per-org KEK wrapping — largest architectural piece), proxy request streaming (SSE passthrough), MCP HTTP transport + per-agent spend caps in currency.
+- Remaining P2: MCP tool surface expansion (proxy-request tool, per-agent named identities).
 - Post-launch: OIDC SSO, folders/tags/search, Node SDK + GitHub Action, importers, SIEM export, MCP-native agent leasing, verified secret rotation with auto-rollback, Terraform provider, k8s operator.

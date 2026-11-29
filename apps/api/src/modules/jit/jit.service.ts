@@ -12,6 +12,7 @@ import {
   type AuthenticatedPrincipal,
 } from "../auth/auth.middleware";
 import { decryptSecret, encryptSecret } from "../crypto/envelope";
+import { getOrgKek, resolveEnvelopeKek } from "../crypto/org-kek";
 import { keyring } from "../crypto/keyring";
 import { issueDynamicPostgresLease } from "../leases/lease.service";
 import { issueStaticEnvBundleLease } from "../vault/vault.service";
@@ -239,11 +240,12 @@ export async function reviewAccessRequest(
   }
 
   // Encrypt minted credential bundle in Redis for one-time requester claim
-  const activeKek = keyring.getActiveKek();
+  const orgKek = await getOrgKek(accessReq.organizationId);
   const encryptedClaim = encryptSecret(
     claimPayloadJson,
-    activeKek.hex,
-    activeKek.version
+    orgKek.hex,
+    orgKek.version,
+    "org"
   );
 
   await redis.set(
@@ -330,7 +332,7 @@ export async function claimApprovedAccessRequestCredentials(
 
   const decrypted = decryptSecret(
     envelope,
-    keyring.getKekForVersion(envelope.kekVersion)
+    await resolveEnvelopeKek(envelope, accessReq.organizationId)
   );
 
   return JSON.parse(decrypted) as Record<string, unknown>;

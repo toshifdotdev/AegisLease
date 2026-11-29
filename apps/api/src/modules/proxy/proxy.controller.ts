@@ -55,5 +55,23 @@ export async function handleProxyForward(req: Request, res: Response) {
   for (const [key, val] of Object.entries(forwarded.headers)) {
     res.setHeader(key, val);
   }
+
+  // Streaming (SSE) upstream: pipe chunks to the client as they arrive.
+  if (forwarded.bodyStream) {
+    res.status(forwarded.status);
+    const reader = forwarded.bodyStream.getReader();
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        res.write(value);
+      }
+      res.end();
+    } catch {
+      res.end();
+    }
+    return;
+  }
+
   res.status(forwarded.status).send(forwarded.bodyBuffer);
 }

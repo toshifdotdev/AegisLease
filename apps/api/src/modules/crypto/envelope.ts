@@ -1,5 +1,7 @@
 import crypto from "node:crypto";
-import { SecretEnvelopeSchema, type SecretEnvelope } from "@aegislease/shared";
+import { SecretEnvelopeSchema } from "@aegislease/shared";
+
+export type SecretEnvelope = import("@aegislease/shared").SecretEnvelope;
 
 const ALGORITHM = "aes-256-gcm";
 const KEY_BYTE_LENGTH = 32;
@@ -64,13 +66,15 @@ function unwrapDek(envelope: SecretEnvelope, kek: Buffer): Buffer {
 /**
  * Encrypts plaintext using two-layer AES-256-GCM envelope encryption:
  * 1) Generates a unique 256-bit DEK to encrypt the plaintext.
- * 2) Wraps that DEK using the Master KEK.
+ * 2) Wraps that DEK using the given KEK (deployment Master KEK or the
+ *    organization's own per-tenant KEK).
  * 3) Zeroes both in-memory key buffers before returning.
  */
 export function encryptSecret(
   plaintext: string,
   masterKekHex: string,
-  kekVersion = 1
+  kekVersion = 1,
+  keyType: "org" | "deployment" = "deployment"
 ): SecretEnvelope {
   if (!Number.isInteger(kekVersion) || kekVersion <= 0) {
     throw new Error("Invalid kekVersion: expected a positive integer");
@@ -99,6 +103,7 @@ export function encryptSecret(
       dekIv: wrapped.dekIv,
       dekAuthTag: wrapped.dekAuthTag,
       kekVersion,
+      keyType,
     };
   } finally {
     dek.fill(0);
@@ -181,6 +186,7 @@ export function rotateEnvelopeKek(
       dekIv: rewrapped.dekIv,
       dekAuthTag: rewrapped.dekAuthTag,
       kekVersion: newKekVersion,
+      keyType: parsed.keyType,
     };
   } finally {
     if (dek) {

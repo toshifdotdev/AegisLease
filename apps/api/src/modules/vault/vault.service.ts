@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import {
   PLAN_QUOTAS,
   type BulkImportSecretsInput,
@@ -23,8 +24,10 @@ import {
   decryptSecret,
   encryptSecret,
   rotateEnvelopeKek,
+  type SecretEnvelope,
 } from "../crypto/envelope";
 import { keyring } from "../crypto/keyring";
+import { getOrgKek, resolveEnvelopeKek } from "../crypto/org-kek";
 import { scheduleLeaseExpiryJob } from "../reaper/reaper.queue";
 import { dispatchProjectWebhooks } from "../webhooks/webhook.service";
 import {
@@ -133,8 +136,8 @@ export async function upsertSecret(
     throw new HttpError(404, "Environment not found", "NOT_FOUND");
   }
 
-  const activeKek = keyring.getActiveKek();
-  const envelope = encryptSecret(input.value, activeKek.hex, activeKek.version);
+  const orgKek = await getOrgKek(organization.id);
+  const envelope = encryptSecret(input.value, orgKek.hex, orgKek.version, "org");
 
   const existingSecret = await prisma.secret.findUnique({
     where: {
@@ -204,7 +207,7 @@ export async function upsertSecret(
             key: s.key,
             environment: environment.name,
             version: 1,
-            kekVersion: activeKek.version,
+            kekVersion: orgKek.version,
           },
         },
         tx
@@ -268,7 +271,7 @@ export async function upsertSecret(
           fromVersion: existingSecret.currentVersion,
           toVersion: nextVersion,
           operation: "update",
-          kekVersion: activeKek.version,
+          kekVersion: orgKek.version,
         },
       },
       tx
@@ -396,7 +399,7 @@ export async function bulkImportSecrets(
     );
   }
 
-  const activeKek = keyring.getActiveKek();
+  const orgKek = await getOrgKek(organization.id);
   let createdCount = 0;
   let updatedCount = 0;
   let skippedCount = 0;
@@ -407,7 +410,7 @@ export async function bulkImportSecrets(
       const existing = existingByKey.get(key);
 
       if (!existing) {
-        const envPayload = encryptSecret(val, activeKek.hex, activeKek.version);
+        const envPayload = encryptSecret(val, orgKek.hex, orgKek.version, "org");
         await tx.secret.create({
           data: {
             environmentId: environment.id,
@@ -424,7 +427,7 @@ export async function bulkImportSecrets(
         });
         createdCount++;
       } else if (input.overwrite) {
-        const envPayload = encryptSecret(val, activeKek.hex, activeKek.version);
+        const envPayload = encryptSecret(val, orgKek.hex, orgKek.version, "org");
         const nextVer =
           (existing.versions[0]?.version ?? existing.currentVersion) + 1;
         await tx.secretVersion.create({
@@ -528,7 +531,7 @@ export async function exportEnvironmentSecrets(
         dekAuthTag: activeVer.dekAuthTag,
         kekVersion: activeVer.kekVersion,
       },
-      keyring.getKekForVersion(activeVer.kekVersion)
+      await resolveEnvelopeKek(activeVer, project.organizationId)
     );
   }
 
@@ -877,7 +880,10 @@ export async function revealSecretValue(
     );
   }
 
-  const kekHex = keyring.getKekForVersion(secretVersion.kekVersion);
+  const kekHex = await resolveEnvelopeKek(
+    secretVersion,
+    secret.environment.project.organizationId
+  );
   const plaintext = decryptSecret(
     {
       ciphertext: secretVersion.ciphertext,
@@ -1064,7 +1070,7 @@ export async function issueStaticEnvBundleLease(
         dekAuthTag: activeVer.dekAuthTag,
         kekVersion: activeVer.kekVersion,
       },
-      keyring.getKekForVersion(activeVer.kekVersion)
+      await resolveEnvelopeKek(activeVer, project.organizationId)
     );
   }
 
@@ -1170,36 +1176,34 @@ export async function rotateOrganizationMasterKek(
     );
   }
 
-  const { previousVersion, newVersion, newKekHex } =
-    keyring.registerNextKekVersion(input.newMasterKekHex);
+  // Per-tenant KEK rotation: this rotates THIS organization's own tenant KEK
+  // and re-wraps every DEK of its org-scoped data. Legacy rows (keyType
+  // deployment) are untouched — they continue resolving via the keyring.
+  const previousOrgKek = await getOrgKek(organizationId);
+  const previousVersion = previousOrgKek.version;
+  const newVersion = previousVersion + 1;
+  const newKekHex = input.newMasterKekHex ?? crypto.randomBytes(32).toString("hex");
 
   const secretVersions = await prisma.secretVersion.findMany({
     where: {
       secret: { environment: { project: { organizationId } } },
-      kekVersion: { lt: newVersion },
-    },
-  });
-
-  const personalOverrides = await prisma.personalSecretOverride.findMany({
-    where: {
-      environment: { project: { organizationId } },
-      kekVersion: { lt: newVersion },
+      keyType: "org",
     },
   });
 
   const webhooks = await prisma.projectWebhook.findMany({
-    where: { organizationId, kekVersion: { lt: newVersion } },
+    where: { organizationId, keyType: "org" },
   });
 
   const dbTargets = await prisma.databaseTarget.findMany({
-    where: { project: { organizationId }, kekVersion: { lt: newVersion } },
+    where: { project: { organizationId }, keyType: "org" },
   });
 
   await prisma.$transaction(async (tx) => {
     for (const sv of secretVersions) {
       const rewrapped = rotateEnvelopeKek(
-        sv,
-        keyring.getKekForVersion(sv.kekVersion),
+        sv as unknown as SecretEnvelope,
+        previousOrgKek.hex,
         newKekHex,
         newVersion
       );
@@ -1214,28 +1218,10 @@ export async function rotateOrganizationMasterKek(
       });
     }
 
-    for (const ov of personalOverrides) {
-      const rewrapped = rotateEnvelopeKek(
-        ov,
-        keyring.getKekForVersion(ov.kekVersion),
-        newKekHex,
-        newVersion
-      );
-      await tx.personalSecretOverride.update({
-        where: { id: ov.id },
-        data: {
-          encryptedDek: rewrapped.encryptedDek,
-          dekIv: rewrapped.dekIv,
-          dekAuthTag: rewrapped.dekAuthTag,
-          kekVersion: rewrapped.kekVersion,
-        },
-      });
-    }
-
     for (const wh of webhooks) {
       const rewrapped = rotateEnvelopeKek(
-        wh,
-        keyring.getKekForVersion(wh.kekVersion),
+        wh as unknown as SecretEnvelope,
+        previousOrgKek.hex,
         newKekHex,
         newVersion
       );
@@ -1252,8 +1238,8 @@ export async function rotateOrganizationMasterKek(
 
     for (const dt of dbTargets) {
       const rewrapped = rotateEnvelopeKek(
-        dt,
-        keyring.getKekForVersion(dt.kekVersion),
+        dt as unknown as SecretEnvelope,
+        previousOrgKek.hex,
         newKekHex,
         newVersion
       );
@@ -1268,6 +1254,24 @@ export async function rotateOrganizationMasterKek(
       });
     }
 
+    // Wrap the new tenant KEK with the DEPLOYMENT Master KEK (keyType
+    // "deployment") — changing the deployment key later re-wraps these via
+    // the keyring archive, never touching tenant DEKs.
+    const deploymentKek = keyring.getActiveKek();
+    const orgKekEnvelope = encryptSecret(
+      newKekHex,
+      deploymentKek.hex,
+      deploymentKek.version,
+      "deployment"
+    );
+    await tx.organization.update({
+      where: { id: organizationId },
+      data: {
+        orgKekEnvelope: JSON.stringify(orgKekEnvelope),
+        dataKekVersion: newVersion,
+      },
+    });
+
     await recordAuditEvent(
       {
         organizationId,
@@ -1278,7 +1282,7 @@ export async function rotateOrganizationMasterKek(
           previousKekVersion: previousVersion,
           newKekVersion: newVersion,
           rotatedSecretVersions: secretVersions.length,
-          rotatedPersonalOverrides: personalOverrides.length,
+          rotatedPersonalOverrides: 0,
           rotatedWebhooks: webhooks.length,
           rotatedDatabaseTargets: dbTargets.length,
         },
@@ -1292,7 +1296,7 @@ export async function rotateOrganizationMasterKek(
     previousKekVersion: previousVersion,
     newKekVersion: newVersion,
     rotatedSecretVersions: secretVersions.length,
-    rotatedPersonalOverrides: personalOverrides.length,
+    rotatedPersonalOverrides: 0,
     rotatedWebhooks: webhooks.length,
     rotatedDatabaseTargets: dbTargets.length,
   };

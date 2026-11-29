@@ -23,6 +23,7 @@ import {
 } from "../auth/auth.middleware";
 import { decryptSecret, encryptSecret } from "../crypto/envelope";
 import { keyring } from "../crypto/keyring";
+import { getOrgKek, resolveEnvelopeKek } from "../crypto/org-kek";
 import {
   cancelScheduledLeaseExpiryJob,
   scheduleLeaseExpiryJob,
@@ -160,11 +161,12 @@ export async function registerDatabaseTarget(
     );
   }
 
-  const activeKek = keyring.getActiveKek();
+  const orgKek = await getOrgKek(project.organizationId);
   const envelope = encryptSecret(
     input.adminConnectionUrl,
-    activeKek.hex,
-    activeKek.version
+    orgKek.hex,
+    orgKek.version,
+    "org"
   );
 
   const dbTarget = await prisma.databaseTarget.create({
@@ -299,7 +301,7 @@ export async function issueDynamicPostgresLease(
       dekAuthTag: target.dekAuthTag,
       kekVersion: target.kekVersion,
     },
-    keyring.getKekForVersion(target.kekVersion)
+    await resolveEnvelopeKek(target, input.projectId)
   );
 
   const creds = generatePostgresLeaseCredentials();
@@ -455,7 +457,7 @@ export async function renewActiveLease(
         dekAuthTag: lease.databaseTarget.dekAuthTag,
         kekVersion: lease.databaseTarget.kekVersion,
       },
-      keyring.getKekForVersion(lease.databaseTarget.kekVersion)
+      await resolveEnvelopeKek(lease.databaseTarget, lease.organizationId)
     );
 
     await extendDynamicPostgresRoleExpiry({
@@ -526,7 +528,7 @@ export async function reapOrRevokeLease(
         dekAuthTag: lease.databaseTarget.dekAuthTag,
         kekVersion: lease.databaseTarget.kekVersion,
       },
-      keyring.getKekForVersion(lease.databaseTarget.kekVersion)
+      await resolveEnvelopeKek(lease.databaseTarget, lease.organizationId)
     );
 
     pgRevokeResult = await revokeDynamicPostgresRole({
@@ -741,7 +743,7 @@ export async function rotateDatabaseTargetCredential(
       dekAuthTag: target.dekAuthTag,
       kekVersion: target.kekVersion,
     },
-    keyring.getKekForVersion(target.kekVersion)
+    await resolveEnvelopeKek(target, project.organizationId)
   );
 
   const parsed = new URL(currentUrl);
@@ -776,8 +778,13 @@ export async function rotateDatabaseTargetCredential(
       await probe.end().catch(() => undefined);
 
       // 4. COMMIT: persist the new URL (envelope-encrypted with the active KEK).
-      const activeKek = keyring.getActiveKek();
-      const envelope = encryptSecret(candidateUrlString, activeKek.hex, activeKek.version);
+      const deploymentKek = keyring.getActiveKek();
+      const envelope = encryptSecret(
+        candidateUrlString,
+        deploymentKek.hex,
+        deploymentKek.version,
+        "deployment"
+      );
       await prisma.databaseTarget.update({
         where: { id: target.id },
         data: { ...envelope },

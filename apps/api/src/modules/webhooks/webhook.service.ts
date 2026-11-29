@@ -11,6 +11,7 @@ import {
 } from "../auth/auth.middleware";
 import { decryptSecret, encryptSecret } from "../crypto/envelope";
 import { keyring } from "../crypto/keyring";
+import { getOrgKek, resolveEnvelopeKek } from "../crypto/org-kek";
 import { scheduleWebhookDeliveryRetry } from "../reaper/reaper.queue";
 
 const WEBHOOK_FETCH_TIMEOUT_MS = 8000;
@@ -34,11 +35,12 @@ export async function createProjectWebhook(
   await assertOrgRole(principal, project.organizationId, "ADMIN");
 
   const rawSigningSecret = `whsec_${crypto.randomBytes(24).toString("hex")}`;
-  const activeKek = keyring.getActiveKek();
+  const orgKek = await getOrgKek(project.organizationId);
   const envelope = encryptSecret(
     rawSigningSecret,
-    activeKek.hex,
-    activeKek.version
+    orgKek.hex,
+    orgKek.version,
+    "org"
   );
 
   const webhook = await prisma.projectWebhook.create({
@@ -236,7 +238,7 @@ export async function performWebhookDelivery(
         dekAuthTag: hook.dekAuthTag,
         kekVersion: hook.kekVersion,
       },
-      keyring.getKekForVersion(hook.kekVersion)
+      await resolveEnvelopeKek(hook, hook.organizationId)
     );
     // A fresh timestamp on every attempt keeps the signature replay-window valid.
     const timestampSec = Math.floor(Date.now() / 1000);

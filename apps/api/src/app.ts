@@ -21,6 +21,7 @@ import { jitRouter } from "./modules/jit/jit.routes";
 import { leaseRouter } from "./modules/leases/lease.routes";
 import { proxyRouter } from "./modules/proxy/proxy.routes";
 import { sandboxRouter } from "./modules/sandbox/sandbox.routes";
+import { mcpRouter } from "./modules/mcp/mcp.routes";
 import { vaultRouter } from "./modules/vault/vault.routes";
 import { webhookRouter } from "./modules/webhooks/webhook.routes";
 
@@ -113,6 +114,7 @@ export function createApp() {
   app.use("/api", authRouter);
   app.use("/api", burnRouter);
   app.use("/api", sandboxRouter);
+  app.use("/api", mcpRouter);
   app.use("/api", proxyRouter);
   app.use("/api", auditRouter);
   app.use("/api", webhookRouter);

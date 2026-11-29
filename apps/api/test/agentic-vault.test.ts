@@ -329,6 +329,121 @@ describe("Agentic vault — MCP server, verified rotation, dead-man proxies, usa
     expect(killSwitch).not.toBeNull();
   });
 
+  it("serves the MCP protocol over HTTP at /api/mcp (hosted transport)", async () => {
+    const init = await request(app)
+      .post("/api/mcp")
+      .set("x-api-key", ownerPat)
+      .send({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} })
+      .expect(200);
+    expect(init.body.result.protocolVersion).toBe("2024-11-05");
+
+    const tools = await request(app)
+      .post("/api/mcp")
+      .set("x-api-key", ownerPat)
+      .send({ jsonrpc: "2.0", id: 2, method: "tools/list" })
+      .expect(200);
+    expect(
+      tools.body.result.tools.some(
+        (t: { name: string }) => t.name === "aegis_lease_database"
+      )
+    ).toBe(true);
+
+    // Unauthenticated requests are rejected by the normal auth stack.
+    await request(app)
+      .post("/api/mcp")
+      .send({ jsonrpc: "2.0", id: 3, method: "tools/list" })
+      .expect(401);
+  });
+
+  it("enforces currency spend caps atomically in the Lua firewall", async () => {
+    const capRes = await request(app)
+      .post("/api/leases/scoped-proxy")
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .send({
+        projectId,
+        environment: "dev",
+        secretKey: "AGENTIC_UPSTREAM_KEY",
+        upstreamBaseUrl: mockUpstreamUrl,
+        headerName: "Authorization",
+        headerPrefix: "Bearer ",
+        maxRequests: 100,
+        ttlSeconds: 600,
+        costPerRequestUsd: 0.01,
+        spendCapUsd: 0.015,
+        issuedTo: "agent:capped-agent",
+      })
+      .expect(201);
+    const capToken = capRes.body.proxy.proxyToken as string;
+
+    // Call 1: projected spend $0.01 ≤ $0.015 — allowed.
+    await request(app)
+      .post(`/api/proxy/${capToken}/v1/chat/completions`)
+      .send({ model: "gpt-x" })
+      .expect(200);
+
+    // Call 2: projected spend $0.02 > $0.015 — blocked BEFORE hitting upstream.
+    const blocked = await request(app)
+      .post(`/api/proxy/${capToken}/v1/chat/completions`)
+      .send({ model: "gpt-x" })
+      .expect(429);
+    expect(blocked.body.error).toBe("SPEND_CAP_EXCEEDED");
+
+    // Usage reports the estimated spend.
+    const usage = await request(app)
+      .get(`/api/leases/${capRes.body.lease.id}/usage`)
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .expect(200);
+    expect(usage.body.usedRequests).toBe(1);
+    expect(usage.body.spentUsd).toBeCloseTo(0.01, 6);
+    expect(usage.body.spendCapUsd).toBeCloseTo(0.015, 6);
+  });
+
+  it("streams SSE upstream responses through the proxy without buffering", async () => {
+    const sseUpstream = http.createServer((_req, res) => {
+      res.writeHead(200, {
+        "content-type": "text/event-stream",
+        "cache-control": "no-cache",
+      });
+      res.write('data: {"token":"alpha"}\n\n');
+      res.write('data: {"token":"beta"}\n\n');
+      res.write("data: [DONE]\n\n");
+      res.end();
+    });
+    await new Promise<void>((resolve) => {
+      sseUpstream.listen(0, () => resolve());
+    });
+    const sseUrl = `http://127.0.0.1:${
+      (sseUpstream.address() as { port: number }).port
+    }`;
+
+    const sseLease = await request(app)
+      .post("/api/leases/scoped-proxy")
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .send({
+        projectId,
+        environment: "dev",
+        secretKey: "AGENTIC_UPSTREAM_KEY",
+        upstreamBaseUrl: sseUrl,
+        headerName: "Authorization",
+        headerPrefix: "Bearer ",
+        maxRequests: 10,
+        ttlSeconds: 600,
+        issuedTo: "agent:streaming-agent",
+      })
+      .expect(201);
+
+    const streamed = await request(app)
+      .post(`/api/proxy/${sseLease.body.proxy.proxyToken}/v1/chat/completions`)
+      .send({ model: "gpt-x", stream: true })
+      .expect(200);
+    expect(streamed.headers["content-type"]).toContain("text/event-stream");
+    expect(streamed.text).toContain("alpha");
+    expect(streamed.text).toContain("beta");
+    expect(streamed.text).toContain("[DONE]");
+
+    await new Promise<void>((resolve) => sseUpstream.close(() => resolve()));
+  });
+
   it("exposes the MCP protocol: tools/list and tools/call over JSON-RPC", async () => {
     const client = new AegisApiClient({
       apiUrl: `http://127.0.0.1:${

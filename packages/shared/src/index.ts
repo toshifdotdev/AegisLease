@@ -11,6 +11,10 @@ export const SecretEnvelopeSchema = z.object({
   dekIv: z.string().min(1),
   dekAuthTag: z.string().min(1),
   kekVersion: z.number().int().positive(),
+  // "org" = wrapped by this organization's own tenant KEK (per-tenant
+  // isolation); "deployment" (or absent, legacy) = wrapped by the
+  // deployment-level Master KEK.
+  keyType: z.enum(["org", "deployment"]).optional(),
 });
 
 export type SecretEnvelope = z.infer<typeof SecretEnvelopeSchema>;
@@ -453,6 +457,10 @@ export const CreateScopedProxyLeaseSchema = z.object({
   // Dead-Man's Switch for agents: the lease (and its proxy token) is reaped
   // when no heartbeat arrives for 3 consecutive intervals.
   heartbeatIntervalSeconds: z.number().int().min(5).max(3600).optional(),
+  // Currency spend cap: once estimatedSpendUsd exceeds spendCapUsd the
+  // firewall answers 429 SPEND_CAP_EXCEEDED.
+  costPerRequestUsd: z.number().min(0).max(1000).optional(),
+  spendCapUsd: z.number().min(0).max(1000000).optional(),
 });
 export type CreateScopedProxyLeaseInput = z.infer<
   typeof CreateScopedProxyLeaseSchema

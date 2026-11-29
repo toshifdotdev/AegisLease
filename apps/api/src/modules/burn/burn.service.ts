@@ -13,6 +13,7 @@ import {
 import { sha256Hex } from "../auth/crypto-auth";
 import { decryptSecret, encryptSecret } from "../crypto/envelope";
 import { keyring } from "../crypto/keyring";
+import { getOrgKek, resolveEnvelopeKek } from "../crypto/org-kek";
 
 const BURN_REDIS_PREFIX = "aegis:burn:";
 
@@ -74,11 +75,10 @@ export async function createBurnLink(
   const rawToken = `brn_${crypto.randomBytes(24).toString("base64url")}`;
   const tokenPrefix = rawToken.slice(0, 12);
   const activeKek = keyring.getActiveKek();
-  const envelope = encryptSecret(
-    input.payload,
-    activeKek.hex,
-    activeKek.version
-  );
+  const orgKek = organizationId ? await getOrgKek(organizationId) : null;
+  const envelope = orgKek
+    ? encryptSecret(input.payload, orgKek.hex, orgKek.version, "org")
+    : encryptSecret(input.payload, activeKek.hex, activeKek.version);
 
   const createdAt = new Date();
   const expiresAt = new Date(createdAt.getTime() + input.ttlSeconds * 1000);
@@ -167,7 +167,10 @@ export async function consumeBurnLink(rawToken: string, consumerIp = "unknown") 
   }
 
   const stored = JSON.parse(rawJson) as StoredBurnPayload;
-  const kekHex = keyring.getKekForVersion(stored.envelope.kekVersion);
+  const kekHex = await resolveEnvelopeKek(
+    stored.envelope,
+    stored.organizationId
+  );
   const plaintext = decryptSecret(stored.envelope, kekHex);
 
   await recordAuditEvent({
