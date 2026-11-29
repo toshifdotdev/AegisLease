@@ -17,7 +17,9 @@ import {
 import { z } from "zod";
 import { parseListPagination, buildPagination } from "../../utils/pagination";
 import { getRequiredPrincipal } from "./auth.middleware";
+import { env } from "../../config/env";
 import * as authService from "./auth.service";
+import * as oidcService from "./oidc.service";
 import type { SessionDeviceMeta } from "./auth.service";
 
 function sessionDeviceMeta(req: Request): SessionDeviceMeta {
@@ -256,4 +258,50 @@ export async function handleRevokeServiceToken(req: Request, res: Response) {
     tokenId
   );
   res.json(resData);
+}
+
+export async function handleOidcAuthorize(req: Request, res: Response) {
+  const format = z
+    .object({ format: z.enum(["redirect", "json"]).default("redirect") })
+    .parse(req.query);
+  const result = await oidcService.startOidcAuthorization();
+  if (format.format === "json") {
+    res.json(result);
+    return;
+  }
+  res.redirect(result.authorizeUrl);
+}
+
+export async function handleOidcCallbackGet(req: Request, res: Response) {
+  const query = z
+    .object({
+      code: z.string().min(1).optional(),
+      state: z.string().min(1).optional(),
+      error: z.string().optional(),
+    })
+    .parse(req.query);
+
+  if (query.error || !query.code || !query.state) {
+    const reason = query.error ?? "missing code/state";
+    res.redirect(
+      `${env.APP_BASE_URL}/oidc-complete#error=${encodeURIComponent(reason)}`
+    );
+    return;
+  }
+
+  const result = await oidcService.handleOidcCallback(query.code, query.state);
+  // Tokens travel in the URL fragment — fragments are never sent to servers.
+  res.redirect(
+    `${env.APP_BASE_URL}/oidc-complete#access_token=${encodeURIComponent(
+      result.accessToken
+    )}&refresh_token=${encodeURIComponent(result.refreshToken)}`
+  );
+}
+
+export async function handleOidcCallbackPost(req: Request, res: Response) {
+  const body = z
+    .object({ code: z.string().min(1), state: z.string().min(1) })
+    .parse(req.body);
+  const result = await oidcService.handleOidcCallback(body.code, body.state);
+  res.json(result);
 }

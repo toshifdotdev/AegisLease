@@ -1,25 +1,41 @@
-import { createApp } from "./app";
-import { env } from "./config/env";
-import { prisma } from "./config/prisma";
-import { redis } from "./config/redis";
+import { resolveMasterKekFromEnv } from "./modules/crypto/kms";
 import { log } from "./utils/logger";
-import { reapOrRevokeLease } from "./modules/leases/lease.service";
-import { performWebhookDelivery } from "./modules/webhooks/webhook.service";
-import {
-  leaseReaperQueue,
-  startLeaseReaperRuntime,
-  startWebhookDeliveryRuntime,
-} from "./modules/reaper/reaper.queue";
 
 const FORCED_EXIT_TIMEOUT_MS = 10_000;
 
 async function bootstrap() {
+  // Resolve the deployment Master KEK FIRST: in KMS-envelope mode this calls
+  // the external key provider (AWS KMS / Vault Transit) and injects the
+  // plaintext KEK into process.env before the config and keyring modules load.
+  const kmsProvider = await resolveMasterKekFromEnv();
+
+  const [
+    { createApp },
+    { env },
+    { prisma },
+    { redis },
+    { reapOrRevokeLease },
+    { performWebhookDelivery },
+    { leaseReaperQueue, startLeaseReaperRuntime, startWebhookDeliveryRuntime },
+  ] = await Promise.all([
+    import("./app"),
+    import("./config/env"),
+    import("./config/prisma"),
+    import("./config/redis"),
+    import("./modules/leases/lease.service"),
+    import("./modules/webhooks/webhook.service"),
+    import("./modules/reaper/reaper.queue"),
+  ]);
+
   const app = createApp();
   const reaper = startLeaseReaperRuntime(reapOrRevokeLease);
   const webhookRunner = startWebhookDeliveryRuntime(performWebhookDelivery);
 
   const server = app.listen(env.API_PORT, () => {
-    log("info", "AegisLease API listening", { port: env.API_PORT });
+    log("info", "AegisLease API listening", {
+      port: env.API_PORT,
+      kekSource: kmsProvider ?? "env",
+    });
   });
 
   let shutdownStarted = false;

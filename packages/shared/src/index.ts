@@ -156,6 +156,7 @@ export const AuditActionSchema = z.enum([
   "DB_TARGET_ROTATED",
   "AGENT_IDENTITY_CREATED",
   "AGENT_IDENTITY_REVOKED",
+  "OIDC_LOGIN",
 ]);
 export type AuditAction = z.infer<typeof AuditActionSchema>;
 

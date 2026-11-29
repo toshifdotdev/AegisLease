@@ -41,6 +41,23 @@ const EnvSchema = z.object({
   // ── Per-account brute-force lockout ──────────────────────────────────────
   AEGIS_ACCOUNT_LOCKOUT_MAX_ATTEMPTS: z.coerce.number().int().min(1).default(5),
   AEGIS_ACCOUNT_LOCKOUT_WINDOW_SECONDS: z.coerce.number().int().min(10).default(900),
+  // ── OIDC SSO (optional) ───────────────────────────────────────────────────
+  // Enabled when issuer + client id + secret are all set. Uses authorization
+  // code flow with PKCE against the provider's discovery document.
+  OIDC_ISSUER: z.string().default(""),
+  OIDC_CLIENT_ID: z.string().default(""),
+  OIDC_CLIENT_SECRET: z.string().default(""),
+  OIDC_REDIRECT_URI: z.string().default(""),
+  // ── KMS-wrapped Master KEK (optional "auto-unseal") ───────────────────────
+  // AEGIS_KMS_PROVIDER: "" (env-var mode) | "aws" | "vault".
+  // When set, AEGIS_MASTER_KEK is unwrapped at boot from
+  // AEGIS_MASTER_KEK_ENVELOPE via the provider (see scripts/kms-wrap.ts).
+  AEGIS_KMS_PROVIDER: z.string().default(""),
+  AEGIS_MASTER_KEK_ENVELOPE: z.string().default(""),
+  AEGIS_KMS_AWS_REGION: z.string().default(""),
+  AEGIS_KMS_VAULT_ADDR: z.string().default(""),
+  AEGIS_KMS_VAULT_TOKEN: z.string().default(""),
+  AEGIS_KMS_VAULT_KEY: z.string().default("aegis-master-kek"),
 });
 
 export const env = EnvSchema.parse(process.env);
@@ -63,7 +80,9 @@ export function assertProductionSecretSafety(
   if (nodeEnv !== "production") {
     return;
   }
-  if (values.AEGIS_MASTER_KEK === DEV_DEFAULT_MASTER_KEK) {
+  // KMS envelope mode: the KEK arrives via unwrap at boot, not via env.
+  const kmsMode = Boolean(process.env.AEGIS_MASTER_KEK_ENVELOPE);
+  if (!kmsMode && values.AEGIS_MASTER_KEK === DEV_DEFAULT_MASTER_KEK) {
     throw new Error(
       "Refusing to start: AEGIS_MASTER_KEK is the public development default. " +
         "Generate a real 256-bit KEK: node -e \"console.log(require('node:crypto').randomBytes(32).toString('hex'))\" " +

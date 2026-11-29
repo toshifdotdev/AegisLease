@@ -50,6 +50,16 @@ errors) — the KEK for a given `kekVersion` is not in the keyring.
    the archive once no data still references it (`SELECT DISTINCT "kekVersion"`
    across secret versions / overrides / webhooks).
 
+### 1.2b KMS mode ("auto-unseal", implemented)
+
+When `AEGIS_MASTER_KEK_ENVELOPE` + `AEGIS_KMS_PROVIDER` (aws | vault) are set,
+the plaintext KEK never sits in the environment: the API unwraps it at boot
+from the cloud key service (AWS KMS via SigV4, or HashiCorp Vault Transit).
+One-time wrap: `npx --workspace=@aegislease/api tsx scripts/kms-wrap.ts`.
+Even in KMS mode, keep the offline backup (§1.1) — the KMS key AND the wrapped
+envelope together gate every secret, and deleting the KMS key is a common
+lockout pattern.
+
 ### 1.3 Production guardrails (implemented)
 
 - The API **refuses to boot** in `NODE_ENV=production` when

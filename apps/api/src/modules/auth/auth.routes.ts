@@ -48,6 +48,11 @@ authRouter.post(
   requireAuth,
   asyncHandler(authController.handleRevokeAllSessions)
 );
+
+// ── OIDC SSO ─────────────────────────────────────────────────────────────────
+authRouter.get("/auth/oidc/authorize", asyncHandler(authController.handleOidcAuthorize));
+authRouter.get("/auth/oidc/callback", asyncHandler(authController.handleOidcCallbackGet));
+authRouter.post("/auth/oidc/callback", asyncHandler(authController.handleOidcCallbackPost));
 authRouter.delete(
   "/auth/sessions/:sessionId",
   requireAuth,

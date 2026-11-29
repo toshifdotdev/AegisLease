@@ -5,7 +5,7 @@
 > the matching section below. Newest additions are marked with the branch or
 > release that delivered them.
 
-- Last updated: 2026-11-29 (`agentic-vault` branch — P2 complete: MCP server (stdio + HTTP) with proxy-call tool, per-tenant KEK vault, verified rotation, proxy dead-man switch + SSE passthrough + spend caps, agent registry + usage, honey-burn links)
+- Last updated: 2026-11-29 (`agentic-vault` branch — P2 + P3 gates complete: MCP server (stdio + HTTP) with proxy-call tool, per-tenant KEK vault, verified rotation, proxy dead-man switch + SSE passthrough + spend caps, agent registry + usage, honey-burn links, OIDC SSO, KMS auto-unseal, Helm chart, HA guide)
 
 ---
 
@@ -165,10 +165,19 @@ _(branch `agentic-vault`)_
 - **`docs/HIGH_AVAILABILITY.md`** — where state lives and what's safe to lose, the reference architecture (stateless API replicas + managed PostgreSQL PITR + Redis), zero-downtime deploy flow (additive pre-upgrade migrations + SIGTERM draining + rolling `maxUnavailable: 0` + PDB), a failure-modes table, and a scaling checklist (per-process metrics scraping, PgBouncer, `fail-closed` posture).
   **Why:** "is this production-ready?" is the first enterprise question, and the answer must be a runbook, not vibes. **Without it:** every deploy is a white-knuckle event and a DB failover is a recovery project instead of a 15-minute verified restore. **With it:** HA is achieved through *architecture that already exists* — stateless API replicas, Redis with acceptable-by-design loss, managed Postgres with PITR — documented instead of hand-waved.
 
+## Enterprise SSO & KMS Auto-Unseal (P3 gates, implemented)
+
+_(branch `agentic-vault`)_
+
+- **OIDC SSO — authorization-code flow with PKCE, zero dependencies.** `GET /api/auth/oidc/authorize` (redirect or `?format=json` for SPAs) → provider login → `GET/POST /api/auth/oidc/callback`. Works with any standard provider (Okta, Entra ID, Google, GitLab, Auth0) via its discovery document. Identity confirmed through the provider's userinfo endpoint (single-use code + PKCE verifier prove the caller — no JWKS machinery needed). Accounts **link by verified email**: existing users log in, new emails get an SSO-only account (unusable random password, personal workspace, `emailVerified` from the provider). Unverified provider emails are rejected (`403 OIDC_EMAIL_NOT_VERIFIED`). State is single-use in Redis (10 min) — CSRF + replay protection. Every SSO login audited (`OIDC_LOGIN`).
+  **Why:** SSO is the enterprise procurement gate — companies above ~100 employees will not buy a security product whose credentials live outside their IdP. **Without it:** every developer gets a *second* password (weakest-link problem — reused breach passwords are the #1 ATO vector, which is exactly why we added breach screening), and offboarding misses the vault: an employee leaves the company, Okta disables them, but the static AegisLease password keeps working. **With it:** deprovisioning in the IdP instantly locks the vault; MFA and device policies are inherited from the provider.
+- **KMS-wrapped Master KEK ("auto-unseal")** — the deployment Master KEK no longer needs to live in an env var. `scripts/kms-wrap.ts` wraps it once with the configured provider (AWS KMS via hand-rolled SigV4, or HashiCorp Vault Transit — both zero dependencies via `node:crypto` + fetch); the deployment env holds only the **ciphertext envelope** (`AEGIS_MASTER_KEK_ENVELOPE`). At boot the API unwraps it into process memory (`resolveMasterKekFromEnv` runs before the keyring module loads), validating it is a 64-hex key and refusing to boot otherwise. Backwards compatible: no envelope = env-var mode as before; the production fail-fast guard skips the KEK check in KMS mode.
+  **Why:** the Master KEK is the one credential that decrypts every tenant's data — leaving it in a `.env` file means a leaked env file (CI logs, misconfigured Docker layers, support screenshots) is a *total* vault compromise, and rotating the env var means touching every deployment. **Without it:** the "no plaintext keys on the host" policy that enterprises enforce (and cloud security reviews check first) is impossible to satisfy — the KEK sits in exactly the storage the product tells customers not to use. **With it:** the plaintext KEK exists only in API memory; env holds ciphertext only decryptable *by the cloud key service*, whose access is IAM-gated, audit-logged by the provider, and revocable — this is Vault's "auto-unseal" equivalent, and a differentiator at our tier (Doppler/Infisical don't expose it).
+
 ## Roadmap (tracked separately — see PR descriptions)
 
 - Remaining P0: billing wiring (Dodo Payments — other lane), JIT/webhook/2FA dashboard UI (frontend lane).
 - Remaining P1: OIDC SSO + WebAuthn/passkeys (need login-UI work, frontend lane), Slack/PagerDuty alert channels, cloud importers (AWS SM/Doppler/Vault).
-- P3 triage: Helm chart + HA guide built now (needed-now tier); OIDC→SAML→SCIM, Terraform provider, K8s operator, KMS-wrapped KEK deferred to demand gates; i18n/multi-region skipped until explicit demand.
+- P3 triage: Helm chart + HA guide + OIDC SSO + KMS auto-unseal built (needed-now tier); SAML/SCIM on enterprise demand, Terraform provider + K8s operator on IaC/sync demand, i18n/multi-region skipped until explicit demand.
 - P2 complete. Possible future expansions: MCP sampling/resources surface, per-agent budget alerts, registry-scoped service tokens.
 - Post-launch: OIDC SSO, folders/tags/search, Node SDK + GitHub Action, importers, SIEM export, MCP-native agent leasing, verified secret rotation with auto-rollback, Terraform provider, k8s operator.
