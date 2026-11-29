@@ -85,7 +85,27 @@ describe("KMS-wrapped Master KEK (auto-unseal)", () => {
       AWS_SECRET_ACCESS_KEY: "secret",
     };
 
-    const provider = await resolveMasterKekFromEnv(env as NodeJS.ProcessEnv);
+    // awsKmsPost reads the REAL process.env for credentials — stub them.
+    const savedAws = {
+      id: process.env.AWS_ACCESS_KEY_ID,
+      secret: process.env.AWS_SECRET_ACCESS_KEY,
+      token: process.env.AWS_SESSION_TOKEN,
+    };
+    process.env.AWS_ACCESS_KEY_ID = "AKIDTEST";
+    process.env.AWS_SECRET_ACCESS_KEY = "secret";
+    delete process.env.AWS_SESSION_TOKEN;
+
+    let provider: "aws" | "vault" | null = null;
+    try {
+      provider = await resolveMasterKekFromEnv(env as NodeJS.ProcessEnv);
+    } finally {
+      if (savedAws.id === undefined) delete process.env.AWS_ACCESS_KEY_ID;
+      else process.env.AWS_ACCESS_KEY_ID = savedAws.id;
+      if (savedAws.secret === undefined) delete process.env.AWS_SECRET_ACCESS_KEY;
+      else process.env.AWS_SECRET_ACCESS_KEY = savedAws.secret;
+      if (savedAws.token === undefined) delete process.env.AWS_SESSION_TOKEN;
+      else process.env.AWS_SESSION_TOKEN = savedAws.token;
+    }
     expect(provider).toBe("aws");
     expect(env.AEGIS_MASTER_KEK).toBe(KEK_HEX);
 
