@@ -301,7 +301,7 @@ export async function issueDynamicPostgresLease(
       dekAuthTag: target.dekAuthTag,
       kekVersion: target.kekVersion,
     },
-    await resolveEnvelopeKek(target, input.projectId)
+    await resolveEnvelopeKek(target, project.organizationId)
   );
 
   const creds = generatePostgresLeaseCredentials();
