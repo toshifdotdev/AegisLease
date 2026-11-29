@@ -112,7 +112,7 @@ describe("KMS-wrapped Master KEK (auto-unseal)", () => {
     expect(calls).toHaveLength(1);
     expect(calls[0]!.url).toBe("https://kms.us-east-1.amazonaws.com/");
     expect(calls[0]!.headers["x-amz-target"]).toBe("TrentService.Decrypt");
-    expect(calls[0]!.headers.authorization).toMatch(
+    expect(calls[0]!.headers.Authorization).toMatch(
       /^AWS4-HMAC-SHA256 Credential=AKIDTEST\/\d{8}\/us-east-1\/kms\/aws4_request, SignedHeaders=content-type;host;x-amz-content-sha256;x-amz-date;x-amz-target, Signature=[0-9a-f]{64}$/
     );
   });
