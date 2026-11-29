@@ -25,15 +25,21 @@ COPY packages/shared/tsconfig.json packages/shared/
 COPY packages/shared/src packages/shared/src
 COPY packages/cli/tsconfig.json packages/cli/
 COPY packages/cli/src packages/cli/src
+COPY packages/sdk/tsconfig.json packages/sdk/
+COPY packages/sdk/src packages/sdk/src
+COPY packages/mcp-server/tsconfig.json packages/mcp-server/
+COPY packages/mcp-server/src packages/mcp-server/src
 COPY apps/api/tsconfig.json apps/api/
 COPY apps/api/prisma apps/api/prisma
 COPY apps/api/src apps/api/src
 RUN npm --workspace=@aegislease/shared run build \
+ && npm --workspace=@aegislease/sdk run build \
+ && npm --workspace=@aegislease/mcp-server run build \
  && npm --workspace=@aegislease/api run db:generate \
  && npm --workspace=@aegislease/api run build \
- # The compiled server requires `@aegislease/shared` at runtime, so point the
- # workspace package's entry at the compiled dist bundle instead of TS source.
- && node -e "const fs=require('fs');const p='packages/shared/package.json';const pkg=JSON.parse(fs.readFileSync(p,'utf8'));pkg.main='./dist/index.js';pkg.types='./dist/index.d.ts';pkg.exports={'.':{types:'./dist/index.d.ts',default:'./dist/index.js'}};fs.writeFileSync(p,JSON.stringify(pkg,null,2))"
+ # Compiled workspace packages must point their entry at dist bundles so the
+ # Node runtime never tries to require TypeScript source.
+ && node -e "const fs=require('fs');for(const p of ['packages/shared/package.json','packages/sdk/package.json','packages/mcp-server/package.json']){const pkg=JSON.parse(fs.readFileSync(p,'utf8'));pkg.main='./dist/index.js';pkg.types='./dist/index.d.ts';pkg.exports={'.':{types:'./dist/index.d.ts',default:'./dist/index.js'}};fs.writeFileSync(p,JSON.stringify(pkg,null,2))}"
 
 # ── Stage 3: production-only dependency tree (no dev tooling) ────────────────
 FROM node:22-alpine AS prod-deps
@@ -57,8 +63,10 @@ COPY --from=prod-deps /app/node_modules ./node_modules
 # Overlay the Prisma client generated in the build stage (musl query engine).
 COPY --from=build /app/node_modules/.prisma ./node_modules/.prisma
 COPY --from=build /app/node_modules/@prisma ./node_modules/@prisma
-# Compiled shared workspace package (entry patched to dist).
+# Compiled workspace packages (entries patched to dist).
 COPY --from=build /app/packages/shared ./packages/shared
+COPY --from=build /app/packages/sdk ./packages/sdk
+COPY --from=build /app/packages/mcp-server ./packages/mcp-server
 # Compiled API server, Prisma schema, and the public OpenAPI contract.
 COPY --from=build /app/apps/api/dist ./apps/api/dist
 COPY --from=build /app/apps/api/prisma ./apps/api/prisma
