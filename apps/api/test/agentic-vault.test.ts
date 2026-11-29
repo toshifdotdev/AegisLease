@@ -271,9 +271,10 @@ describe("Agentic vault — MCP server, verified rotation, dead-man proxies, usa
       .set("Authorization", `Bearer ${ownerToken}`)
       .expect(200);
     const spendingAgent = report.body.agents.find(
-      (a: { issuedTo: string }) => a.issuedTo === "agent:spending-agent"
+      (a: { name: string }) => a.name === "agent:spending-agent"
     );
     expect(spendingAgent).toBeDefined();
+    expect(spendingAgent.agentId).toBeNull(); // free-text, not a registered identity
     expect(spendingAgent.totalUsed).toBe(2);
     expect(spendingAgent.activeLeases).toBe(1);
   });
