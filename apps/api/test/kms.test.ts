@@ -61,16 +61,11 @@ describe("KMS-wrapped Master KEK (auto-unseal)", () => {
   });
 
   it("unwraps the KEK from AWS KMS with a properly SigV4-signed request", async () => {
-    let capturedHeaders: Record<string, string> = {};
+    const calls: Array<{ url: string; headers: Record<string, string> }> = [];
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string, init?: RequestInit) => {
-        capturedHeaders = init?.headers as Record<string, string>;
-        expect(String(url)).toBe("https://kms.us-east-1.amazonaws.com/");
-        expect(capturedHeaders["x-amz-target"]).toBe("TrentService.Decrypt");
-        expect(capturedHeaders.authorization).toMatch(
-          /^AWS4-HMAC-SHA256 Credential=AKIDTEST\/\d{8}\/us-east-1\/kms\/aws4_request, SignedHeaders=content-type;host;x-amz-content-sha256;x-amz-date;x-amz-target, Signature=[0-9a-f]{64}$/
-        );
+        calls.push({ url: String(url), headers: (init?.headers ?? {}) as Record<string, string> });
         return new Response(
           JSON.stringify({
             Plaintext: Buffer.from(KEK_HEX, "utf8").toString("base64"),
@@ -93,6 +88,13 @@ describe("KMS-wrapped Master KEK (auto-unseal)", () => {
     const provider = await resolveMasterKekFromEnv(env as NodeJS.ProcessEnv);
     expect(provider).toBe("aws");
     expect(env.AEGIS_MASTER_KEK).toBe(KEK_HEX);
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.url).toBe("https://kms.us-east-1.amazonaws.com/");
+    expect(calls[0]!.headers["x-amz-target"]).toBe("TrentService.Decrypt");
+    expect(calls[0]!.headers.authorization).toMatch(
+      /^AWS4-HMAC-SHA256 Credential=AKIDTEST\/\d{8}\/us-east-1\/kms\/aws4_request, SignedHeaders=content-type;host;x-amz-content-sha256;x-amz-date;x-amz-target, Signature=[0-9a-f]{64}$/
+    );
   });
 
   it("wraps the KEK back into an envelope (operator flow)", async () => {
@@ -134,7 +136,7 @@ describe("KMS-wrapped Master KEK (auto-unseal)", () => {
       AEGIS_KMS_VAULT_TOKEN: "hvs-token",
     };
     await expect(resolveMasterKekFromEnv(env as NodeJS.ProcessEnv)).rejects.toThrow(
-      /not a 64-hex-char KEK/
+      /not a 64-hex-char key/
     );
   });
 
