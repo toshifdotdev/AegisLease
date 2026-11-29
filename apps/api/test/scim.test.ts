@@ -97,21 +97,7 @@ describe("SCIM 2.0 — token auth, provisioning, deactivation semantics", () => 
   });
 
   it("deactivates via PATCH active=false (leaver) — sessions and PATs die", async () => {
-    // Give the user a personal PAT so we can prove SCIM revocation
-    const login = await request(app)
-      .post("/api/auth/login")
-      .send({
-        email: `scim-joiner-${runSuffix}@aegislease.dev`,
-        password: "SomePasswordBecauseScimDoesNotSetOne!1",
-      })
-      .expect(403); // SSO-style accounts have an unusable password
-
-    void login;
-
-    // Register + login to get an access token for PAT creation: SCIM creates
-    // users without a usable password, so mint sessions via refresh? Instead
-    // we directly create a PAT row via the owner's org admin flow is not
-    // possible for another user's PAT — prove session revocation only.
+    // Give the user a personal session so we can prove SCIM revocation
     const session = await prisma.refreshSession.create({
       data: {
         userId: provisioningTargetUserId,

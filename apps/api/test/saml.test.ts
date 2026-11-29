@@ -397,7 +397,7 @@ describe("SAML 2.0 SP — config, metadata, signed login initiation, ACS validat
       .set("Authorization", `Bearer ${ownerToken}`)
       .expect(200);
     expect(config.body.configured).toBe(true);
-    expect(config.body.certificateFingerprint).toMatch(/^[0-9A-F:]{59}$/);
+    expect(config.body.certificateFingerprint).toMatch(/^([0-9A-F]{2}:){31}[0-9A-F]{2}$/);
 
     const metadata = await request(app)
       .get(`/api/auth/saml/${orgId}/metadata`)
