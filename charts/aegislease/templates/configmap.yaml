@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-config
+  labels:
+    {{- include "aegislease.labels" . | nindent 4 }}
+data:
+  NODE_ENV: "production"
+  AEGIS_KEK_VERSION: {{ .Values.config.AEGIS_KEK_VERSION | quote }}
+  APP_BASE_URL: {{ .Values.config.APP_BASE_URL | quote }}
+  CORS_ORIGIN: {{ .Values.config.CORS_ORIGIN | quote }}
+  AEGIS_RATE_LIMIT_FAIL_MODE: {{ .Values.config.AEGIS_RATE_LIMIT_FAIL_MODE | quote }}
+  DATABASE_URL: {{ .Values.config.DATABASE_URL | quote }}
+  SANDBOX_TARGET_DATABASE_URL: {{ .Values.config.SANDBOX_TARGET_DATABASE_URL | quote }}
+  REDIS_URL: {{ .Values.config.REDIS_URL | quote }}

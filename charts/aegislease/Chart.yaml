@@ -1,0 +1,17 @@
+apiVersion: v2
+name: aegislease
+description: >-
+  AegisLease — Zero-Trust Secret Vault & Ephemeral PostgreSQL/API Credential
+  Lease Broker. Deploys the API, web dashboard, Vault + Sandbox PostgreSQL,
+  Redis, and a pre-upgrade Prisma migration job.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+home: https://github.com/toshifdotdev/AegisLease
+keywords:
+  - secrets
+  - vault
+  - zero-trust
+  - credential-leasing
+maintainers:
+  - name: AegisLease

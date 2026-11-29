@@ -1,0 +1,36 @@
+# Pre-install / pre-upgrade one-shot: pushes the Prisma schema to the Vault DB.
+# Uses the migrate image built from the API Dockerfile's `build` stage (it
+# carries the full node_modules incl. the Prisma CLI).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .Release.Name }}-migrate
+  labels:
+    {{- include "aegislease.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "0"
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: 3
+  template:
+    metadata:
+      labels:
+        app: {{ .Release.Name }}-migrate
+        {{- include "aegislease.labels" . | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: migrate
+          image: "{{ .Values.migrateImage.repository }}:{{ .Values.migrateImage.tag }}"
+          command:
+            - sh
+            - -c
+            - npx --workspace=@aegislease/api prisma db push --skip-generate
+          env:
+            - name: DATABASE_URL
+              value: {{ .Values.config.DATABASE_URL | quote }}
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi

@@ -1,0 +1,100 @@
+# ── Images ────────────────────────────────────────────────────────────────────
+# Build & push two images from the repo before installing:
+#   docker build -f apps/api/Dockerfile                    -t <repo>/aegislease-api:1.0.0 .
+#   docker build -f apps/api/Dockerfile --target build     -t <repo>/aegislease-api-migrate:1.0.0 .
+#   docker build -f apps/web/Dockerfile \
+#     --build-arg NEXT_PUBLIC_API_URL=https://api.example.com \
+#     -t <repo>/aegislease-web:1.0.0 .
+# The migrate image is built from the `build` stage so it carries the Prisma CLI.
+image:
+  repository: ghcr.io/toshifdotdev/aegislease-api
+  tag: "1.0.0"
+  pullPolicy: IfNotPresent
+
+migrateImage:
+  repository: ghcr.io/toshifdotdev/aegislease-api-migrate
+  tag: "1.0.0"
+
+webImage:
+  repository: ghcr.io/toshifdotdev/aegislease-web
+  tag: "1.0.0"
+  pullPolicy: IfNotPresent
+
+# ── API ───────────────────────────────────────────────────────────────────────
+api:
+  replicaCount: 2          # stateless — scale horizontally behind the ingress
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi
+
+web:
+  replicaCount: 1
+  resources:
+    requests:
+      cpu: 200m
+      memory: 512Mi
+    limits:
+      cpu: 500m
+      memory: 1Gi
+
+# ── Credentials (REQUIRED) ────────────────────────────────────────────────────
+# Option A (default): the chart creates a Secret from these values — supply
+#   REAL values (the API refuses to boot in production on dev defaults).
+# Option B: set createSecret=false and existingSecret=<name> to bring your own
+#   Secret (keys: AEGIS_MASTER_KEK, JWT_SECRET, RESEND_API_KEY).
+credentials:
+  createSecret: true
+  existingSecret: ""
+  AEGIS_MASTER_KEK: ""   # 64 hex chars — node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
+  JWT_SECRET: ""         # 64+ random chars
+  RESEND_API_KEY: ""
+
+# ── Non-secret configuration ──────────────────────────────────────────────────
+config:
+  AEGIS_KEK_VERSION: "1"
+  APP_BASE_URL: "http://localhost:3000"
+  CORS_ORIGIN: "http://localhost:3000"
+  AEGIS_RATE_LIMIT_FAIL_MODE: "open"
+  DATABASE_URL: "postgresql://aegis_vault:aegis_vault_dev@{{ .Release.Name }}-vault-db:5432/aegislease_vault?schema=public"
+  SANDBOX_TARGET_DATABASE_URL: "postgresql://aegis_admin:aegis_admin_dev@{{ .Release.Name }}-sandbox-db:5432/aegislease_sandbox"
+  REDIS_URL: "redis://{{ .Release.Name }}-redis:6379"
+
+# ── In-cluster databases ──────────────────────────────────────────────────────
+# Disable both for production and point config.DATABASE_URL /
+# SANDBOX_TARGET_DATABASE_URL at managed PostgreSQL (see docs/HIGH_AVAILABILITY.md).
+vaultDb:
+  enabled: true
+  storage: 10Gi
+  password: aegis_vault_dev   # must match the password embedded in config.DATABASE_URL
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+
+sandboxDb:
+  enabled: true
+  storage: 5Gi
+  password: aegis_admin_dev   # must match the password embedded in config.SANDBOX_TARGET_DATABASE_URL
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+
+redis:
+  enabled: true
+  storage: 5Gi
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+
+# ── Ingress (optional) ────────────────────────────────────────────────────────
+ingress:
+  enabled: false
+  className: ""
+  host: aegislease.example.com
+  annotations: {}

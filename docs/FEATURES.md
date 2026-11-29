@@ -156,9 +156,19 @@ _(branch `agentic-vault`)_
 - **`aegis_proxy_call` MCP tool** — agents call third-party APIs (OpenAI, Stripe, ...) through the scoped proxy: AegisLease injects the vault-stored credential **server-side**; the agent's conversation only ever sees the upstream response. Lease caching mints/reuses one proxy lease per (project, env, secret, upstream), re-minting transparently on expiry; optional `agentId` attributes spend to a registered identity. Verified in CI: the tool output contains the upstream answer and **never** the API key.
   **Why:** without this, an AI agent that needs to call OpenAI must hold `sk_live_...` in plaintext config/context — readable by the model, exfiltratable via prompt injection, and impossible to revoke selectively. With it, the key stays in the vault behind the Lua firewall (method/path allowlists, quota, dead-man switch, spend cap).
 
+## Kubernetes Self-Hosting & HA (P3 triage — "needed now" tier)
+
+_(branch `agentic-vault`)_
+
+- **Helm chart (`charts/aegislease`)** — full K8s deployment of the stack: Vault + Sandbox PostgreSQL StatefulSets (PVCs), Redis (AOF), a **pre-install/pre-upgrade Prisma migration Job** (built from the API Dockerfile's `build` stage, which carries the Prisma CLI), the API Deployment (**2 replicas, rolling updates with `maxUnavailable: 0`**, readiness/liveness probes on `/api/health`, **PodDisruptionBudget**), the web dashboard, and an optional Ingress routing `/api` to the API and `/` to the web. Credentials via a chart-managed Secret or bring-your-own (ExternalSecrets/SealedSecrets compatible); in-chart databases can be disabled in favor of managed PostgreSQL/Redis.
+  **Why:** self-hosting previously meant docker compose — anyone running Kubernetes had to hand-write YAML for the whole stack, which is exactly the friction that makes people skip self-hosting (and stay on inferior managed tools). **Without it:** a K8s team evaluating AegisLease stalls at deployment, the first step of the evaluation. **With it:** `helm install` one command, production knobs (managed DB mode, BYO-Secret, API scaling) documented.
+- **`docs/HIGH_AVAILABILITY.md`** — where state lives and what's safe to lose, the reference architecture (stateless API replicas + managed PostgreSQL PITR + Redis), zero-downtime deploy flow (additive pre-upgrade migrations + SIGTERM draining + rolling `maxUnavailable: 0` + PDB), a failure-modes table, and a scaling checklist (per-process metrics scraping, PgBouncer, `fail-closed` posture).
+  **Why:** "is this production-ready?" is the first enterprise question, and the answer must be a runbook, not vibes. **Without it:** every deploy is a white-knuckle event and a DB failover is a recovery project instead of a 15-minute verified restore. **With it:** HA is achieved through *architecture that already exists* — stateless API replicas, Redis with acceptable-by-design loss, managed Postgres with PITR — documented instead of hand-waved.
+
 ## Roadmap (tracked separately — see PR descriptions)
 
 - Remaining P0: billing wiring (Dodo Payments — other lane), JIT/webhook/2FA dashboard UI (frontend lane).
 - Remaining P1: OIDC SSO + WebAuthn/passkeys (need login-UI work, frontend lane), Slack/PagerDuty alert channels, cloud importers (AWS SM/Doppler/Vault).
+- P3 triage: Helm chart + HA guide built now (needed-now tier); OIDC→SAML→SCIM, Terraform provider, K8s operator, KMS-wrapped KEK deferred to demand gates; i18n/multi-region skipped until explicit demand.
 - P2 complete. Possible future expansions: MCP sampling/resources surface, per-agent budget alerts, registry-scoped service tokens.
 - Post-launch: OIDC SSO, folders/tags/search, Node SDK + GitHub Action, importers, SIEM export, MCP-native agent leasing, verified secret rotation with auto-rollback, Terraform provider, k8s operator.

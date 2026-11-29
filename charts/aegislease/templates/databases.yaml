@@ -1,0 +1,185 @@
+{{- if .Values.vaultDb.enabled }}
+# Vault PostgreSQL — tenants, encrypted secrets, audit chain.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ .Release.Name }}-vault-db
+  labels:
+    {{- include "aegislease.labels" . | nindent 4 }}
+    app.kubernetes.io/component: vault-db
+spec:
+  serviceName: {{ .Release.Name }}-vault-db
+  replicas: 1
+  selector:
+    matchLabels:
+      app: {{ .Release.Name }}-vault-db
+  template:
+    metadata:
+      labels:
+        app: {{ .Release.Name }}-vault-db
+        {{- include "aegislease.labels" . | nindent 8 }}
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          ports:
+            - containerPort: 5432
+          env:
+            - name: POSTGRES_USER
+              value: aegis_vault
+            - name: POSTGRES_DB
+              value: aegislease_vault
+            - name: POSTGRES_PASSWORD
+              value: {{ .Values.vaultDb.password | quote }}
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "aegis_vault", "-d", "aegislease_vault"]
+            initialDelaySeconds: 5
+          resources:
+            {{- toYaml .Values.vaultDb.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: {{ .Values.vaultDb.storage }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-vault-db
+  labels:
+    {{- include "aegislease.labels" . | nindent 4 }}
+spec:
+  selector:
+    app: {{ .Release.Name }}-vault-db
+  ports:
+    - port: 5432
+{{- end }}
+{{- if .Values.sandboxDb.enabled }}
+---
+# Sandbox PostgreSQL — target for ephemeral lease roles.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ .Release.Name }}-sandbox-db
+  labels:
+    {{- include "aegislease.labels" . | nindent 4 }}
+    app.kubernetes.io/component: sandbox-db
+spec:
+  serviceName: {{ .Release.Name }}-sandbox-db
+  replicas: 1
+  selector:
+    matchLabels:
+      app: {{ .Release.Name }}-sandbox-db
+  template:
+    metadata:
+      labels:
+        app: {{ .Release.Name }}-sandbox-db
+        {{- include "aegislease.labels" . | nindent 8 }}
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          ports:
+            - containerPort: 5432
+          env:
+            - name: POSTGRES_USER
+              value: aegis_admin
+            - name: POSTGRES_DB
+              value: aegislease_sandbox
+            - name: POSTGRES_PASSWORD
+              value: {{ .Values.sandboxDb.password | quote }}
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "aegis_admin", "-d", "aegislease_sandbox"]
+            initialDelaySeconds: 5
+          resources:
+            {{- toYaml .Values.sandboxDb.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: {{ .Values.sandboxDb.storage }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-sandbox-db
+  labels:
+    {{- include "aegislease.labels" . | nindent 4 }}
+spec:
+  selector:
+    app: {{ .Release.Name }}-sandbox-db
+  ports:
+    - port: 5432
+{{- end }}
+{{- if .Values.redis.enabled }}
+---
+# Redis — rate limiting, burn links, proxy firewall, reaper queue, SSE fan-out.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ .Release.Name }}-redis
+  labels:
+    {{- include "aegislease.labels" . | nindent 4 }}
+    app.kubernetes.io/component: redis
+spec:
+  serviceName: {{ .Release.Name }}-redis
+  replicas: 1
+  selector:
+    matchLabels:
+      app: {{ .Release.Name }}-redis
+  template:
+    metadata:
+      labels:
+        app: {{ .Release.Name }}-redis
+        {{- include "aegislease.labels" . | nindent 8 }}
+    spec:
+      containers:
+        - name: redis
+          image: redis:7-alpine
+          command: ["redis-server", "--appendonly", "yes"]
+          ports:
+            - containerPort: 6379
+          readinessProbe:
+            exec:
+              command: ["redis-cli", "ping"]
+            initialDelaySeconds: 3
+          resources:
+            {{- toYaml .Values.redis.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: {{ .Values.redis.storage }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-redis
+  labels:
+    {{- include "aegislease.labels" . | nindent 4 }}
+spec:
+  selector:
+    app: {{ .Release.Name }}-redis
+  ports:
+    - port: 6379
+{{- end }}
