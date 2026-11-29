@@ -1,0 +1,392 @@
+import crypto from "node:crypto";
+import http from "node:http";
+import { Client } from "pg";
+import request from "supertest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createApp } from "../src/app";
+import { env } from "../src/config/env";
+import { prisma } from "../src/config/prisma";
+import { redis } from "../src/config/redis";
+import { AegisApiClient } from "@aegislease/sdk";
+import {
+  createMcpMessageHandler,
+} from "@aegislease/mcp-server";
+import { reapMissedHeartbeatLeases } from "../src/modules/reaper/reaper.queue";
+import { reapOrRevokeLease } from "../src/modules/leases/lease.service";
+import { leaseReaperQueue } from "../src/modules/reaper/reaper.queue";
+
+const app = createApp();
+
+describe("Agentic vault — MCP server, verified rotation, dead-man proxies, usage, honey burns", () => {
+  const runSuffix = Date.now().toString(36);
+  let server: http.Server;
+  let ownerToken = "";
+  let ownerPat = "";
+  let orgId = "";
+  let projectId = "";
+
+  let mockUpstream!: http.Server;
+  let mockUpstreamUrl = "";
+
+  beforeAll(async () => {
+    await new Promise<void>((resolve) => {
+      server = app.listen(0, () => resolve());
+    });
+
+    mockUpstream = http.createServer((_req, res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ ok: true, model: "agentic-mock" }));
+    });
+    await new Promise<void>((resolve) => {
+      mockUpstream.listen(0, () => {
+        const addr = mockUpstream.address();
+        if (addr && typeof addr === "object") {
+          mockUpstreamUrl = `http://127.0.0.1:${addr.port}`;
+        }
+        resolve();
+      });
+    });
+
+    const reg = await request(app)
+      .post("/api/auth/register")
+      .send({
+        email: `agentic-owner-${runSuffix}@aegislease.dev`,
+        password: "UniqueAgenticPass88!",
+        name: "Agentic Owner",
+        organizationName: `AgenticOrg-${runSuffix}`,
+      })
+      .expect(201);
+    ownerToken = reg.body.accessToken;
+    orgId = reg.body.organization.id;
+
+    await prisma.organization.update({
+      where: { id: orgId },
+      data: { planTier: "SHIELD" },
+    });
+
+    const proj = await request(app)
+      .post("/api/projects")
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .send({ organizationId: orgId, name: `agentic-${runSuffix}` })
+      .expect(201);
+    projectId = proj.body.id;
+
+    const pat = await request(app)
+      .post(`/api/orgs/${orgId}/tokens`)
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .send({ name: "agentic-mcp-cli", expiresInDays: 30 })
+      .expect(201);
+    ownerPat = pat.body.rawToken as string;
+  });
+
+  afterAll(async () => {
+    // Drop the dedicated rotation admin role created for the rotation test.
+    const cleanup = new Client({ connectionString: env.SANDBOX_TARGET_DATABASE_URL });
+    try {
+      await cleanup.connect();
+      await cleanup.query(`DROP ROLE IF EXISTS rot_admin_${runSuffix};`);
+    } catch {
+      // sandbox may not be reachable in some environments — ignore
+    } finally {
+      await cleanup.end().catch(() => undefined);
+    }
+
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await new Promise<void>((resolve) => mockUpstream.close(() => resolve()));
+    const keys = await redis.keys("aegis:proxy:lease-index:*");
+    if (keys.length > 0) await redis.del(...keys);
+    await leaseReaperQueue.close();
+    await redis.quit();
+    await prisma.$disconnect();
+  });
+
+  it("rotates a database target credential with test-then-commit verification", async () => {
+    // Dedicated admin role so the shared sandbox credential is untouched.
+    const bootstrap = new Client({ connectionString: env.SANDBOX_TARGET_DATABASE_URL });
+    await bootstrap.connect();
+    const oldPassword = `Old-${crypto.randomBytes(12).toString("base64url")}`;
+    const newPassword = `New-${crypto.randomBytes(12).toString("base64url")}`;
+    await bootstrap.query(
+      `CREATE ROLE rot_admin_${runSuffix} WITH LOGIN PASSWORD ${JSON.stringify(
+        oldPassword
+      )};`
+    );
+    await bootstrap.end().catch(() => undefined);
+
+    const targetUrl = env.SANDBOX_TARGET_DATABASE_URL.replace(
+      /\/\/([^:]+):([^@]+)@/,
+      `//rot_admin_${runSuffix}:${oldPassword}@`
+    );
+    const target = await request(app)
+      .post(`/api/projects/${projectId}/db-targets`)
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .send({ name: `rotatable-${runSuffix}`, adminConnectionUrl: targetUrl })
+      .expect(201);
+
+    // Sanity: the ORIGINAL credential connects.
+    const before = new Client({ connectionString: targetUrl, connectionTimeoutMillis: 5000 });
+    await before.connect();
+    await before.query("SELECT 1;");
+    await before.end();
+
+    // Rotate — verified inside the endpoint.
+    const rotated = await request(app)
+      .post(`/api/projects/${projectId}/db-targets/${target.body.id}/rotate`)
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .expect(200);
+    expect(rotated.body.rotated).toBe(true);
+
+    // The OLD credential must now be rejected…
+    const oldClient = new Client({ connectionString: targetUrl, connectionTimeoutMillis: 5000 });
+    await expect(oldClient.connect()).rejects.toThrow();
+    await oldClient.end().catch(() => undefined);
+
+    // …and the NEW stored credential must work.
+    const updated = await prisma.databaseTarget.findUniqueOrThrow({
+      where: { id: target.body.id },
+    });
+    const { decryptSecret } = await import("../src/modules/crypto/envelope");
+    const storedUrl = decryptSecret(
+      {
+        ciphertext: updated.ciphertext,
+        iv: updated.iv,
+        authTag: updated.authTag,
+        encryptedDek: updated.encryptedDek,
+        dekIv: updated.dekIv,
+        dekAuthTag: updated.dekAuthTag,
+        kekVersion: updated.kekVersion,
+      },
+      env.AEGIS_MASTER_KEK
+    );
+    expect(storedUrl).toContain(newPassword);
+    const newClient = new Client({ connectionString: storedUrl, connectionTimeoutMillis: 5000 });
+    await newClient.connect();
+    await newClient.query("SELECT 1;");
+    await newClient.end();
+
+    // Rotation is audited.
+    const auditEntry = await prisma.auditLog.findFirst({
+      where: { action: "DB_TARGET_ROTATED", targetId: target.body.id },
+    });
+    expect(auditEntry).not.toBeNull();
+  });
+
+  it("supports the Dead-Man's Switch on scoped proxy leases (agent dies → token dies)", async () => {
+    await request(app)
+      .post("/api/secrets")
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .send({
+        projectId,
+        environment: "dev",
+        key: "AGENTIC_UPSTREAM_KEY",
+        value: "sk_live_agentic_upstream_key",
+      })
+      .expect(201);
+
+    const proxyRes = await request(app)
+      .post("/api/leases/scoped-proxy")
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .send({
+        projectId,
+        environment: "dev",
+        secretKey: "AGENTIC_UPSTREAM_KEY",
+        upstreamBaseUrl: mockUpstreamUrl,
+        headerName: "Authorization",
+        headerPrefix: "Bearer ",
+        maxRequests: 20,
+        ttlSeconds: 600,
+        heartbeatIntervalSeconds: 5,
+        issuedTo: "agent:runaway-agent",
+      })
+      .expect(201);
+    const proxyToken = proxyRes.body.proxy.proxyToken as string;
+    const leaseId = proxyRes.body.lease.id as string;
+
+    // A proxied call works while the agent is alive…
+    await request(app)
+      .post(`/api/proxy/${proxyToken}/v1/chat/completions`)
+      .send({ model: "gpt-x" })
+      .expect(200);
+
+    // …but the agent crashed and stopped heartbeating 3 intervals ago.
+    await prisma.lease.update({
+      where: { id: leaseId },
+      data: { lastHeartbeatAt: new Date(Date.now() - 16_000) },
+    });
+    const reaped = await reapMissedHeartbeatLeases(reapOrRevokeLease);
+    expect(reaped).toBeGreaterThanOrEqual(1);
+
+    // The proxy token is dead even though its quota and TTL are not spent.
+    await request(app)
+      .post(`/api/proxy/${proxyToken}/v1/chat/completions`)
+      .send({ model: "gpt-x" })
+      .expect(403);
+
+    const lease = await prisma.lease.findUniqueOrThrow({ where: { id: leaseId } });
+    expect(lease.status).toBe("REVOKED");
+    expect(lease.revocationReason).toBe("heartbeat_missed_deadman_switch");
+  });
+
+  it("tracks proxy usage per lease and aggregates it per agent", async () => {
+    const proxyRes = await request(app)
+      .post("/api/leases/scoped-proxy")
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .send({
+        projectId,
+        environment: "dev",
+        secretKey: "AGENTIC_UPSTREAM_KEY",
+        upstreamBaseUrl: mockUpstreamUrl,
+        headerName: "Authorization",
+        headerPrefix: "Bearer ",
+        maxRequests: 5,
+        ttlSeconds: 600,
+        issuedTo: "agent:spending-agent",
+      })
+      .expect(201);
+    const proxyToken = proxyRes.body.proxy.proxyToken as string;
+    const leaseId = proxyRes.body.lease.id as string;
+
+    for (let i = 0; i < 2; i++) {
+      await request(app)
+        .post(`/api/proxy/${proxyToken}/v1/chat/completions`)
+        .send({ model: "gpt-x" })
+        .expect(200);
+    }
+
+    const usage = await request(app)
+      .get(`/api/leases/${leaseId}/usage`)
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .expect(200);
+    expect(usage.body).toMatchObject({
+      leaseId,
+      issuedTo: "agent:spending-agent",
+      usedRequests: 2,
+      remainingRequests: 3,
+      maxRequests: 5,
+    });
+
+    const report = await request(app)
+      .get(`/api/projects/${projectId}/agent-usage`)
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .expect(200);
+    const spendingAgent = report.body.agents.find(
+      (a: { issuedTo: string }) => a.issuedTo === "agent:spending-agent"
+    );
+    expect(spendingAgent).toBeDefined();
+    expect(spendingAgent.totalUsed).toBe(2);
+    expect(spendingAgent.activeLeases).toBe(1);
+  });
+
+  it("arms honey-burn links: reveal succeeds but raises a CRITICAL canary event", async () => {
+    const honey = await request(app)
+      .post("/api/burn")
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .send({
+        payload: "BAIT_ROOT_PASSWORD=looks-real-but-is-a-tripwire",
+        ttlSeconds: 600,
+        label: "staging-db-creds (shared in DM)",
+        honey: { projectId, autoKillSwitch: false },
+      })
+      .expect(201);
+
+    const consumed = await request(app)
+      .post(`/api/burn/${honey.body.token}/consume`)
+      .expect(200);
+    // The payload is revealed normally — the intruder suspects nothing.
+    expect(consumed.body.payload).toBe("BAIT_ROOT_PASSWORD=looks-real-but-is-a-tripwire");
+
+    // …but the ledger raised the CRITICAL canary on the baited project.
+    const canaryEntry = await prisma.auditLog.findFirst({
+      where: { action: "CANARY_TRIGGERED", projectId, actor: { contains: "intruder:" } },
+      orderBy: { sequence: "desc" },
+    });
+    expect(canaryEntry).not.toBeNull();
+    const meta = canaryEntry!.metadata as { vector?: string };
+    expect(meta.vector).toBe("honey-burn-link");
+
+    // Replay is still a plain burn (single-use semantics intact).
+    await request(app).post(`/api/burn/${honey.body.token}/consume`).expect(410);
+  });
+
+  it("honey-burn with autoKillSwitch fires the project kill switch on reveal", async () => {
+    const honey = await request(app)
+      .post("/api/burn")
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .send({
+        payload: "BAIT_KILL_SWITCH_TRIGGER=stolen-credentials-in-use",
+        ttlSeconds: 600,
+        honey: { projectId, autoKillSwitch: true },
+      })
+      .expect(201);
+
+    await request(app).post(`/api/burn/${honey.body.token}/consume`).expect(200);
+
+    const killSwitch = await prisma.auditLog.findFirst({
+      where: { action: "KILL_SWITCH_TRIGGERED", projectId, actor: "system:honey-burn-tripwire" },
+      orderBy: { sequence: "desc" },
+    });
+    expect(killSwitch).not.toBeNull();
+  });
+
+  it("exposes the MCP protocol: tools/list and tools/call over JSON-RPC", async () => {
+    const client = new AegisApiClient({
+      apiUrl: `http://127.0.0.1:${
+        (server.address() as { port: number }).port
+      }`,
+      apiToken: ownerPat,
+    });
+    const handleMessage = createMcpMessageHandler(client);
+
+    const init = (await handleMessage({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: {},
+    })) as { result: { protocolVersion: string; serverInfo: { name: string } } };
+    expect(init.result.protocolVersion).toBe("2024-11-05");
+    expect(init.result.serverInfo.name).toBe("aegislease-mcp");
+
+    // Notifications produce no response.
+    expect(await handleMessage({ jsonrpc: "2.0", method: "notifications/initialized" })).toBeNull();
+
+    const tools = (await handleMessage({
+      jsonrpc: "2.0",
+      id: 2,
+      method: "tools/list",
+    })) as { result: { tools: Array<{ name: string }> } };
+    const names = tools.result.tools.map((t) => t.name);
+    expect(names).toContain("aegis_lease_database");
+    expect(names).toContain("aegis_revoke_lease");
+    expect(names).toContain("aegis_list_secret_keys");
+    expect(names).toContain("aegis_share_burn_link");
+
+    const whoami = (await handleMessage({
+      jsonrpc: "2.0",
+      id: 3,
+      method: "tools/call",
+      params: { name: "aegis_whoami", arguments: {} },
+    })) as { result: { content: Array<{ text: string }> } };
+    expect(whoami.result.content[0]!.text).toContain(`agentic-owner-${runSuffix}@aegislease.dev`);
+
+    const secretKeys = (await handleMessage({
+      jsonrpc: "2.0",
+      id: 4,
+      method: "tools/call",
+      params: {
+        name: "aegis_list_secret_keys",
+        arguments: { projectId, environment: "dev" },
+      },
+    })) as { result: { content: Array<{ text: string }> } };
+    expect(secretKeys.result.content[0]!.text).toContain("AGENTIC_UPSTREAM_KEY");
+    // Metadata only — no secret values in model context.
+    expect(secretKeys.result.content[0]!.text).not.toContain("sk_live_agentic_upstream_key");
+
+    const unknown = (await handleMessage({
+      jsonrpc: "2.0",
+      id: 5,
+      method: "tools/call",
+      params: { name: "aegis_does_not_exist", arguments: {} },
+    })) as { error: { code: number } };
+    expect(unknown.error.code).toBe(-32602);
+  });
+});

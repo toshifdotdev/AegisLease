@@ -1,8 +1,11 @@
 import crypto from "node:crypto";
 import type { CreateBurnLinkInput, SecretEnvelope } from "@aegislease/shared";
+import { prisma } from "../../config/prisma";
 import { redis } from "../../config/redis";
 import { HttpError } from "../../utils/http-error";
 import { recordAuditEvent } from "../audit/audit.service";
+import { dispatchProjectWebhooks } from "../webhooks/webhook.service";
+import { executeProjectKillSwitchInternal } from "../leases/lease.service";
 import {
   assertOrgRole,
   type AuthenticatedPrincipal,
@@ -20,6 +23,11 @@ interface StoredBurnPayload {
   tokenPrefix: string;
   createdAt: string;
   expiresAt: string;
+  honey?: {
+    projectId: string;
+    organizationId: string;
+    autoKillSwitch: boolean;
+  } | null;
 }
 
 function getBurnRedisKey(rawToken: string): string {
@@ -41,6 +49,28 @@ export async function createBurnLink(
     organizationId = input.organizationId;
   }
 
+  // Honey-burn links are deliberate tripwires: creating one requires an
+  // authenticated ADMIN of the baited project, otherwise anyone could fire
+  // a kill switch against a project they do not own.
+  let honey: StoredBurnPayload["honey"] = null;
+  if (input.honey) {
+    if (!principal) {
+      throw new HttpError(401, "Honey-burn links require authentication", "UNAUTHORIZED");
+    }
+    const baitProject = await prisma.project.findUnique({
+      where: { id: input.honey.projectId },
+    });
+    if (!baitProject) {
+      throw new HttpError(404, "Bait project not found", "NOT_FOUND");
+    }
+    await assertOrgRole(principal, baitProject.organizationId, "ADMIN");
+    honey = {
+      projectId: baitProject.id,
+      organizationId: baitProject.organizationId,
+      autoKillSwitch: input.honey.autoKillSwitch,
+    };
+  }
+
   const rawToken = `brn_${crypto.randomBytes(24).toString("base64url")}`;
   const tokenPrefix = rawToken.slice(0, 12);
   const activeKek = keyring.getActiveKek();
@@ -60,6 +90,7 @@ export async function createBurnLink(
     tokenPrefix,
     createdAt: createdAt.toISOString(),
     expiresAt: expiresAt.toISOString(),
+    honey,
   };
 
   await redis.set(
@@ -147,8 +178,44 @@ export async function consumeBurnLink(rawToken: string, consumerIp = "unknown") 
     metadata: {
       label: stored.label,
       burnedAt: new Date().toISOString(),
+      honey: stored.honey ? true : undefined,
     },
   });
+
+  // Honey-burn tripwire: revealing the bait raises a CRITICAL canary event —
+  // the payload is still delivered so the intruder does not suspect the trap.
+  if (stored.honey) {
+    await recordAuditEvent({
+      organizationId: stored.honey.organizationId,
+      projectId: stored.honey.projectId,
+      actor: `intruder:${consumerIp}`,
+      action: "CANARY_TRIGGERED",
+      targetId: stored.tokenPrefix,
+      metadata: {
+        severity: "CRITICAL",
+        vector: "honey-burn-link",
+        consumerIp,
+        label: stored.label,
+        autoKillSwitch: stored.honey.autoKillSwitch,
+      },
+    });
+
+    dispatchProjectWebhooks(stored.honey.projectId, "CANARY_TRIGGERED", {
+      severity: "CRITICAL",
+      vector: "honey-burn-link",
+      tokenPrefix: stored.tokenPrefix,
+      consumerIp,
+    }).catch(() => undefined);
+
+    if (stored.honey.autoKillSwitch) {
+      await executeProjectKillSwitchInternal(
+        stored.honey.projectId,
+        stored.honey.organizationId,
+        "system:honey-burn-tripwire",
+        `honey_burn_link_consumed:${stored.tokenPrefix}`
+      );
+    }
+  }
 
   return {
     payload: plaintext,

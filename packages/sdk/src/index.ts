@@ -173,6 +173,42 @@ export class AegisApiClient {
     }).then(() => undefined);
   }
 
+  public listOrgProjects(
+    orgId: string
+  ): Promise<{ projects: Array<{ id: string; name: string; environments?: Array<{ id: string; name: string }> }> }> {
+    return this.requestJson("GET", `/api/orgs/${orgId}/projects`);
+  }
+
+  public listEnvironmentSecretMetadata(params: {
+    projectId: string;
+    environment: EnvironmentName;
+  }): Promise<{
+    secrets: Array<{
+      id: string;
+      key: string;
+      folder: string | null;
+      tags: string[];
+      currentVersion: number;
+    }>;
+    pagination: { total: number; offset: number; limit: number; hasMore: boolean };
+  }> {
+    return this.requestJson(
+      "GET",
+      `/api/projects/${params.projectId}/environments/${params.environment}/secrets`
+    );
+  }
+
+  public getLeaseUsage(leaseId: string): Promise<{
+    leaseId: string;
+    issuedTo: string | null;
+    status: string;
+    usedRequests: number | null;
+    remainingRequests: number | null;
+    maxRequests: number | null;
+  }> {
+    return this.requestJson("GET", `/api/leases/${leaseId}/usage`);
+  }
+
   public createBurnLink(params: {
     payload: string;
     ttlSeconds: number;

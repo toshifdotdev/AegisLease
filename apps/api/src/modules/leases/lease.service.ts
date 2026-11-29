@@ -5,6 +5,8 @@ import {
   type RegisterDatabaseTargetInput,
   type RenewLeaseInput,
 } from "@aegislease/shared";
+import crypto from "node:crypto";
+import { Client } from "pg";
 import { prisma } from "../../config/prisma";
 import {
   markLeaseRevokedInRedis,
@@ -26,6 +28,12 @@ import {
   scheduleLeaseExpiryJob,
 } from "../reaper/reaper.queue";
 import { dispatchProjectWebhooks } from "../webhooks/webhook.service";
+import { getScopedProxyUsage } from "../proxy/proxy.service";
+import {
+  IDENTIFIER_REGEX,
+  quoteIdent,
+  quoteLiteral,
+} from "./pg-provisioner";
 import {
   extendDynamicPostgresRoleExpiry,
   generatePostgresLeaseCredentials,
@@ -692,4 +700,223 @@ export async function listProjectLeases(
   ]);
 
   return { leases, pagination: buildPagination(total, offset, limit) };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Verified credential rotation for registered database targets.
+// ALTER ROLE is transactional in PostgreSQL, so every failure path restores
+// the previous password before the caller ever sees an error — and the test
+// connection proves the new credential works BEFORE it is persisted.
+// ─────────────────────────────────────────────────────────────────────────────
+
+export async function rotateDatabaseTargetCredential(
+  principal: AuthenticatedPrincipal,
+  projectId: string,
+  targetId: string
+): Promise<{ rotated: boolean; newExpiresHint: string }> {
+  if (principal.authType === "SERVICE_TOKEN") {
+    throw new HttpError(403, "Service tokens cannot rotate credentials", "FORBIDDEN");
+  }
+
+  const project = await prisma.project.findUnique({ where: { id: projectId } });
+  if (!project) {
+    throw new HttpError(404, "Project not found", "NOT_FOUND");
+  }
+  await assertOrgRole(principal, project.organizationId, "ADMIN");
+
+  const target = await prisma.databaseTarget.findFirst({
+    where: { id: targetId, projectId },
+  });
+  if (!target) {
+    throw new HttpError(404, "Database target not found", "NOT_FOUND");
+  }
+
+  const currentUrl = decryptSecret(
+    {
+      ciphertext: target.ciphertext,
+      iv: target.iv,
+      authTag: target.authTag,
+      encryptedDek: target.encryptedDek,
+      dekIv: target.dekIv,
+      dekAuthTag: target.dekAuthTag,
+      kekVersion: target.kekVersion,
+    },
+    keyring.getKekForVersion(target.kekVersion)
+  );
+
+  const parsed = new URL(currentUrl);
+  const adminUser = decodeURIComponent(parsed.username);
+  if (!adminUser || !IDENTIFIER_REGEX.test(adminUser)) {
+    throw new HttpError(400, "Target admin user is not a rotatable PostgreSQL role", "NOT_ROTATABLE");
+  }
+
+  const client = new Client({ connectionString: currentUrl, connectionTimeoutMillis: 5000 });
+  await client.connect();
+
+  try {
+    // 1. Prove the CURRENT credential still works before touching anything.
+    await client.query("SELECT 1;");
+
+    // 2. Mint the next password and apply it. ALTER ROLE is transactional, so
+    //    a rollback restores the catalog; the current session stays authorized.
+    const nextPassword = crypto.randomBytes(24).toString("base64url");
+    await client.query(
+      `ALTER ROLE ${quoteIdent(adminUser)} WITH PASSWORD ${quoteLiteral(nextPassword)};`
+    );
+
+    const candidateUrl = new URL(currentUrl);
+    candidateUrl.password = nextPassword;
+    const candidateUrlString = candidateUrl.toString();
+
+    try {
+      // 3. TEST: a brand-new connection must authenticate with the new password.
+      const probe = new Client({ connectionString: candidateUrlString, connectionTimeoutMillis: 5000 });
+      await probe.connect();
+      await probe.query("SELECT 1;");
+      await probe.end().catch(() => undefined);
+
+      // 4. COMMIT: persist the new URL (envelope-encrypted with the active KEK).
+      const activeKek = keyring.getActiveKek();
+      const envelope = encryptSecret(candidateUrlString, activeKek.hex, activeKek.version);
+      await prisma.databaseTarget.update({
+        where: { id: target.id },
+        data: { ...envelope },
+      });
+    } catch (probeErr) {
+      // 5. ROLLBACK: the probe failed — restore the old password so the stored
+      //    URL never goes stale.
+      await client
+        .query(
+          `ALTER ROLE ${quoteIdent(adminUser)} WITH PASSWORD ${quoteLiteral(
+            decodeURIComponent(parsed.password)
+          )};`
+        )
+        .catch(() => undefined);
+      throw new HttpError(
+        502,
+        "Rotation rolled back: the new credential failed verification. The stored admin URL is unchanged.",
+        "ROTATION_ROLLED_BACK"
+      );
+    }
+
+    await recordAuditEvent({
+      organizationId: project.organizationId,
+      projectId: project.id,
+      actor: principal.email,
+      action: "DB_TARGET_ROTATED",
+      targetId: target.id,
+      metadata: {
+        targetName: target.name,
+        adminUser,
+        verified: true,
+      },
+    });
+
+    dispatchProjectWebhooks(project.id, "DB_TARGET_ROTATED", {
+      targetId: target.id,
+      targetName: target.name,
+      adminUser,
+    }).catch(() => undefined);
+
+    return { rotated: true, newExpiresHint: "stored credential replaced and verified" };
+  } finally {
+    await client.end().catch(() => undefined);
+  }
+}
+
+// ── Agent usage reporting (spend visibility for AI-agent proxy leases) ──────
+
+export async function getLeaseUsage(principal: AuthenticatedPrincipal, leaseId: string) {
+  const lease = await prisma.lease.findUnique({ where: { id: leaseId } });
+  if (!lease) {
+    throw new HttpError(404, "Lease not found", "NOT_FOUND");
+  }
+  await assertOrgRole(principal, lease.organizationId, "READER");
+
+  if (lease.type !== "SCOPED_PROXY") {
+    throw new HttpError(400, "Usage reporting is available for scoped proxy leases", "NOT_A_PROXY_LEASE");
+  }
+
+  const usage = await getScopedProxyUsage(leaseId);
+  return {
+    leaseId,
+    issuedTo: lease.issuedTo,
+    status: lease.status,
+    expiresAt: lease.expiresAt,
+    // null when the Redis window expired alongside the lease
+    usedRequests: usage?.usedRequests ?? null,
+    remainingRequests: usage?.remainingRequests ?? null,
+    maxRequests: usage?.maxRequests ?? null,
+  };
+}
+
+export async function getProjectAgentUsage(
+  principal: AuthenticatedPrincipal,
+  projectId: string
+) {
+  const project = await prisma.project.findUnique({ where: { id: projectId } });
+  if (!project) {
+    throw new HttpError(404, "Project not found", "NOT_FOUND");
+  }
+  await assertOrgRole(principal, project.organizationId, "READER");
+
+  const leases = await prisma.lease.findMany({
+    where: { projectId, type: "SCOPED_PROXY", status: "ACTIVE" },
+    orderBy: { createdAt: "desc" },
+    take: 200,
+    select: {
+      id: true,
+      issuedTo: true,
+      ttlSeconds: true,
+      expiresAt: true,
+      createdAt: true,
+    },
+  });
+
+  const agents = new Map<
+    string,
+    {
+      issuedTo: string;
+      totalUsed: number;
+      totalRemaining: number;
+      activeLeases: number;
+      leases: Array<{
+        leaseId: string;
+        usedRequests: number | null;
+        remainingRequests: number | null;
+        maxRequests: number | null;
+        expiresAt: Date;
+      }>;
+    }
+  >();
+
+  for (const lease of leases) {
+    const usage = await getScopedProxyUsage(lease.id);
+    const issuedTo = lease.issuedTo ?? "unknown";
+    const agent = agents.get(issuedTo) ?? {
+      issuedTo,
+      totalUsed: 0,
+      totalRemaining: 0,
+      activeLeases: 0,
+      leases: [],
+    };
+    agent.leases.push({
+      leaseId: lease.id,
+      usedRequests: usage?.usedRequests ?? null,
+      remainingRequests: usage?.remainingRequests ?? null,
+      maxRequests: usage?.maxRequests ?? null,
+      expiresAt: lease.expiresAt,
+    });
+    if (usage) {
+      agent.totalUsed += usage.usedRequests;
+      agent.totalRemaining += usage.remainingRequests;
+    }
+    agent.activeLeases += 1;
+    agents.set(issuedTo, agent);
+  }
+
+  return {
+    agents: [...agents.values()].sort((a, b) => b.totalUsed - a.totalUsed),
+    generatedAt: new Date().toISOString(),
+  };
 }

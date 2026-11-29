@@ -3,7 +3,7 @@ import { Client } from "pg";
 import type { LeaseScope } from "@aegislease/shared";
 
 const ROLE_NAME_REGEX = /^lease_[a-z0-9]{12}$/;
-const IDENTIFIER_REGEX = /^[a-zA-Z_][a-zA-Z0-9_-]*$/;
+export const IDENTIFIER_REGEX = /^[a-zA-Z_][a-zA-Z0-9_-]*$/;
 // Session-level advisory lock key to serialize catalog ACL (pg_class.relacl) DDL mutations
 // across concurrent workers/Kill-Switch revocations and prevent Postgres XX000 tuple collisions.
 const DDL_ADVISORY_LOCK_KEY = 918273645;
@@ -18,14 +18,14 @@ export function generatePostgresLeaseCredentials(): {
   return { roleName, password };
 }
 
-function quoteIdent(identifier: string): string {
+export function quoteIdent(identifier: string): string {
   if (!IDENTIFIER_REGEX.test(identifier)) {
     throw new Error(`Unsafe PostgreSQL identifier rejected: "${identifier}"`);
   }
   return `"${identifier.replace(/"/g, '""')}"`;
 }
 
-function quoteLiteral(literal: string): string {
+export function quoteLiteral(literal: string): string {
   return `'${literal.replace(/'/g, "''")}'`;
 }
 

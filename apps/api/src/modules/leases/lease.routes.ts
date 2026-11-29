@@ -37,3 +37,18 @@ leaseRouter.post(
   requireAuth,
   asyncHandler(leaseController.handleTriggerProjectKillSwitch)
 );
+leaseRouter.post(
+  "/projects/:projectId/db-targets/:targetId/rotate",
+  requireAuth,
+  asyncHandler(leaseController.handleRotateDatabaseTarget)
+);
+leaseRouter.get(
+  "/leases/:leaseId/usage",
+  requireAuth,
+  asyncHandler(leaseController.handleLeaseUsage)
+);
+leaseRouter.get(
+  "/projects/:projectId/agent-usage",
+  requireAuth,
+  asyncHandler(leaseController.handleAgentUsage)
+);

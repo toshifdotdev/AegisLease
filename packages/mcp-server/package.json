@@ -1,0 +1,23 @@
+{
+  "name": "@aegislease/mcp-server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AegisLease MCP server — ephemeral credential leasing and burn links for AI agents over the Model Context Protocol",
+  "main": "./src/index.ts",
+  "bin": {
+    "aegislease-mcp": "./src/index.ts"
+  },
+  "scripts": {
+    "start": "tsx src/index.ts",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc"
+  },
+  "dependencies": {
+    "@aegislease/sdk": "*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.10",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2"
+  }
+}

@@ -102,3 +102,29 @@ export async function handleTriggerProjectKillSwitch(
   );
   res.json(result);
 }
+
+export async function handleRotateDatabaseTarget(req: Request, res: Response) {
+  const projectId = z.string().uuid().parse(req.params.projectId);
+  const targetId = z.string().uuid().parse(req.params.targetId);
+  const result = await leaseService.rotateDatabaseTargetCredential(
+    getRequiredPrincipal(req),
+    projectId,
+    targetId
+  );
+  res.json(result);
+}
+
+export async function handleLeaseUsage(req: Request, res: Response) {
+  const leaseId = z.string().uuid().parse(req.params.leaseId);
+  const result = await leaseService.getLeaseUsage(getRequiredPrincipal(req), leaseId);
+  res.json(result);
+}
+
+export async function handleAgentUsage(req: Request, res: Response) {
+  const projectId = z.string().uuid().parse(req.params.projectId);
+  const result = await leaseService.getProjectAgentUsage(
+    getRequiredPrincipal(req),
+    projectId
+  );
+  res.json(result);
+}

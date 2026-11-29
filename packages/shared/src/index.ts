@@ -149,6 +149,7 @@ export const AuditActionSchema = z.enum([
   "SECRET_REVEALED",
   "REFRESH_TOKEN_REUSE",
   "AUDIT_RETENTION_UPDATED",
+  "DB_TARGET_ROTATED",
 ]);
 export type AuditAction = z.infer<typeof AuditActionSchema>;
 
@@ -449,6 +450,9 @@ export const CreateScopedProxyLeaseSchema = z.object({
   allowedPathPrefixes: z.array(z.string().trim().min(1)).min(1).default(["/"]),
   ttlSeconds: z.number().int().min(10).max(604800).default(1800),
   issuedTo: z.string().trim().min(1).max(120).optional(),
+  // Dead-Man's Switch for agents: the lease (and its proxy token) is reaped
+  // when no heartbeat arrives for 3 consecutive intervals.
+  heartbeatIntervalSeconds: z.number().int().min(5).max(3600).optional(),
 });
 export type CreateScopedProxyLeaseInput = z.infer<
   typeof CreateScopedProxyLeaseSchema
@@ -540,5 +544,14 @@ export const CreateBurnLinkSchema = z.object({
   ttlSeconds: z.number().int().min(30).max(86400).default(900),
   label: z.string().trim().max(120).optional(),
   organizationId: z.string().uuid().optional(),
+  // Honey-burn link: the consume endpoint doubles as a canary tripwire —
+  // the payload is revealed normally, but the reveal raises a CRITICAL
+  // CANARY_TRIGGERED event and (optionally) fires the project kill switch.
+  honey: z
+    .object({
+      projectId: z.string().uuid(),
+      autoKillSwitch: z.boolean().default(true),
+    })
+    .optional(),
 });
 export type CreateBurnLinkInput = z.infer<typeof CreateBurnLinkSchema>;

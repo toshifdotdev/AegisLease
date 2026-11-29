@@ -5,7 +5,7 @@
 > the matching section below. Newest additions are marked with the branch or
 > release that delivered them.
 
-- Last updated: 2026-11-28 (`platform-integrations` branch — P1: token security, audit ops, folders/search, Node SDK, GitHub Action, breach screening, CRITICAL alerts)
+- Last updated: 2026-11-29 (`agentic-vault` branch — P2: MCP server for agents, verified credential rotation, proxy dead-man switch, agent usage reporting, honey-burn links)
 
 ---
 
@@ -123,8 +123,25 @@ _(branch `platform-integrations`)_
 - **CRITICAL-event email alerts** — canary trips, kill switches, and refresh-token reuse email every OWNER/ADMIN immediately (via Resend), suppressed 5 minutes per (org, action, target) so alert storms can't repeat.
   **Why:** a canary trip at 3 AM is worthless as a dashboard row. Without push alerts, the mean-time-to-notice for an active intrusion is "whenever someone opens the audit tab" — days. What happens without: the Kill Switch fires, the attacker's sessions die, they retry hourly for a week until someone looks — and the vault that detected the breach still couldn't tell a human.
 
+## Agentic Vault (P2)
+
+_(branch `agentic-vault`)_
+
+- **`@aegislease/mcp-server` — credentials for AI agents over the Model Context Protocol.** Hand-rolled stdio JSON-RPC MCP server (zero runtime deps beyond the SDK). Tools: `aegis_whoami`, `aegis_list_projects`, `aegis_list_secret_keys` (metadata only — never values), `aegis_lease_database` (ephemeral PG role), `aegis_revoke_lease`, `aegis_heartbeat`, `aegis_share_burn_link`.
+  **Why:** MCP is how AI tools (Claude, Cursor, VS Code agents) connect to systems — and today that means pasting static API keys into agent configs. **Without it:** every AI worker holds a permanent copy of your strongest secrets in a config file (the .env problem reborn at agent scale). **With it:** each agent leases a least-privilege, connection-capped, auto-expiring DB role for exactly the length of its task, then revokes it. The design rule is enforced in code: **no MCP tool ever returns a static secret value** — the model context only ever sees metadata and ephemeral connection URLs.
+- **Verified database-target credential rotation with auto-rollback.** `POST /api/projects/:projectId/db-targets/:targetId/rotate`: prove the current credential → `ALTER ROLE` to a fresh 192-bit password → **open a brand-new connection with the candidate credential to prove it works** → only then persist the re-encrypted URL → audit `DB_TARGET_ROTATED` + webhook. Any failure after the ALTER rolls the password back before the caller sees an error (ALTER ROLE is transactional in PostgreSQL).
+  **Why:** credential rotation is the security practice everyone skips because a botched rotation bricks the target at 2 AM. **Without it:** a leaked admin URL stays live for months. **With it:** rotation becomes a safe weekly cron — the test-connection step guarantees the stored URL can never go stale.
+- **Dead-Man's Switch for AI-agent proxy leases.** Scoped proxy leases now accept `heartbeatIntervalSeconds`; a proxy lease whose agent stops heartbeating is reaped after 3 missed intervals (reason `heartbeat_missed_deadman_switch`), killing the proxy token even though its quota and TTL are unspent.
+  **Why:** an AI agent that crashes mid-loop leaves its proxy token fully armed — quota still burning against the upstream. **Without it:** TTL is the only death, and TTLs are long enough to be expensive. **With it:** the token dies minutes after the agent does.
+- **Agent usage reporting.** The proxy Lua firewall counts `usedRequests` atomically per call; `GET /api/leases/:leaseId/usage` returns per-lease burn-down (used/remaining/max) and `GET /api/projects/:projectId/agent-usage` aggregates by agent identity (`issuedTo`), sorted by spend.
+  **Why:** "which agent burned our OpenAI budget this weekend?" is currently unanswerable. **Without it:** proxy tokens are anonymous black boxes. **With it:** per-agent cost attribution, anomaly detection, and one-click revocation of the offending agent's lease.
+- **Honey-burn links.** `POST /api/burn` with `honey: { projectId, autoKillSwitch }`: the burn link reveals its bait payload normally (the intruder suspects nothing) but the reveal raises a `CRITICAL` `CANARY_TRIGGERED` audit event + signed webhook, and optionally fires the project Emergency Kill Switch. Creation requires ADMIN on the baited project.
+  **Why:** Slack/DM-shared credentials are the top leak vector — this turns the leak vector into a sensor: whoever reveals the bait proves they trafficked in stolen credentials, and the response is automatic.
+- **SDK grew with the platform:** `listOrgProjects`, `listEnvironmentSecretMetadata`, `getLeaseUsage` — and the MCP server is built entirely on `@aegislease/sdk`, proving the SDK surface.
+
 ## Roadmap (tracked separately — see PR descriptions)
 
 - Remaining P0: billing wiring (Dodo Payments — other lane), JIT/webhook/2FA dashboard UI (frontend lane).
 - Remaining P1: OIDC SSO + WebAuthn/passkeys (need login-UI work, frontend lane), Slack/PagerDuty alert channels, cloud importers (AWS SM/Doppler/Vault).
+- Remaining P2: per-tenant embedded vault (per-org KEK wrapping — largest architectural piece), proxy request streaming (SSE passthrough), MCP HTTP transport + per-agent spend caps in currency.
 - Post-launch: OIDC SSO, folders/tags/search, Node SDK + GitHub Action, importers, SIEM export, MCP-native agent leasing, verified secret rotation with auto-rollback, Terraform provider, k8s operator.

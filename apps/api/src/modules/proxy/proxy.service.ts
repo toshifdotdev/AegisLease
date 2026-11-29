@@ -95,6 +95,7 @@ if remaining <= 0 then
 end
 
 local after = redis.call("HINCRBY", proxyKey, "remainingRequests", -1)
+redis.call("HINCRBY", proxyKey, "usedRequests", 1)
 local secretId = redis.call("HGET", proxyKey, "secretId")
 local upstreamBaseUrl = redis.call("HGET", proxyKey, "upstreamBaseUrl")
 local headerName = redis.call("HGET", proxyKey, "headerName")
@@ -200,6 +201,7 @@ export async function issueScopedProxyLease(
       status: "ACTIVE",
       issuedTo: input.issuedTo ?? principal.email,
       ttlSeconds: effectiveTtlSeconds,
+      heartbeatIntervalSeconds: input.heartbeatIntervalSeconds ?? null,
       expiresAt,
     },
   });
@@ -223,6 +225,13 @@ export async function issueScopedProxyLease(
       expiresAtMs: String(expiresAt.getTime()),
     })
     .expire(proxyRedisKey, effectiveTtlSeconds)
+    .exec();
+
+  // Reverse index so usage/dead-man tooling can find the proxy hash by leaseId.
+  await redis
+    .multi()
+    .set(`aegis:proxy:lease-index:${lease.id}`, proxyRedisKey, "EX", effectiveTtlSeconds)
+    .hset(proxyRedisKey, { issuedTo: input.issuedTo ?? principal.email })
     .exec();
 
   await registerActiveLeaseInRedis(lease.id, effectiveTtlSeconds);
@@ -263,6 +272,29 @@ export async function issueScopedProxyLease(
       cappedByPolicy,
       expiresAt: expiresAt.toISOString(),
     },
+  };
+}
+
+export async function getScopedProxyUsage(leaseId: string): Promise<{
+  usedRequests: number;
+  remainingRequests: number;
+  maxRequests: number;
+  issuedTo: string | null;
+} | null> {
+  const indexKey = `aegis:proxy:lease-index:${leaseId}`;
+  const proxyKey = await redis.get(indexKey);
+  if (!proxyKey) {
+    return null;
+  }
+  const fields = await redis.hgetall(proxyKey);
+  if (!fields || Object.keys(fields).length === 0) {
+    return null;
+  }
+  return {
+    usedRequests: Number(fields.usedRequests ?? 0),
+    remainingRequests: Number(fields.remainingRequests ?? 0),
+    maxRequests: Number(fields.maxRequests ?? 0),
+    issuedTo: fields.issuedTo ?? null,
   };
 }
 
