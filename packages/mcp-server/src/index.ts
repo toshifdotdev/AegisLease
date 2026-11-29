@@ -40,7 +40,45 @@ function text(result: string) {
   return { content: [{ type: "text", text: result }] };
 }
 
-function buildTools(client: AegisApiClient): McpTool[] {
+function buildTools(
+  client: AegisApiClient,
+  proxyLeaseCache: Map<
+    string,
+    { proxyToken: string; leaseId: string; expiresAtMs: number }
+  > = new Map()
+): McpTool[] {
+  const ensureProxyLease = async (args: Record<string, unknown>) => {
+    const cacheKey = JSON.stringify([
+      args.projectId,
+      args.environment,
+      args.secretKey,
+      args.upstreamBaseUrl,
+      args.agentId ?? null,
+    ]);
+    const cached = proxyLeaseCache.get(cacheKey);
+    if (cached && cached.expiresAtMs > Date.now() + 30_000) {
+      return cached;
+    }
+    const res = await client.issueScopedProxyLease({
+      projectId: String(args.projectId),
+      environment: String(args.environment ?? "dev") as "dev" | "staging" | "prod",
+      secretKey: String(args.secretKey),
+      upstreamBaseUrl: String(args.upstreamBaseUrl),
+      headerName: "Authorization",
+      headerPrefix: "Bearer ",
+      maxRequests: Number(args.maxRequests ?? 50),
+      ttlSeconds: Number(args.ttlSeconds ?? 900),
+      agentId: args.agentId ? String(args.agentId) : undefined,
+    });
+    const entry = {
+      proxyToken: res.proxy.proxyToken,
+      leaseId: res.lease.id,
+      expiresAtMs: Date.now() + res.proxy.ttlSeconds * 1000,
+    };
+    proxyLeaseCache.set(cacheKey, entry);
+    return entry;
+  };
+
   return [
     {
       name: "aegis_whoami",
@@ -176,6 +214,113 @@ function buildTools(client: AegisApiClient): McpTool[] {
       handler: async (args) => {
         const res = await client.sendLeaseHeartbeat(String(args.leaseId));
         return `Heartbeat accepted — status ${res.status}.`;
+      },
+    },
+    {
+      name: "aegis_proxy_call",
+      description:
+        "Call a third-party API (OpenAI, Stripe, ...) WITHOUT the API key entering this conversation: AegisLease injects the vault-stored credential server-side behind a policy firewall (method/path allowlists, quota, spend cap). Returns the upstream response only.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          projectId: { type: "string", description: "Project UUID" },
+          environment: {
+            type: "string",
+            enum: ["dev", "staging", "prod"],
+            description: "Environment whose vault secret is used",
+          },
+          secretKey: {
+            type: "string",
+            description:
+              "Vault key holding the upstream credential (e.g. OPENAI_API_KEY)",
+          },
+          upstreamBaseUrl: {
+            type: "string",
+            description: "Upstream API origin, e.g. https://api.openai.com",
+          },
+          method: {
+            type: "string",
+            enum: ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"],
+            description: "HTTP method for the upstream call",
+          },
+          path: {
+            type: "string",
+            description: "Upstream path, e.g. /v1/chat/completions",
+          },
+          body: { type: "object", description: "JSON request body (optional)" },
+          maxRequests: {
+            type: "integer",
+            description: "Total request quota for the underlying proxy lease",
+          },
+          ttlSeconds: {
+            type: "integer",
+            description: "Proxy lease lifetime in seconds",
+          },
+          agentId: {
+            type: "string",
+            description:
+              "Registered agent identity (agent registry) for spend attribution",
+          },
+        },
+        required: ["projectId", "secretKey", "upstreamBaseUrl", "path"],
+        additionalProperties: false,
+      },
+      handler: async (args) => {
+        let lease;
+        try {
+          lease = await ensureProxyLease(args);
+        } catch {
+          proxyLeaseCache.clear();
+          lease = await ensureProxyLease(args);
+        }
+        let upstream;
+        try {
+          upstream = await client.proxyRequest({
+            proxyToken: lease.proxyToken,
+            path: String(args.path),
+            method: args.method ? String(args.method) : "POST",
+            body: args.body,
+          });
+        } catch {
+          // Stale cached lease (expired/revoked) — mint a fresh one once.
+          proxyLeaseCache.clear();
+          lease = await ensureProxyLease(args);
+          upstream = await client.proxyRequest({
+            proxyToken: lease.proxyToken,
+            path: String(args.path),
+            method: args.method ? String(args.method) : "POST",
+            body: args.body,
+          });
+        }
+        const bodySnippet =
+          upstream.bodyText.length > 4000
+            ? upstream.bodyText.slice(0, 4000) + "…(truncated)"
+            : upstream.bodyText;
+        return `Upstream answered HTTP ${upstream.status}\n${bodySnippet}`;
+      },
+    },
+    {
+      name: "aegis_list_agents",
+      description:
+        "List registered agent identities for a project (agent registry — named spend attribution).",
+      inputSchema: {
+        type: "object",
+        properties: {
+          projectId: { type: "string", description: "Project UUID" },
+        },
+        required: ["projectId"],
+        additionalProperties: false,
+      },
+      handler: async (args) => {
+        const res = await client.listProjectAgents(String(args.projectId));
+        return res.agents.length > 0
+          ? res.agents
+              .map(
+                (a) =>
+                  `${a.id}  ${a.name}${a.description ? ` — ${a.description}` : ""}`
+              )
+              .join("\n")
+          : "No registered agents.";
       },
     },
     {

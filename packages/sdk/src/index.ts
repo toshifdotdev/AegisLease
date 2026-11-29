@@ -209,6 +209,81 @@ export class AegisApiClient {
     return this.requestJson("GET", `/api/leases/${leaseId}/usage`);
   }
 
+  public issueScopedProxyLease(params: {
+    projectId: string;
+    environment: EnvironmentName;
+    secretKey: string;
+    upstreamBaseUrl: string;
+    headerName?: string;
+    headerPrefix?: string;
+    maxRequests?: number;
+    maxRequestsPerMinute?: number;
+    allowedMethods?: string[];
+    allowedPathPrefixes?: string[];
+    ttlSeconds?: number;
+    issuedTo?: string;
+    heartbeatIntervalSeconds?: number;
+    costPerRequestUsd?: number;
+    spendCapUsd?: number;
+    agentId?: string;
+  }): Promise<{
+    lease: { id: string; expiresAt: string };
+    proxy: {
+      proxyToken: string;
+      proxyBasePath: string;
+      maxRequests: number;
+      ttlSeconds: number;
+      expiresAt: string;
+    };
+  }> {
+    return this.requestJson("POST", "/api/leases/scoped-proxy", params);
+  }
+
+  public async proxyRequest(params: {
+    proxyToken: string;
+    path: string;
+    method?: string;
+    body?: unknown;
+    headers?: Record<string, string>;
+  }): Promise<{ status: number; bodyText: string; contentType: string | null }> {
+    const method = (params.method ?? "POST").toUpperCase();
+    const hasBody =
+      params.body !== undefined && method !== "GET" && method !== "HEAD";
+    const url = `${this.apiUrl}/api/proxy/${params.proxyToken}/${params.path.replace(/^\/+/, "")}`;
+    const response = await fetch(url, {
+      method,
+      headers: {
+        ...(hasBody ? { "content-type": "application/json" } : {}),
+        ...(params.headers ?? {}),
+      },
+      body: hasBody ? JSON.stringify(params.body) : undefined,
+    });
+    return {
+      status: response.status,
+      bodyText: await response.text(),
+      contentType: response.headers.get("content-type"),
+    };
+  }
+
+  public createAgentIdentity(params: {
+    projectId: string;
+    name: string;
+    description?: string;
+  }): Promise<{ id: string; name: string; description: string | null }> {
+    return this.requestJson(
+      "POST",
+      `/api/projects/${params.projectId}/agents`,
+      params
+    );
+  }
+
+  public listProjectAgents(projectId: string): Promise<{
+    agents: Array<{ id: string; name: string; description: string | null }>;
+    pagination: { total: number };
+  }> {
+    return this.requestJson("GET", `/api/projects/${projectId}/agents`);
+  }
+
   public createBurnLink(params: {
     payload: string;
     ttlSeconds: number;

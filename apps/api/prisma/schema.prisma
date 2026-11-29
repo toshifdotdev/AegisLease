@@ -93,6 +93,8 @@ enum AuditAction {
   REFRESH_TOKEN_REUSE
   AUDIT_RETENTION_UPDATED
   DB_TARGET_ROTATED
+  AGENT_IDENTITY_CREATED
+  AGENT_IDENTITY_REVOKED
 }
 
 model User {
@@ -150,6 +152,7 @@ model Organization {
 
   members        OrgMember[]
   orgInvites     OrgInvite[]
+  agentIdentities AgentIdentity[]
   apiTokens      ApiToken[]
   serviceTokens  ServiceToken[]
   projects       Project[]
@@ -249,6 +252,7 @@ model Project {
   serviceTokens   ServiceToken[]
   accessRequests  AccessRequest[]
   webhooks        ProjectWebhook[]
+  agents          AgentIdentity[]
   canaries        CanaryToken[]
   auditLogs       AuditLog[]
 
@@ -368,6 +372,7 @@ model Lease {
   status                   LeaseStatus @default(ACTIVE)
   pgRoleName               String?     @unique
   issuedTo                 String
+  agentIdentityId          String?
   ttlSeconds               Int
   heartbeatIntervalSeconds Int?
   lastHeartbeatAt          DateTime?
@@ -380,11 +385,13 @@ model Lease {
   project        Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
   environment    Environment     @relation(fields: [environmentId], references: [id], onDelete: Cascade)
   databaseTarget DatabaseTarget? @relation(fields: [databaseTargetId], references: [id], onDelete: SetNull)
+  agentIdentity  AgentIdentity?  @relation(fields: [agentIdentityId], references: [id], onDelete: SetNull)
   createdBy      User?           @relation("LeaseCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
 
   @@index([status, expiresAt])
   @@index([projectId, status])
   @@index([organizationId, status])
+  @@index([agentIdentityId])
 }
 
 model AccessRequest {
@@ -482,6 +489,23 @@ model CanaryToken {
   environment  Environment  @relation(fields: [environmentId], references: [id], onDelete: Cascade)
 
   @@index([projectId])
+}
+
+model AgentIdentity {
+  id             String    @id @default(uuid())
+  organizationId String
+  projectId      String
+  name           String
+  description    String?
+  revokedAt      DateTime?
+  createdAt      DateTime  @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  project      Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  leases       Lease[]
+
+  @@unique([projectId, name])
+  @@index([organizationId])
 }
 
 model AuditLog {

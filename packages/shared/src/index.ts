@@ -154,6 +154,8 @@ export const AuditActionSchema = z.enum([
   "REFRESH_TOKEN_REUSE",
   "AUDIT_RETENTION_UPDATED",
   "DB_TARGET_ROTATED",
+  "AGENT_IDENTITY_CREATED",
+  "AGENT_IDENTITY_REVOKED",
 ]);
 export type AuditAction = z.infer<typeof AuditActionSchema>;
 
@@ -461,7 +463,20 @@ export const CreateScopedProxyLeaseSchema = z.object({
   // firewall answers 429 SPEND_CAP_EXCEEDED.
   costPerRequestUsd: z.number().min(0).max(1000).optional(),
   spendCapUsd: z.number().min(0).max(1000000).optional(),
+  // Register the lease against a named agent identity (agent registry).
+  agentId: z.string().uuid().optional(),
 });
+
+export const CreateAgentIdentitySchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(2)
+    .max(64)
+    .regex(/^[a-zA-Z0-9][a-zA-Z0-9:_-]*$/, "Agent name: letters, numbers, ':', '_', '-'"),
+  description: z.string().trim().max(280).optional(),
+});
+export type CreateAgentIdentityInput = z.infer<typeof CreateAgentIdentitySchema>;
 export type CreateScopedProxyLeaseInput = z.infer<
   typeof CreateScopedProxyLeaseSchema
 >;

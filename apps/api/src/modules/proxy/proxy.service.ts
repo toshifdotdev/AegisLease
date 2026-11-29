@@ -202,6 +202,21 @@ export async function issueScopedProxyLease(
     new Set(input.allowedPathPrefixes.map(normalizePathPrefix))
   );
 
+  // Agent registry linkage: an agentId turns the anonymous token into a
+  // named identity for usage reports and kill switches.
+  let agentIdentityId: string | null = null;
+  let issuedTo = input.issuedTo ?? principal.email;
+  if (input.agentId) {
+    const agent = await prisma.agentIdentity.findUnique({
+      where: { id: input.agentId },
+    });
+    if (!agent || agent.projectId !== project.id || agent.revokedAt) {
+      throw new HttpError(400, "Unknown or revoked agent identity", "INVALID_AGENT_IDENTITY");
+    }
+    agentIdentityId = agent.id;
+    issuedTo = `agent:${agent.name}`;
+  }
+
   const lease = await prisma.lease.create({
     data: {
       organizationId: organization.id,
@@ -211,7 +226,8 @@ export async function issueScopedProxyLease(
       type: "SCOPED_PROXY",
       scope: "READ_ONLY",
       status: "ACTIVE",
-      issuedTo: input.issuedTo ?? principal.email,
+      issuedTo,
+      agentIdentityId,
       ttlSeconds: effectiveTtlSeconds,
       heartbeatIntervalSeconds: input.heartbeatIntervalSeconds ?? null,
       expiresAt,
@@ -244,7 +260,7 @@ export async function issueScopedProxyLease(
     .multi()
     .set(`aegis:proxy:lease-index:${lease.id}`, proxyRedisKey, "EX", effectiveTtlSeconds)
     .hset(proxyRedisKey, {
-      issuedTo: input.issuedTo ?? principal.email,
+      issuedTo,
       costPerRequestMicroUsd: String(
         Math.round((input.costPerRequestUsd ?? 0) * 1_000_000)
       ),

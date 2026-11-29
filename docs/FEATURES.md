@@ -5,7 +5,7 @@
 > the matching section below. Newest additions are marked with the branch or
 > release that delivered them.
 
-- Last updated: 2026-11-29 (`agentic-vault` branch — P2 complete: MCP server + hosted HTTP transport, per-tenant KEK vault, verified rotation, proxy dead-man switch + SSE passthrough + spend caps, agent usage, honey-burn links)
+- Last updated: 2026-11-29 (`agentic-vault` branch — P2 complete: MCP server (stdio + HTTP) with proxy-call tool, per-tenant KEK vault, verified rotation, proxy dead-man switch + SSE passthrough + spend caps, agent registry + usage, honey-burn links)
 
 ---
 
@@ -151,9 +151,14 @@ _(branch `agentic-vault`)_
   **Why:** request-count quotas don't map to money — one expensive model call ≠ one cheap call. **Without it:** a runaway agent with a 10k-request quota can burn real dollars; **with it:** the budget ceiling is enforced in the same atomic decision as the quota, no race window.
 - **Hosted MCP HTTP transport** — `POST /api/mcp` speaks the MCP protocol directly (JSON-RPC over HTTP, bearer/PAT auth): agents connect to the hosted endpoint without running the stdio server locally. Every tool call rides the normal auth, RBAC, per-token rate limit, and audit stack.
 
+- **Agent identity registry** — `POST/GET/DELETE /api/projects/:projectId/agents`: named persistent identities per project. Scoped proxy leases accept `agentId` and link to the identity (`issuedTo` becomes `agent:<name>`, `Lease.agentIdentityId`), so usage reports aggregate by registered agent name and revoking an identity blocks any new lease under it. Audited (`AGENT_IDENTITY_CREATED` / `AGENT_IDENTITY_REVOKED`).
+  **Why:** free-text `issuedTo` strings are unenforceable — any caller could claim to be any agent. A registry makes spend attribution tamper-evident and gives ops a clean kill switch per agent.
+- **`aegis_proxy_call` MCP tool** — agents call third-party APIs (OpenAI, Stripe, ...) through the scoped proxy: AegisLease injects the vault-stored credential **server-side**; the agent's conversation only ever sees the upstream response. Lease caching mints/reuses one proxy lease per (project, env, secret, upstream), re-minting transparently on expiry; optional `agentId` attributes spend to a registered identity. Verified in CI: the tool output contains the upstream answer and **never** the API key.
+  **Why:** without this, an AI agent that needs to call OpenAI must hold `sk_live_...` in plaintext config/context — readable by the model, exfiltratable via prompt injection, and impossible to revoke selectively. With it, the key stays in the vault behind the Lua firewall (method/path allowlists, quota, dead-man switch, spend cap).
+
 ## Roadmap (tracked separately — see PR descriptions)
 
 - Remaining P0: billing wiring (Dodo Payments — other lane), JIT/webhook/2FA dashboard UI (frontend lane).
 - Remaining P1: OIDC SSO + WebAuthn/passkeys (need login-UI work, frontend lane), Slack/PagerDuty alert channels, cloud importers (AWS SM/Doppler/Vault).
-- Remaining P2: MCP tool surface expansion (proxy-request tool, per-agent named identities).
+- P2 complete. Possible future expansions: MCP sampling/resources surface, per-agent budget alerts, registry-scoped service tokens.
 - Post-launch: OIDC SSO, folders/tags/search, Node SDK + GitHub Action, importers, SIEM export, MCP-native agent leasing, verified secret rotation with auto-rollback, Terraform provider, k8s operator.

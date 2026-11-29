@@ -444,6 +444,111 @@ describe("Agentic vault — MCP server, verified rotation, dead-man proxies, usa
     await new Promise<void>((resolve) => sseUpstream.close(() => resolve()));
   });
 
+  it("registers agent identities, links leases to them, and reports usage by registered agent", async () => {
+    const agent = await request(app)
+      .post(`/api/projects/${projectId}/agents`)
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .send({
+        name: "cursor-backend",
+        description: "Cursor IDE backend refactoring agent",
+      })
+      .expect(201);
+    expect(agent.body.name).toBe("cursor-backend");
+
+    // Duplicate name → 409
+    await request(app)
+      .post(`/api/projects/${projectId}/agents`)
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .send({ name: "cursor-backend" })
+      .expect(409);
+
+    // Lease linked to the registered agent
+    const proxyRes = await request(app)
+      .post("/api/leases/scoped-proxy")
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .send({
+        projectId,
+        environment: "dev",
+        secretKey: "AGENTIC_UPSTREAM_KEY",
+        upstreamBaseUrl: mockUpstreamUrl,
+        headerName: "Authorization",
+        headerPrefix: "Bearer ",
+        maxRequests: 10,
+        ttlSeconds: 600,
+        agentId: agent.body.id,
+      })
+      .expect(201);
+    expect(proxyRes.body.lease.issuedTo).toBe("agent:cursor-backend");
+
+    await request(app)
+      .post(`/api/proxy/${proxyRes.body.proxy.proxyToken}/v1/chat/completions`)
+      .send({ model: "gpt-x" })
+      .expect(200);
+
+    // Usage report groups by the registered identity name
+    const report = await request(app)
+      .get(`/api/projects/${projectId}/agent-usage`)
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .expect(200);
+    const registered = report.body.agents.find(
+      (a: { name: string }) => a.name === "cursor-backend"
+    );
+    expect(registered).toBeDefined();
+    expect(registered.agentId).toBe(agent.body.id);
+    expect(registered.totalUsed).toBeGreaterThanOrEqual(1);
+
+    // Revoked identity can't get new leases
+    await request(app)
+      .delete(`/api/projects/${projectId}/agents/${agent.body.id}`)
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .expect(200);
+    await request(app)
+      .post("/api/leases/scoped-proxy")
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .send({
+        projectId,
+        environment: "dev",
+        secretKey: "AGENTIC_UPSTREAM_KEY",
+        upstreamBaseUrl: mockUpstreamUrl,
+        headerName: "Authorization",
+        headerPrefix: "Bearer ",
+        maxRequests: 10,
+        ttlSeconds: 600,
+        agentId: agent.body.id,
+      })
+      .expect(400);
+  });
+
+  it("lets an agent call upstreams via the MCP proxy-call tool WITHOUT the API key ever entering the conversation", async () => {
+    const client = new AegisApiClient({
+      apiUrl: `http://127.0.0.1:${(server.address() as { port: number }).port}`,
+      apiToken: ownerPat,
+    });
+    const handleMessage = createMcpMessageHandler(client);
+
+    const call = (await handleMessage({
+      jsonrpc: "2.0",
+      id: 10,
+      method: "tools/call",
+      params: {
+        name: "aegis_proxy_call",
+        arguments: {
+          projectId,
+          environment: "dev",
+          secretKey: "AGENTIC_UPSTREAM_KEY",
+          upstreamBaseUrl: mockUpstreamUrl,
+          method: "POST",
+          path: "/v1/chat/completions",
+          body: { model: "gpt-x", messages: [{ role: "user", content: "hi" }] },
+        },
+      },
+    })) as { result: { content: Array<{ text: string }> } };
+
+    expect(call.result.content[0]!.text).toContain("HTTP 200");
+    // The upstream credential never leaks into the tool output.
+    expect(call.result.content[0]!.text).not.toContain("sk_live_agentic_upstream_key");
+  });
+
   it("exposes the MCP protocol: tools/list and tools/call over JSON-RPC", async () => {
     const client = new AegisApiClient({
       apiUrl: `http://127.0.0.1:${

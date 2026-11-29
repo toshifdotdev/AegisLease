@@ -877,16 +877,24 @@ export async function getProjectAgentUsage(
     select: {
       id: true,
       issuedTo: true,
+      agentIdentityId: true,
       ttlSeconds: true,
       expiresAt: true,
       createdAt: true,
     },
   });
 
+  const identities = await prisma.agentIdentity.findMany({
+    where: { projectId },
+    select: { id: true, name: true, description: true },
+  });
+  const identityById = new Map(identities.map((i) => [i.id, i]));
+
   const agents = new Map<
     string,
     {
-      issuedTo: string;
+      agentId: string | null;
+      name: string;
       totalUsed: number;
       totalRemaining: number;
       activeLeases: number;
@@ -902,9 +910,14 @@ export async function getProjectAgentUsage(
 
   for (const lease of leases) {
     const usage = await getScopedProxyUsage(lease.id);
-    const issuedTo = lease.issuedTo ?? "unknown";
-    const agent = agents.get(issuedTo) ?? {
-      issuedTo,
+    const identity = lease.agentIdentityId
+      ? identityById.get(lease.agentIdentityId)
+      : undefined;
+    const groupKey = lease.agentIdentityId ?? lease.issuedTo ?? "unknown";
+    const displayName = identity?.name ?? lease.issuedTo ?? "unknown";
+    const agent = agents.get(groupKey) ?? {
+      agentId: lease.agentIdentityId ?? null,
+      name: displayName,
       totalUsed: 0,
       totalRemaining: 0,
       activeLeases: 0,
@@ -922,7 +935,7 @@ export async function getProjectAgentUsage(
       agent.totalRemaining += usage.remainingRequests;
     }
     agent.activeLeases += 1;
-    agents.set(issuedTo, agent);
+    agents.set(groupKey, agent);
   }
 
   return {
