@@ -1,0 +1,308 @@
+import type {
+  BillingInterval,
+  EnvironmentName,
+  LeaseScope,
+  OrgRole,
+  PlanQuota,
+  PlanPricing,
+  PlanTier,
+} from "@aegislease/shared";
+
+export type ConsoleSection =
+  | "vault"
+  | "drift"
+  | "leases"
+  | "proxy"
+  | "jit"
+  | "canaries"
+  | "webhooks"
+  | "audit"
+  | "team"
+  | "security"
+  | "billing";
+
+export interface OrgSummary {
+  id: string;
+  name: string;
+  slug: string;
+  planTier: PlanTier;
+  role: OrgRole;
+  quotas: PlanQuota;
+}
+
+export interface UserProfile {
+  id: string;
+  email: string;
+  name: string;
+  authType: string;
+  emailVerified: boolean;
+  twoFactorEnabled: boolean;
+  organizations: OrgSummary[];
+}
+
+export interface DatabaseTargetSummary {
+  id: string;
+  name: string;
+  defaultSchema: string;
+  maxLeaseTtlSeconds: number;
+  isSandbox: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ProjectSummary {
+  id: string;
+  name: string;
+  description: string | null;
+  environments: Array<{
+    id: string;
+    name: EnvironmentName;
+    maxLeaseTtlSeconds: number;
+    _count?: { secrets: number; leases: number };
+  }>;
+  databaseTargets?: DatabaseTargetSummary[];
+  _count?: { databaseTargets: number; leases: number };
+}
+
+export interface SecretMetadata {
+  id: string;
+  key: string;
+  folder: string | null;
+  tags: string[];
+  currentVersion: number;
+  updatedAt: string;
+  versions: Array<{
+    id: string;
+    version: number;
+    kekVersion: number;
+    keyType?: string | null;
+    createdBy: string;
+    createdAt: string;
+  }>;
+}
+
+export interface PersonalOverrideRecord {
+  id: string;
+  key: string;
+  kekVersion: number;
+  updatedAt: string;
+}
+
+export interface DriftComparisonReport {
+  projectId: string;
+  totalUniqueKeys: number;
+  inSyncCount: number;
+  driftCount: number;
+  missingByEnvironment: Record<EnvironmentName, string[]>;
+  matrix: Array<{
+    key: string;
+    presentInAll: boolean;
+    dev: { exists: boolean; version?: number };
+    staging: { exists: boolean; version?: number };
+    prod: { exists: boolean; version?: number };
+  }>;
+}
+
+export interface LeaseRecord {
+  id: string;
+  type: "POSTGRES_DYNAMIC" | "STATIC_ENV_BUNDLE" | "SCOPED_PROXY";
+  scope: LeaseScope;
+  status: "ACTIVE" | "EXPIRED" | "REVOKED";
+  pgRoleName: string | null;
+  issuedTo: string;
+  agentIdentityId: string | null;
+  ttlSeconds: number;
+  heartbeatIntervalSeconds: number | null;
+  lastHeartbeatAt: string | null;
+  expiresAt: string;
+  revokedAt: string | null;
+  revocationReason: string | null;
+  createdAt: string;
+  environment: { name: EnvironmentName };
+}
+
+export interface AgentIdentityRecord {
+  id: string;
+  name: string;
+  description: string | null;
+  revokedAt: string | null;
+  createdAt: string;
+}
+
+export interface AgentUsageReport {
+  agents: Array<{
+    agentId: string | null;
+    name: string;
+    totalUsed: number;
+    totalRemaining: number;
+    activeLeases: number;
+  }>;
+  generatedAt: string;
+}
+
+export interface AccessRequestRecord {
+  id: string;
+  projectId: string;
+  environmentName: EnvironmentName;
+  leaseType: "POSTGRES_DYNAMIC" | "STATIC_ENV_BUNDLE";
+  scope: LeaseScope;
+  requestedTtlSeconds: number;
+  databaseTargetId: string | null;
+  reason: string;
+  status: "PENDING" | "APPROVED" | "DENIED" | "EXPIRED";
+  reviewNote: string | null;
+  reviewedAt: string | null;
+  issuedLeaseId: string | null;
+  createdAt: string;
+  requestedBy: { id: string; email: string; name: string };
+  reviewedBy?: { id: string; email: string; name: string } | null;
+}
+
+export interface CanaryRecord {
+  id: string;
+  keyName: string;
+  tokenPrefix: string;
+  autoKillSwitch: boolean;
+  triggeredCount: number;
+  lastTriggeredAt: string | null;
+  lastAttackerIp: string | null;
+  lastUserAgent: string | null;
+  createdAt: string;
+  environment: { name: EnvironmentName };
+}
+
+export interface WebhookRecord {
+  id: string;
+  url: string;
+  description: string | null;
+  events: string[];
+  isActive: boolean;
+  lastTriggeredAt: string | null;
+  lastStatusCode: number | null;
+  createdAt: string;
+}
+
+export interface WebhookDeliveryRecord {
+  id: string;
+  event: string;
+  attempt: number;
+  maxAttempts: number;
+  statusCode: number | null;
+  ok: boolean;
+  error: string | null;
+  lastAttemptAt: string | null;
+  completedAt: string | null;
+  createdAt: string;
+}
+
+export interface OrgMemberRecord {
+  id: string;
+  userId: string;
+  email: string;
+  name: string;
+  emailVerified: boolean;
+  role: OrgRole;
+  createdAt: string;
+}
+
+export interface OrgInviteRecord {
+  id: string;
+  email: string;
+  role: OrgRole;
+  expiresAt: string;
+  acceptedAt: string | null;
+  revokedAt: string | null;
+  createdAt: string;
+}
+
+export interface CliApiTokenRecord {
+  id: string;
+  name: string;
+  tokenPrefix: string;
+  lastUsedAt: string | null;
+  expiresAt: string;
+  createdAt: string;
+  user?: { id: string; email: string; name: string };
+}
+
+export interface ServiceTokenRecord {
+  id: string;
+  name: string;
+  environmentName: EnvironmentName;
+  tokenPrefix: string;
+  allowDynamicDb: boolean;
+  lastUsedAt: string | null;
+  expiresAt: string;
+  createdAt: string;
+}
+
+export interface DeviceSessionRecord {
+  id: string;
+  userAgent: string | null;
+  ipAddress: string | null;
+  lastUsedAt: string | null;
+  createdAt: string;
+  expiresAt: string;
+}
+
+export interface SamlConfigStatus {
+  configured: boolean;
+  idpEntityId: string | null;
+  ssoUrl: string | null;
+  certificateFingerprint: string | null;
+  spEntityId: string;
+  acsUrl: string;
+}
+
+export interface ScimTokenRecord {
+  id: string;
+  tokenPrefix: string;
+  lastUsedAt: string | null;
+  createdAt: string;
+}
+
+export interface AuditEntry {
+  id: string;
+  sequence: number;
+  actor: string;
+  action: string;
+  targetId: string | null;
+  prevHash: string;
+  entryHash: string;
+  metadata: Record<string, unknown>;
+  createdAt: string;
+}
+
+export interface AuditIntegrityReport {
+  valid: boolean;
+  organizationId: string;
+  totalEntries: number;
+  headHash: string;
+  verifiedAt: string;
+  brokenAtSequence?: number;
+  reason?: string;
+}
+
+export interface BillingSummary {
+  organizationId: string;
+  organizationName: string;
+  planTier: PlanTier;
+  subscriptionStatus: string;
+  billingInterval: BillingInterval | null;
+  currentPeriodEnd: string | null;
+  hasCustomerPortal: boolean;
+  dodoConfigured: boolean;
+  environment: "test_mode" | "live_mode";
+  quotas: PlanQuota;
+  allQuotas: Record<PlanTier, PlanQuota>;
+  pricing: Record<PlanTier, PlanPricing>;
+  usage: {
+    seatsUsed: number;
+    projectsUsed: number;
+    dbTargetsUsed: number;
+    activeLeases: number;
+  };
+}
+
+export type NotifyFn = (kind: "ok" | "err", text: string) => void;
+export type CopyFn = (text: string, label?: string) => void;

@@ -14,7 +14,7 @@ export function Navbar() {
 
   return (
     <div className="sticky top-4 z-40 px-4 sm:px-6">
-      <header className="mx-auto flex h-14 max-w-5xl items-center justify-between rounded-full border border-white/[0.11] bg-neutral-950/75 px-4 shadow-[0_16px_40px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.14)] backdrop-blur-xl sm:px-5">
+      <header className="mx-auto flex h-14 max-w-6xl items-center justify-between rounded-full border border-white/[0.11] bg-[#050507]/80 px-4 shadow-[0_16px_40px_rgba(0,0,0,0.82),inset_0_1px_0_rgba(255,255,255,0.14)] backdrop-blur-xl sm:px-5">
         <div className="flex items-center gap-6">
           <Link
             href="/"
@@ -33,7 +33,7 @@ export function Navbar() {
               href="/#sandbox"
               className="rounded-full px-3 py-1.5 transition hover:bg-white/[0.06] hover:text-white"
             >
-              Sandbox
+              Live SQL Sandbox
             </a>
             <a
               href="/#architecture"
@@ -41,11 +41,17 @@ export function Navbar() {
             >
               Architecture
             </a>
+            <a
+              href="/#compare"
+              className="rounded-full px-3 py-1.5 transition hover:bg-white/[0.06] hover:text-white"
+            >
+              Compare
+            </a>
             <Link
               href="/burn"
               className="rounded-full px-3 py-1.5 transition hover:bg-white/[0.06] hover:text-white"
             >
-              One-Time Share
+              Burn Share
             </Link>
             <a
               href="/#pricing"
@@ -60,15 +66,15 @@ export function Navbar() {
           {loggedIn ? (
             <Link
               href="/dashboard"
-              className="rounded-full bg-white px-4 py-1.5 text-xs font-semibold text-neutral-950 transition hover:bg-neutral-200"
+              className="rounded-full bg-white px-4 py-1.5 text-xs font-semibold text-neutral-950 shadow-[0_0_20px_rgba(255,255,255,0.16)] transition hover:bg-neutral-200"
             >
-              Console →
+              Open Console →
             </Link>
           ) : (
             <>
               <Link
                 href="/login"
-                className="rounded-full px-3 py-1.5 text-xs font-medium text-neutral-300 transition hover:bg-white/[0.06] hover:text-white"
+                className="rounded-full px-3.5 py-1.5 text-xs font-medium text-neutral-300 transition hover:bg-white/[0.06] hover:text-white"
               >
                 Sign in
               </Link>

@@ -1,9 +1,18 @@
 "use client";
 
-import React, { useState } from "react";
-import { Flame, Copy, Check, ShieldCheck } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import {
+  Flame,
+  Copy,
+  Check,
+  ShieldCheck,
+  ShieldAlert,
+  Clock,
+  Lock,
+} from "lucide-react";
 import { Navbar } from "@/components/navbar";
-import { apiFetch } from "@/lib/api";
+import { NoirBeamCanvas } from "@/components/visual-effects";
+import { apiFetch, getStoredSession } from "@/lib/api";
 
 interface CreatedBurnLink {
   token: string;
@@ -12,14 +21,64 @@ interface CreatedBurnLink {
   expiresAt: string;
 }
 
+interface OrgOption {
+  id: string;
+  name: string;
+}
+
+interface ProjectOption {
+  id: string;
+  name: string;
+}
+
+const TTL_PRESETS = [
+  { label: "5m", value: 300 },
+  { label: "15m", value: 900 },
+  { label: "1h", value: 3600 },
+  { label: "6h", value: 21600 },
+  { label: "24h", value: 86400 },
+] as const;
+
 export default function CreateBurnLinkPage() {
   const [payload, setPayload] = useState("");
   const [label, setLabel] = useState("");
   const [ttlSeconds, setTtlSeconds] = useState(900);
+  const [orgs, setOrgs] = useState<OrgOption[]>([]);
+  const [selectedOrgId, setSelectedOrgId] = useState("");
+  const [projects, setProjects] = useState<ProjectOption[]>([]);
+  const [honeyEnabled, setHoneyEnabled] = useState(false);
+  const [honeyProjectId, setHoneyProjectId] = useState("");
+  const [honeyAutoKill, setHoneyAutoKill] = useState(true);
   const [created, setCreated] = useState<CreatedBurnLink | null>(null);
   const [copied, setCopied] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!getStoredSession()) return;
+    apiFetch<{ organizations: OrgOption[] }>("/api/auth/me")
+      .then((me) => {
+        setOrgs(me.organizations ?? []);
+        if (me.organizations?.[0]) {
+          setSelectedOrgId(me.organizations[0].id);
+        }
+      })
+      .catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    if (!selectedOrgId) return;
+    apiFetch<{ projects: ProjectOption[] }>(
+      `/api/orgs/${selectedOrgId}/projects`
+    )
+      .then((res) => {
+        setProjects(res.projects ?? []);
+        if (res.projects?.[0]) {
+          setHoneyProjectId(res.projects[0].id);
+        }
+      })
+      .catch(() => undefined);
+  }, [selectedOrgId]);
 
   const shareUrl =
     created && typeof window !== "undefined"
@@ -31,13 +90,25 @@ export default function CreateBurnLinkPage() {
     setLoading(true);
     setError(null);
     try {
+      const body: Record<string, unknown> = {
+        payload,
+        ttlSeconds,
+        label: label.trim() || undefined,
+      };
+      if (selectedOrgId) {
+        body.organizationId = selectedOrgId;
+      }
+      if (honeyEnabled && honeyProjectId) {
+        body.honey = {
+          projectId: honeyProjectId,
+          autoKillSwitch: honeyAutoKill,
+        };
+      }
+
       const res = await apiFetch<CreatedBurnLink>("/api/burn", {
         method: "POST",
-        body: JSON.stringify({
-          payload,
-          ttlSeconds,
-          label: label.trim() || undefined,
-        }),
+        body: JSON.stringify(body),
+        skipAuth: !selectedOrgId,
       });
       setCreated(res);
       setPayload("");
@@ -55,75 +126,156 @@ export default function CreateBurnLinkPage() {
   };
 
   return (
-    <div className="min-h-screen bg-canvas">
+    <div className="film-grain relative min-h-screen overflow-hidden bg-canvas">
+      <NoirBeamCanvas />
       <Navbar />
-      <main className="mx-auto max-w-2xl px-4 py-14 sm:px-6">
-        <div className="mb-6">
-          <div className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1 text-xs font-medium text-amber-500">
-            <Flame className="h-3.5 w-3.5" />
-            Burn-After-Reading Secret Share
+
+      <main className="relative z-10 mx-auto max-w-3xl px-4 py-14 sm:px-6 sm:py-20">
+        <div className="mb-8">
+          <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/[0.04] px-3.5 py-1 font-mono text-[11px] text-neutral-300">
+            <Flame className="h-3.5 w-3.5 text-white" />
+            <span>Atomic Redis GETDEL · Bot-Unfurl Safe</span>
           </div>
-          <h1 className="mt-3 text-2xl font-bold text-ink sm:text-3xl">
-            Send a secret once—never leave it in chat history.
+          <h1 className="mt-4 text-3xl font-semibold tracking-tight text-white sm:text-4xl">
+            Send a secret{" "}
+            <span className="font-display-serif font-normal italic">once</span>
+            —never leave it in chat logs.
           </h1>
-          <p className="mt-2 text-sm text-inkMuted">
-            Encrypted in Redis RAM with <code className="font-mono">AES-256-GCM</code>,
-            protected against WhatsApp/Slack link-preview bots, and permanently
-            destroyed via atomic Redis <code className="font-mono">GETDEL</code>{" "}
-            the millisecond it is revealed once.
+          <p className="mt-2 max-w-2xl text-xs leading-relaxed text-neutral-400 sm:text-sm">
+            Payloads are envelope-encrypted in Redis RAM with{" "}
+            <code className="font-mono text-neutral-200">AES-256-GCM</code>.
+            Slack, Discord, and WhatsApp preview crawlers hit non-destructive{" "}
+            <code className="font-mono text-neutral-200">GET /meta</code>, while
+            human reveal executes single-instruction{" "}
+            <code className="font-mono text-white">GETDEL</code>.
           </p>
         </div>
 
         {!created ? (
           <form
             onSubmit={handleCreate}
-            className="space-y-4 rounded-card border border-lineStrong bg-surface p-6 shadow-xl"
+            className="specular-card space-y-5 rounded-2xl border border-white/[0.11] bg-[#08080b] p-6 sm:p-8"
           >
-            <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-inkMuted">
-                Label (Optional — no sensitive info here)
-              </label>
-              <input
-                type="text"
-                value={label}
-                onChange={(e) => setLabel(e.target.value)}
-                placeholder="e.g. Staging API key for Aman"
-                className="mt-1.5 w-full rounded-btn border border-line bg-elevated px-3 py-2 text-sm text-ink focus:border-accent focus:outline-none"
-              />
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label className="block font-mono text-[11px] uppercase tracking-wider text-neutral-400">
+                  Public Reference Label (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={label}
+                  onChange={(e) => setLabel(e.target.value)}
+                  placeholder="Staging Stripe webhook secret"
+                  className="noir-input mt-1.5 w-full rounded-lg px-3.5 py-2.5 text-xs"
+                />
+              </div>
+
+              <div>
+                <label className="block font-mono text-[11px] uppercase tracking-wider text-neutral-400">
+                  Unopened Self-Destruct TTL
+                </label>
+                <div className="mt-1.5 grid grid-cols-5 gap-1.5">
+                  {TTL_PRESETS.map((preset) => {
+                    const active = ttlSeconds === preset.value;
+                    return (
+                      <button
+                        key={preset.value}
+                        type="button"
+                        onClick={() => setTtlSeconds(preset.value)}
+                        className={`rounded-lg py-2 font-mono text-xs font-medium transition ${
+                          active
+                            ? "bg-white text-neutral-950"
+                            : "border border-white/10 bg-white/[0.03] text-neutral-400 hover:text-white"
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
 
             <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-inkMuted">
-                Secret Payload (.env snippet, API key, password)
+              <label className="block font-mono text-[11px] uppercase tracking-wider text-neutral-400">
+                Secret Payload (.env block, API key, SSH PEM, or SQL URL)
               </label>
               <textarea
                 required
-                rows={5}
+                rows={6}
                 value={payload}
                 onChange={(e) => setPayload(e.target.value)}
-                placeholder="STRIPE_SECRET_KEY=sk_test_..."
-                className="mt-1.5 w-full rounded-btn border border-line bg-codebg p-3 font-mono text-xs text-emerald-300 focus:border-accent focus:outline-none"
+                placeholder={
+                  "STRIPE_WEBHOOK_SECRET=whsec_9a8b7c6d5e...\nOPENAI_API_KEY=sk-proj-..."
+                }
+                spellCheck={false}
+                className="noir-input mt-1.5 w-full rounded-xl p-4 font-mono text-xs leading-relaxed"
               />
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-inkMuted">
-                Auto-Destruct Timer (if unopened)
-              </label>
-              <select
-                value={ttlSeconds}
-                onChange={(e) => setTtlSeconds(Number(e.target.value))}
-                className="mt-1.5 w-full rounded-btn border border-line bg-elevated px-3 py-2 text-sm text-ink focus:border-accent focus:outline-none"
-              >
-                <option value={300}>5 Minutes</option>
-                <option value={900}>15 Minutes</option>
-                <option value={3600}>1 Hour</option>
-                <option value={86400}>24 Hours</option>
-              </select>
-            </div>
+            {orgs.length > 0 && projects.length > 0 && (
+              <div className="rounded-xl border border-white/[0.09] bg-black/50 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <ShieldAlert className="h-4 w-4 text-neutral-300" />
+                    <div>
+                      <div className="text-xs font-semibold text-white">
+                        Arm as Honey-Burn Intrusion Tripwire
+                      </div>
+                      <div className="text-[11px] text-neutral-400">
+                        Looks identical to a normal burn link, but opening it
+                        fires a CRITICAL canary alert & optional Kill Switch.
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setHoneyEnabled((v) => !v)}
+                    className={`rounded-full px-3.5 py-1 font-mono text-[11px] font-semibold transition ${
+                      honeyEnabled
+                        ? "bg-rose-500 text-white"
+                        : "border border-white/15 bg-white/[0.04] text-neutral-300 hover:text-white"
+                    }`}
+                  >
+                    {honeyEnabled ? "ARMED" : "Disabled"}
+                  </button>
+                </div>
+
+                {honeyEnabled && (
+                  <div className="mt-4 grid gap-3 border-t border-white/[0.07] pt-4 sm:grid-cols-2">
+                    <div>
+                      <label className="block font-mono text-[10px] uppercase tracking-wider text-neutral-400">
+                        Protected Project
+                      </label>
+                      <select
+                        value={honeyProjectId}
+                        onChange={(e) => setHoneyProjectId(e.target.value)}
+                        className="noir-input mt-1 w-full rounded-lg px-3 py-2 text-xs"
+                      >
+                        {projects.map((p) => (
+                          <option key={p.id} value={p.id} className="bg-black">
+                            {p.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <label className="flex cursor-pointer items-center gap-2.5 self-end rounded-lg border border-white/10 bg-white/[0.02] px-3 py-2 text-xs text-neutral-200">
+                      <input
+                        type="checkbox"
+                        checked={honeyAutoKill}
+                        onChange={(e) => setHoneyAutoKill(e.target.checked)}
+                        className="accent-white"
+                      />
+                      <span>Auto-trigger Project Kill Switch on reveal</span>
+                    </label>
+                  </div>
+                )}
+              </div>
+            )}
 
             {error && (
-              <div className="rounded-btn border border-red-500/40 bg-red-500/10 p-3 text-xs text-red-400">
+              <div className="rounded-xl border border-rose-500/35 bg-rose-500/10 p-3.5 text-xs text-rose-300">
                 {error}
               </div>
             )}
@@ -131,54 +283,72 @@ export default function CreateBurnLinkPage() {
             <button
               type="submit"
               disabled={loading || !payload.trim()}
-              className="w-full rounded-btn bg-accent py-2.5 text-sm font-semibold text-accentFg transition hover:bg-accentHover disabled:opacity-50"
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-white py-3 text-xs font-semibold text-neutral-950 shadow-[0_0_24px_rgba(255,255,255,0.16)] transition hover:bg-neutral-200 disabled:opacity-45"
             >
-              {loading
-                ? "Encrypting in RAM..."
-                : "Generate One-Time Self-Destructing Link"}
+              <Lock className="h-3.5 w-3.5" />
+              <span>
+                {loading
+                  ? "Encrypting Envelope in RAM..."
+                  : honeyEnabled
+                    ? "Mint Armed Honey-Burn Link"
+                    : "Generate One-Time Self-Destructing Link"}
+              </span>
             </button>
           </form>
         ) : (
-          <div className="space-y-4 rounded-card border border-accent bg-surface p-6 shadow-xl">
-            <div className="flex items-center gap-2 text-sm font-semibold text-accent">
-              <ShieldCheck className="h-5 w-5" />
-              One-Time Burn Link Ready
+          <div className="specular-card space-y-5 rounded-2xl border border-white/25 bg-[#08080b] p-6 sm:p-8">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2 text-sm font-semibold text-white">
+                <ShieldCheck className="h-5 w-5 text-emerald-400" />
+                <span>One-Time Burn Link Ready</span>
+              </div>
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 font-mono text-[11px] text-neutral-300 tabular-nums">
+                <Clock className="h-3 w-3" />
+                Expires {new Date(created.expiresAt).toLocaleTimeString()}
+              </span>
             </div>
-            <p className="text-xs text-inkMuted">
-              Share this URL over WhatsApp, Slack, or Discord. Once the recipient
-              clicks &quot;Reveal Secret&quot;, the ciphertext is atomically deleted
-              from Redis forever.
+
+            <p className="text-xs leading-relaxed text-neutral-400">
+              Send this URL via Slack, Teams, Discord, or WhatsApp. Link-preview
+              bots cannot burn it; the first human click on{" "}
+              <strong className="text-neutral-200">Reveal &amp; Burn</strong>{" "}
+              permanently purges the ciphertext from Redis RAM.
             </p>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-col gap-2 sm:flex-row">
               <input
                 readOnly
                 value={shareUrl}
-                className="w-full rounded-btn border border-line bg-codebg px-3 py-2 font-mono text-xs text-emerald-300"
+                className="noir-input flex-1 rounded-xl px-4 py-2.5 font-mono text-xs text-white"
               />
               <button
+                type="button"
                 onClick={handleCopy}
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-btn bg-accent px-3.5 py-2 text-xs font-semibold text-accentFg"
+                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-white px-5 py-2.5 text-xs font-semibold text-neutral-950 transition hover:bg-neutral-200"
               >
                 {copied ? (
                   <>
                     <Check className="h-3.5 w-3.5" />
-                    Copied
+                    <span>Copied URL</span>
                   </>
                 ) : (
                   <>
                     <Copy className="h-3.5 w-3.5" />
-                    Copy URL
+                    <span>Copy Link</span>
                   </>
                 )}
               </button>
             </div>
 
             <button
-              onClick={() => setCreated(null)}
-              className="text-xs font-medium text-inkMuted underline hover:text-ink"
+              type="button"
+              onClick={() => {
+                setCreated(null);
+                setHoneyEnabled(false);
+              }}
+              className="font-mono text-xs text-neutral-400 underline decoration-white/25 underline-offset-4 transition hover:text-white"
             >
-              Create another burn link
+              Mint another burn link →
             </button>
           </div>
         )}

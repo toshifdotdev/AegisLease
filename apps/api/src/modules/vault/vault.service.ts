@@ -60,6 +60,18 @@ export async function listOrganizationProjects(
             _count: { select: { secrets: true, leases: true } },
           },
         },
+        databaseTargets: {
+          select: {
+            id: true,
+            name: true,
+            defaultSchema: true,
+            maxLeaseTtlSeconds: true,
+            isSandbox: true,
+            createdAt: true,
+            updatedAt: true,
+          },
+          orderBy: { createdAt: "desc" },
+        },
         _count: {
           select: { databaseTargets: true, leases: true },
         },

@@ -58,6 +58,18 @@ const EnvSchema = z.object({
   AEGIS_KMS_VAULT_ADDR: z.string().default(""),
   AEGIS_KMS_VAULT_TOKEN: z.string().default(""),
   AEGIS_KMS_VAULT_KEY: z.string().default("aegis-master-kek"),
+  // ── SaaS Billing (Dodo Payments Merchant of Record) ───────────────────────
+  DODO_PAYMENTS_API_KEY: z.string().default(""),
+  DODO_PAYMENTS_WEBHOOK_KEY: z.string().default(""),
+  DODO_PAYMENTS_ENVIRONMENT: z
+    .enum(["test_mode", "live_mode"])
+    .default("test_mode"),
+  DODO_PRODUCT_WARD_MONTHLY: z.string().default(""),
+  DODO_PRODUCT_WARD_ANNUAL: z.string().default(""),
+  DODO_PRODUCT_SHIELD_MONTHLY: z.string().default(""),
+  DODO_PRODUCT_SHIELD_ANNUAL: z.string().default(""),
+  DODO_PRODUCT_CITADEL_MONTHLY: z.string().default(""),
+  DODO_PRODUCT_CITADEL_ANNUAL: z.string().default(""),
 });
 
 export const env = EnvSchema.parse(process.env);

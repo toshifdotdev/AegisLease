@@ -50,7 +50,7 @@ export const PLAN_QUOTAS: Record<PlanTier, PlanQuota> = {
     maxSecretsPerProject: 150,
     maxDbTargets: 3,
     maxLeaseTtlSeconds: 14400,
-    maxSeats: 3,
+    maxSeats: 5,
     allowScopedProxy: true,
     allowKekRotation: false,
   },
@@ -73,6 +73,52 @@ export const PLAN_QUOTAS: Record<PlanTier, PlanQuota> = {
     allowKekRotation: true,
   },
 };
+
+export const PaidPlanTierSchema = z.enum(["WARD", "SHIELD", "CITADEL"]);
+export type PaidPlanTier = z.infer<typeof PaidPlanTierSchema>;
+
+export const BillingIntervalSchema = z.enum(["monthly", "annual"]);
+export type BillingInterval = z.infer<typeof BillingIntervalSchema>;
+
+export interface PlanPricing {
+  monthlyUsd: number;
+  annualMonthlyEquivalentUsd: number;
+  annualTotalUsd: number;
+  tagline: string;
+}
+
+export const PLAN_PRICING: Record<PlanTier, PlanPricing> = {
+  SPARK: {
+    monthlyUsd: 0,
+    annualMonthlyEquivalentUsd: 0,
+    annualTotalUsd: 0,
+    tagline: "Solo developers & ephemeral local sandboxes",
+  },
+  WARD: {
+    monthlyUsd: 29,
+    annualMonthlyEquivalentUsd: 24,
+    annualTotalUsd: 288,
+    tagline: "Indie teams & seed startups up to 5 engineers",
+  },
+  SHIELD: {
+    monthlyUsd: 79,
+    annualMonthlyEquivalentUsd: 65,
+    annualTotalUsd: 780,
+    tagline: "Production engineering, KEK rotation & AI agent fleets",
+  },
+  CITADEL: {
+    monthlyUsd: 249,
+    annualMonthlyEquivalentUsd: 199,
+    annualTotalUsd: 2388,
+    tagline: "Enterprise Zero-Trust, SAML 2.0, SCIM 2.0 & SIEM scale",
+  },
+};
+
+export const CreateBillingCheckoutSchema = z.object({
+  tier: PaidPlanTierSchema,
+  interval: BillingIntervalSchema.default("monthly"),
+});
+export type CreateBillingCheckoutInput = z.infer<typeof CreateBillingCheckoutSchema>;
 
 export const OrgRoleSchema = z.enum(["OWNER", "ADMIN", "DEVELOPER", "READER"]);
 export type OrgRole = z.infer<typeof OrgRoleSchema>;
@@ -164,6 +210,7 @@ export const AuditActionSchema = z.enum([
   "SCIM_USER_PROVISIONED",
   "SCIM_USER_UPDATED",
   "SCIM_USER_DEACTIVATED",
+  "BILLING_SUBSCRIPTION_UPDATED",
 ]);
 export type AuditAction = z.infer<typeof AuditActionSchema>;
 

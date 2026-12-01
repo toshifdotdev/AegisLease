@@ -103,6 +103,7 @@ enum AuditAction {
   SCIM_USER_PROVISIONED
   SCIM_USER_UPDATED
   SCIM_USER_DEACTIVATED
+  BILLING_SUBSCRIPTION_UPDATED
 }
 
 model User {
@@ -160,6 +161,11 @@ model Organization {
   samlIdpEntityId    String?
   samlSsoUrl         String?
   samlIdpCertificate String?
+  dodoCustomerId     String?   @unique
+  dodoSubscriptionId String?   @unique
+  subscriptionStatus String    @default("free")
+  billingInterval    String?
+  currentPeriodEnd   DateTime?
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 
@@ -554,4 +560,11 @@ model AuditLog {
 
   @@index([organizationId, sequence])
   @@index([projectId, sequence])
+}
+
+model BillingWebhookEvent {
+  id          String   @id @default(uuid())
+  webhookId   String   @unique
+  eventType   String
+  processedAt DateTime @default(now())
 }

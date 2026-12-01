@@ -45,25 +45,25 @@ interface SandboxAuditResponse {
 const PRESETS = [
   {
     tag: "SELECT",
-    tone: "emerald",
+    tone: "allow",
     label: "Read customer MRR",
     sql: "SELECT id, company_name, plan_tier, mrr_usd\nFROM customers\nORDER BY mrr_usd DESC;",
   },
   {
     tag: "JOIN",
-    tone: "sky",
+    tone: "allow",
     label: "Join invoices",
     sql: "SELECT c.company_name, p.invoice_code, p.status, p.amount_usd\nFROM payment_events p\nJOIN customers c ON c.id = p.customer_id;",
   },
   {
     tag: "DENIED",
-    tone: "rose",
+    tone: "deny",
     label: "Attempt DELETE",
     sql: "DELETE FROM customers WHERE id = 1;",
   },
   {
     tag: "DENIED",
-    tone: "rose",
+    tone: "deny",
     label: "Attempt DROP TABLE",
     sql: "DROP TABLE customers;",
   },
@@ -88,7 +88,7 @@ export function LiveSqlSandbox() {
       });
       setAudit(data);
     } catch {
-      // Backend offline fallback
+      // Offline preview fallback
     }
   };
 
@@ -185,9 +185,9 @@ export function LiveSqlSandbox() {
   const sqlLines = sql.split("\n");
 
   return (
-    <div className="specular-card overflow-hidden rounded-2xl border border-white/[0.11] bg-[#09090d]">
+    <div className="specular-card overflow-hidden rounded-2xl border border-white/[0.11] bg-[#08080b]">
       {/* Studio IDE Titlebar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] bg-white/[0.02] px-5 py-3.5 font-mono text-[11px]">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] bg-white/[0.02] px-5 py-3.5 font-mono text-[11px] tabular-nums">
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-1.5">
             <span className="h-2.5 w-2.5 rounded-full bg-neutral-700" />
@@ -195,7 +195,7 @@ export function LiveSqlSandbox() {
             <span className="h-2.5 w-2.5 rounded-full bg-neutral-700" />
           </div>
           <span className="flex items-center gap-1.5 rounded-md border border-white/10 bg-black/60 px-2.5 py-1 text-neutral-200">
-            <Terminal className="h-3 w-3 text-emerald-400" />
+            <Terminal className="h-3 w-3 text-neutral-300" />
             postgres://sandbox:5433/demo
           </span>
           {lease ? (
@@ -203,29 +203,29 @@ export function LiveSqlSandbox() {
               className={`rounded-md border px-2.5 py-1 font-semibold ${
                 revoked || secondsLeft === 0
                   ? "border-rose-500/40 bg-rose-500/10 text-rose-400"
-                  : "border-emerald-400/40 bg-emerald-400/10 text-emerald-300"
+                  : "border-emerald-400/35 bg-emerald-400/10 text-emerald-300"
               }`}
             >
-              {lease.username} •{" "}
+              {lease.username} ·{" "}
               {revoked
                 ? "REVOKED"
                 : secondsLeft === 0
-                ? "EXPIRED"
-                : `${secondsLeft}s TTL`}
+                  ? "EXPIRED"
+                  : `${secondsLeft}s TTL`}
             </span>
           ) : (
             <span className="rounded-md border border-white/10 bg-white/[0.03] px-2.5 py-1 text-neutral-400">
-              IDLE • NO ACTIVE ROLE
+              IDLE · NO ACTIVE ROLE
             </span>
           )}
         </div>
 
         {audit && (
-          <div className="flex items-center gap-2 rounded-full border border-emerald-500/25 bg-emerald-500/[0.07] px-3 py-1 text-[10px] text-emerald-300">
+          <div className="flex items-center gap-2 rounded-full border border-white/15 bg-white/[0.04] px-3 py-1 text-[10px] text-neutral-200">
             <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
             <span>
               SHA-256 CHAIN:{" "}
-              <strong>
+              <strong className="text-white">
                 {audit.chainIntegrity.valid ? "VERIFIED" : "TAMPERED"}
               </strong>{" "}
               ({audit.chainIntegrity.totalVerifiedEntries} blocks)
@@ -242,8 +242,8 @@ export function LiveSqlSandbox() {
               revoked || secondsLeft === 0
                 ? "bg-rose-500"
                 : secondsLeft <= 10
-                ? "bg-amber-400"
-                : "bg-emerald-400"
+                  ? "bg-amber-400"
+                  : "bg-white"
             }`}
             style={{ width: `${progressPct}%` }}
           />
@@ -253,14 +253,13 @@ export function LiveSqlSandbox() {
       <div className="grid lg:grid-cols-12">
         {/* Left 8 Cols: IDE SQL Workbench */}
         <div className="space-y-4 border-b border-white/[0.08] p-5 sm:p-6 lg:col-span-8 lg:border-b-0 lg:border-r">
-          {/* Control Toolbar */}
           <div className="flex flex-wrap items-center justify-between gap-3">
             {!lease ? (
               <button
                 type="button"
                 onClick={handleIssueLease}
                 disabled={loadingLease}
-                className="inline-flex items-center gap-2 rounded-lg bg-white px-4 py-2 text-xs font-semibold text-neutral-950 shadow-[0_0_24px_rgba(255,255,255,0.2)] transition hover:bg-neutral-200 disabled:opacity-50"
+                className="inline-flex items-center gap-2 rounded-lg bg-white px-4 py-2 text-xs font-semibold text-neutral-950 shadow-[0_0_24px_rgba(255,255,255,0.18)] transition hover:bg-neutral-200 disabled:opacity-50"
               >
                 <Play className="h-3.5 w-3.5 fill-current" />
                 {loadingLease
@@ -282,7 +281,7 @@ export function LiveSqlSandbox() {
                   type="button"
                   onClick={handleKillSwitch}
                   disabled={killing || revoked || secondsLeft === 0}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/50 bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white shadow-[0_0_20px_rgba(225,29,72,0.35)] transition hover:bg-rose-500 disabled:opacity-35"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/50 bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-rose-500 disabled:opacity-35"
                 >
                   <ShieldAlert className="h-3.5 w-3.5" />
                   {killing ? "Severing PID..." : "Trigger Kill Switch"}
@@ -290,7 +289,6 @@ export function LiveSqlSandbox() {
               </div>
             )}
 
-            {/* Preset Query Pills */}
             <div className="flex flex-wrap gap-1.5">
               {PRESETS.map((p) => (
                 <button
@@ -303,10 +301,8 @@ export function LiveSqlSandbox() {
                 >
                   <span
                     className={
-                      p.tone === "emerald"
-                        ? "font-bold text-emerald-400"
-                        : p.tone === "sky"
-                        ? "font-bold text-sky-400"
+                      p.tone === "allow"
+                        ? "font-bold text-white"
                         : "font-bold text-rose-400"
                     }
                   >
@@ -318,11 +314,9 @@ export function LiveSqlSandbox() {
             </div>
           </div>
 
-          {/* Crisp Rectangular Code Editor Frame (Zero pill clipping!) */}
           <div className="overflow-hidden rounded-xl border border-white/[0.12] bg-[#040407] shadow-inner">
             <div className="flex">
-              {/* Line Number Gutter */}
-              <div className="select-none border-r border-white/[0.06] bg-white/[0.02] px-3 py-3.5 text-right font-mono text-xs leading-relaxed text-neutral-600">
+              <div className="select-none border-r border-white/[0.06] bg-white/[0.02] px-3 py-3.5 text-right font-mono text-xs leading-relaxed text-neutral-600 tabular-nums">
                 {Array.from({ length: Math.max(3, sqlLines.length) }).map(
                   (_, i) => (
                     <div key={i}>{String(i + 1).padStart(2, "0")}</div>
@@ -335,18 +329,17 @@ export function LiveSqlSandbox() {
                 onChange={(e) => setSql(e.target.value)}
                 rows={Math.max(3, sqlLines.length)}
                 spellCheck={false}
-                className="w-full resize-none bg-transparent px-4 py-3.5 font-mono text-xs leading-relaxed text-emerald-100 focus:outline-none"
+                className="w-full resize-none bg-transparent px-4 py-3.5 font-mono text-xs leading-relaxed text-neutral-100 focus:outline-none"
               />
             </div>
 
-            {/* Editor Status Footer */}
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] bg-white/[0.02] px-4 py-2.5">
               <div className="flex items-center gap-3 font-mono text-[11px] text-neutral-400">
                 <span>statement_timeout = 5s</span>
-                <span className="text-neutral-700">•</span>
+                <span className="text-neutral-700">·</span>
                 <span>connection_limit = 3</span>
-                <span className="text-neutral-700">•</span>
-                <span className="text-sky-400">GRANT SELECT ONLY</span>
+                <span className="text-neutral-700">·</span>
+                <span className="text-neutral-200">GRANT SELECT ONLY</span>
               </div>
 
               <button
@@ -358,8 +351,8 @@ export function LiveSqlSandbox() {
                 {runningQuery
                   ? "Running Query..."
                   : lease
-                  ? "Execute SQL ↵"
-                  : "Provision Role Above ↑"}
+                    ? "Execute SQL ↵"
+                    : "Provision Role Above ↑"}
               </button>
             </div>
           </div>
@@ -370,10 +363,9 @@ export function LiveSqlSandbox() {
             </div>
           )}
 
-          {/* Query Results or Wire-Level Postgres Error */}
           {queryResult && (
             <div className="space-y-2.5 pt-1">
-              <div className="flex items-center justify-between font-mono text-[11px]">
+              <div className="flex items-center justify-between font-mono text-[11px] tabular-nums">
                 <span
                   className={
                     queryResult.allowed
@@ -392,7 +384,7 @@ export function LiveSqlSandbox() {
 
               {queryResult.allowed && queryResult.rows && queryResult.fields ? (
                 <div className="overflow-x-auto rounded-xl border border-white/10">
-                  <table className="w-full text-left font-mono text-xs">
+                  <table className="w-full text-left font-mono text-xs tabular-nums">
                     <thead className="border-b border-white/10 bg-white/[0.04] text-[10px] uppercase tracking-wider text-neutral-400">
                       <tr>
                         {queryResult.fields.map((f) => (
@@ -431,7 +423,7 @@ export function LiveSqlSandbox() {
               <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-neutral-400">
                 Tamper-Evident Ledger
               </span>
-              <span className="rounded border border-white/10 bg-white/[0.03] px-2 py-0.5 font-mono text-[10px] text-sky-300">
+              <span className="rounded border border-white/10 bg-white/[0.03] px-2 py-0.5 font-mono text-[10px] text-neutral-300">
                 prev → sha256
               </span>
             </div>
@@ -441,7 +433,7 @@ export function LiveSqlSandbox() {
                 audit.recentEntries.slice(0, 5).map((entry) => (
                   <div
                     key={entry.id}
-                    className="rounded-lg border border-white/[0.07] bg-white/[0.02] p-3 font-mono text-[11px]"
+                    className="rounded-lg border border-white/[0.07] bg-white/[0.02] p-3 font-mono text-[11px] tabular-nums"
                   >
                     <div className="flex items-center justify-between">
                       <span className="font-semibold text-white">
@@ -449,8 +441,8 @@ export function LiveSqlSandbox() {
                       </span>
                     </div>
                     <div className="mt-1 truncate text-[10px] text-neutral-400">
-                      {entry.actor} •{" "}
-                      <span className="text-emerald-400/80">
+                      {entry.actor} ·{" "}
+                      <span className="text-neutral-200">
                         {entry.entryHash.slice(0, 16)}…
                       </span>
                     </div>

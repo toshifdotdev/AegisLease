@@ -1,0 +1,74 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { AlertTriangle } from "lucide-react";
+import { saveStoredSession } from "@/lib/api";
+import { AegisLogoMark } from "@/components/aegis-logos";
+
+/**
+ * Completes OIDC PKCE and SAML 2.0 HTTP-POST ACS flows.
+ * Tokens arrive exclusively via `#access_token=...&refresh_token=...` URL
+ * fragment so credentials are never transmitted in HTTP Referer or access logs.
+ */
+export default function OidcCompletePage() {
+  const router = useRouter();
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const rawHash = window.location.hash.replace(/^#/, "");
+    const params = new URLSearchParams(rawHash);
+    const err = params.get("error");
+    const accessToken = params.get("access_token");
+    const refreshToken = params.get("refresh_token");
+
+    // Scrub tokens from browser address bar immediately
+    window.history.replaceState(null, "", window.location.pathname);
+
+    if (err) {
+      setError(err);
+      return;
+    }
+
+    if (accessToken && refreshToken) {
+      saveStoredSession({ accessToken, refreshToken });
+      router.replace("/dashboard");
+    } else {
+      setError("No SSO session tokens were found in the callback fragment.");
+    }
+  }, [router]);
+
+  return (
+    <div className="film-grain flex min-h-screen flex-col items-center justify-center bg-canvas px-4">
+      <div className="specular-card w-full max-w-md rounded-2xl border border-white/[0.11] bg-[#08080b] p-8 text-center">
+        <div className="mx-auto mb-5 flex h-10 w-10 items-center justify-center rounded-xl border border-white/15 bg-white/[0.04]">
+          <AegisLogoMark className="h-5 w-5" />
+        </div>
+
+        {error ? (
+          <div className="space-y-4">
+            <AlertTriangle className="mx-auto h-7 w-7 text-rose-400" />
+            <h1 className="text-lg font-semibold text-white">
+              Single Sign-On failed
+            </h1>
+            <p className="font-mono text-xs text-rose-300">{error}</p>
+            <Link
+              href="/login"
+              className="inline-block rounded-xl bg-white px-5 py-2.5 text-xs font-semibold text-neutral-950 transition hover:bg-neutral-200"
+            >
+              Return to Sign In
+            </Link>
+          </div>
+        ) : (
+          <div className="space-y-3 py-2">
+            <div className="mx-auto h-6 w-6 animate-spin rounded-full border-2 border-white/20 border-t-white" />
+            <p className="font-mono text-xs text-neutral-300">
+              Finalizing federated SSO session...
+            </p>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

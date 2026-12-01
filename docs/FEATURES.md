@@ -5,7 +5,7 @@
 > the matching section below. Newest additions are marked with the branch or
 > release that delivered them.
 
-- Last updated: 2026-11-29 (`agentic-vault` branch — P2 + P3 gates complete: MCP server (stdio + HTTP) with proxy-call tool, per-tenant KEK vault, verified rotation, proxy dead-man switch + SSE passthrough + spend caps, agent registry + usage, honey-burn links, OIDC SSO, KMS auto-unseal, SAML 2.0 SP, SCIM 2.0, Helm chart, HA guide)
+- Last updated: 2026-12-01 (`main` — Dodo Payments Merchant-of-Record SaaS billing + signed Standard Webhooks reconciliation, custom GLSL WebGL Monochrome Noir landing experience, full 2FA/OIDC/SAML/recovery/Honey-Burn web flows, and 11-module security console)
 
 ---
 
@@ -183,10 +183,11 @@ _(branch `agentic-vault`)_
 - **SCIM 2.0 lifecycle automation (RFC 7644)** — `POST/GET/DELETE /api/orgs/:orgId/scim/tokens` (admin-minted `agl_scim_...` bearer tokens, O(1) revocation) and the full `/scim/v2` surface: ServiceProviderConfig, `POST/GET/PUT/PATCH/DELETE /Users` with the `userName eq "..."` filter IdPs use during imports. **Joiner:** provisioning creates an SSO-style account (provider-verified email, unusable password) linked to the org. **Leaver:** deactivation (`active=false` via PATCH/PUT/DELETE) revokes **every refresh session and org PAT** and blocks login (`403 ACCOUNT_DEACTIVATED`) — enforced in `requireAuth` and the login path. Reactivation restores access.
   **Why (beyond OIDC):** SSO solves *authentication at login*; SCIM solves the *lifecycle around it*. **Without SCIM:** offboarding = IT disables the IdP account, but the vault account keeps its refresh sessions for up to 30 days — a compliance finding, not an edge case. **With it:** the leaver event in Okta/Entra triggers deprovisioning that revokes sessions and tokens in the same transaction, audited in the chain — the answer to "how do you *guarantee* departed employees lose access?"
 
-## Roadmap (tracked separately — see PR descriptions)
+## SaaS Billing & Monochrome Noir Console (`main`)
 
-- Remaining P0: billing wiring (Dodo Payments — other lane), JIT/webhook/2FA dashboard UI (frontend lane).
-- Remaining P1: OIDC SSO + WebAuthn/passkeys (need login-UI work, frontend lane), Slack/PagerDuty alert channels, cloud importers (AWS SM/Doppler/Vault).
-- P3 triage: Helm chart + HA guide + OIDC SSO + KMS auto-unseal + SAML SP + SCIM 2.0 built; Terraform provider + K8s operator deferred to IaC/sync demand; i18n/multi-region skipped until explicit demand.
-- P2 complete. Possible future expansions: MCP sampling/resources surface, per-agent budget alerts, registry-scoped service tokens.
-- Post-launch: OIDC SSO, folders/tags/search, Node SDK + GitHub Action, importers, SIEM export, MCP-native agent leasing, verified secret rotation with auto-rollback, Terraform provider, k8s operator.
+- **Dodo Payments Merchant-of-Record Billing (`apps/api/src/modules/billing/`)** — server-mapped subscription checkout sessions (`POST /api/orgs/:orgId/billing/checkout` for `WARD`, `SHIELD`, `CITADEL` across `monthly` and `annual`), 24-hour hosted Customer Portal sessions (`POST /api/orgs/:orgId/billing/portal`), live quota & usage telemetry (`GET /api/orgs/:orgId/billing`), and raw-body Standard Webhooks verification (`POST /api/webhooks/dodo` via `client.webhooks.unwrap` mounted prior to `express.json()`). Webhook deliveries are atomically deduplicated in PostgreSQL (`BillingWebhookEvent`) inside the same transaction that updates `Organization.planTier`/`subscriptionStatus` and appends `BILLING_SUBSCRIPTION_UPDATED` to the `SHA-256` hash-chained audit ledger.
+- **Monochrome Noir Web Experience & 11-Module Security Console (`apps/web/`)** — custom GPU GLSL volumetric light-curtain fragment shader (`NoirBeamCanvas` with 2D fallback), split-pane authentication supporting RFC 6238 TOTP / recovery codes / OIDC PKCE / SAML 2.0 / HIBP-screened password reset / email verification, Honey-Burn link generator, `⌘K` command bar, and dedicated console views for Secrets Explorer, Cross-Env Drift Matrix, Dynamic PostgreSQL Leases + Verified Target Rotation, AI Spend-Capped Proxy + Agent Registry + MCP config, JIT Break-Glass, Canary Honey-Secrets, Signed Webhooks + Delivery Retry Logs, Live SSE Audit + JSONL/CEF SIEM export, Team RBAC + Invites + PATs + CI/CD Service Tokens, SAML/SCIM/2FA/Sessions, and Workspace Billing.
+
+## Future Extensions
+
+- Optional IaC & orchestrator ecosystems: Terraform provider (`aegislease_secret`, `aegislease_database_target`), native Kubernetes Operator (`AegisSecretSync` CRD), and WebAuthn hardware passkeys.

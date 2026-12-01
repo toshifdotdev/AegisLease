@@ -586,6 +586,34 @@ export async function createCliApiToken(
   };
 }
 
+export async function listCliApiTokens(
+  principal: AuthenticatedPrincipal,
+  organizationId: string
+) {
+  const { membership } = await assertOrgRole(principal, organizationId, "READER");
+  const isAdmin = membership.role === "OWNER" || membership.role === "ADMIN";
+
+  const tokens = await prisma.apiToken.findMany({
+    where: {
+      organizationId,
+      revokedAt: null,
+      ...(isAdmin ? {} : { userId: principal.userId }),
+    },
+    orderBy: { createdAt: "desc" },
+    select: {
+      id: true,
+      name: true,
+      tokenPrefix: true,
+      lastUsedAt: true,
+      expiresAt: true,
+      createdAt: true,
+      user: { select: { id: true, email: true, name: true } },
+    },
+  });
+
+  return { tokens };
+}
+
 export async function revokeCliApiToken(
   principal: AuthenticatedPrincipal,
   organizationId: string,

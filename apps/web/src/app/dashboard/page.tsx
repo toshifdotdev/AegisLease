@@ -4,1229 +4,856 @@ import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  Shield,
   Lock,
+  GitCompare,
   Database,
-  Users,
-  Activity,
-  Plus,
-  Eye,
-  EyeOff,
-  RotateCcw,
+  Cpu,
   KeyRound,
+  Flame,
+  Webhook,
+  Activity,
+  Users,
+  ShieldCheck,
+  CreditCard,
+  Search,
   ShieldAlert,
-  Copy,
-  Check,
+  Plus,
   LogOut,
   CheckCircle2,
   XCircle,
+  Menu,
+  X,
 } from "lucide-react";
-import type { EnvironmentName, LeaseScope, OrgRole } from "@aegislease/shared";
-import {
-  API_BASE_URL,
-  apiFetch,
-  clearStoredSession,
-  getStoredSession,
-} from "@/lib/api";
+import type {
+  BillingInterval,
+  EnvironmentName,
+  PaidPlanTier,
+} from "@aegislease/shared";
+import { apiFetch, clearStoredSession, getStoredSession } from "@/lib/api";
 import { AegisLogoMark } from "@/components/aegis-logos";
+import { ConsoleCommandPalette } from "@/components/dashboard/command-palette";
+import {
+  DriftMatrixView,
+  VaultExplorerView,
+} from "@/components/dashboard/vault-views";
+import {
+  AiProxyAndAgentsView,
+  LeasesAndTargetsView,
+} from "@/components/dashboard/leases-proxy-views";
+import {
+  CanariesAndTrapsView,
+  JitBreakGlassView,
+  SignedWebhooksView,
+} from "@/components/dashboard/defense-views";
+import {
+  AuditAndSiemView,
+  BillingAndQuotasView,
+  SecurityAndSsoView,
+  TeamAndTokensView,
+} from "@/components/dashboard/governance-views";
+import type {
+  ConsoleSection,
+  ProjectSummary,
+  UserProfile,
+} from "@/components/dashboard/types";
 
-interface OrgSummary {
-  id: string;
-  name: string;
-  slug: string;
-  planTier: string;
-  role: OrgRole;
-}
-
-interface UserProfile {
-  id: string;
-  email: string;
-  name: string;
-  organizations: OrgSummary[];
-}
-
-interface ProjectSummary {
-  id: string;
-  name: string;
-  description: string | null;
-  environments: Array<{
-    id: string;
-    name: EnvironmentName;
-    maxLeaseTtlSeconds: number;
+const NAV_GROUPS: Array<{
+  heading: string;
+  items: Array<{
+    id: ConsoleSection;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
   }>;
-}
+}> = [
+  {
+    heading: "Secret Vault",
+    items: [
+      { id: "vault", label: "Secrets Explorer", icon: Lock },
+      { id: "drift", label: "Drift Matrix", icon: GitCompare },
+    ],
+  },
+  {
+    heading: "Ephemeral Broker",
+    items: [
+      { id: "leases", label: "Database Leases", icon: Database },
+      { id: "proxy", label: "AI Proxy & MCP", icon: Cpu },
+      { id: "jit", label: "JIT Break-Glass", icon: KeyRound },
+    ],
+  },
+  {
+    heading: "Intrusion & Ops",
+    items: [
+      { id: "canaries", label: "Canary Traps", icon: Flame },
+      { id: "webhooks", label: "Signed Webhooks", icon: Webhook },
+      { id: "audit", label: "Audit & SIEM", icon: Activity },
+    ],
+  },
+  {
+    heading: "Governance",
+    items: [
+      { id: "team", label: "Team & Tokens", icon: Users },
+      { id: "security", label: "SSO, SCIM & 2FA", icon: ShieldCheck },
+      { id: "billing", label: "Billing & Quotas", icon: CreditCard },
+    ],
+  },
+];
 
-interface SecretMetadata {
-  id: string;
-  key: string;
-  currentVersion: number;
-  updatedAt: string;
-  versions: Array<{
-    id: string;
-    version: number;
-    kekVersion: number;
-    createdBy: string;
-    createdAt: string;
-  }>;
-}
-
-interface LeaseRecord {
-  id: string;
-  type: string;
-  scope: LeaseScope;
-  status: "ACTIVE" | "EXPIRED" | "REVOKED";
-  pgRoleName: string | null;
-  issuedTo: string;
-  ttlSeconds: number;
-  expiresAt: string;
-  environment: { name: EnvironmentName };
-}
-
-interface AuditEntry {
-  id: string;
-  sequence: number;
-  actor: string;
-  action: string;
-  prevHash: string;
-  entryHash: string;
-  metadata: Record<string, unknown>;
-  createdAt: string;
-}
-
-type DashboardTab = "vault" | "leases" | "team" | "audit";
+const SECTION_TITLES: Record<ConsoleSection, { title: string; sub: string }> = {
+  vault: {
+    title: "Secrets Explorer",
+    sub: "Per-tenant AES-256-GCM envelopes, folders, personal overrides & KEK rotation",
+  },
+  drift: {
+    title: "Cross-Environment Drift Matrix",
+    sub: "Zero-plaintext structural parity comparison across dev, staging, and prod",
+  },
+  leases: {
+    title: "Dynamic PostgreSQL Leases",
+    sub: "Ephemeral SQL roles, verified root rotation, heartbeats & active PID termination",
+  },
+  proxy: {
+    title: "AI-Agent Firewall Proxy & MCP",
+    sub: "Atomic Redis Lua request & micro-USD spend caps + Model Context Protocol config",
+  },
+  jit: {
+    title: "Just-In-Time Break-Glass Access",
+    sub: "Incident-scoped privilege approvals with single-use Redis GETDEL retrieval",
+  },
+  canaries: {
+    title: "Canary Honey-Secrets & Tripwires",
+    sub: "Decoy credentials that expose attacker telemetry and auto-fire the Kill Switch",
+  },
+  webhooks: {
+    title: "Signed Outbound Webhooks",
+    sub: "HMAC-SHA256 event fan-out with BullMQ exponential-backoff delivery retries",
+  },
+  audit: {
+    title: "Tamper-Evident Audit Ledger & SIEM",
+    sub: "Real-time SSE stream, SHA-256 chain verification & JSONL / ArcSight CEF export",
+  },
+  team: {
+    title: "Team RBAC, Invites & Machine Tokens",
+    sub: "Workspace roles, email invitations, CLI PATs & environment-locked CI/CD tokens",
+  },
+  security: {
+    title: "Enterprise SSO, SCIM 2.0 & Account Security",
+    sub: "RFC 6238 TOTP 2FA, device sessions, W3C SAML 2.0 & RFC 7644 SCIM provisioning",
+  },
+  billing: {
+    title: "Workspace Billing & Quotas",
+    sub: "Live resource allocations and Dodo Payments Merchant-of-Record subscriptions",
+  },
+};
 
 export default function DashboardPage() {
   const router = useRouter();
   const [profile, setProfile] = useState<UserProfile | null>(null);
-  const [selectedOrgId, setSelectedOrgId] = useState<string>("");
+  const [selectedOrgId, setSelectedOrgId] = useState("");
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
-  const [selectedProjectId, setSelectedProjectId] = useState<string>("");
+  const [selectedProjectId, setSelectedProjectId] = useState("");
   const [selectedEnv, setSelectedEnv] = useState<EnvironmentName>("dev");
-  const [activeTab, setActiveTab] = useState<DashboardTab>("vault");
+  const [section, setSection] = useState<ConsoleSection>("vault");
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
-  // Vault state
-  const [secrets, setSecrets] = useState<SecretMetadata[]>([]);
-  const [revealedValues, setRevealedValues] = useState<Record<string, string>>(
-    {}
-  );
-  const [newSecretKey, setNewSecretKey] = useState("");
-  const [newSecretVal, setNewSecretVal] = useState("");
-
-  // Project creation
+  // Command palette + modals
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [newProjectModal, setNewProjectModal] = useState(false);
   const [newProjectName, setNewProjectName] = useState("");
+  const [newProjectDesc, setNewProjectDesc] = useState("");
 
-  // Leases & DB target state
-  const [leases, setLeases] = useState<LeaseRecord[]>([]);
-  const [dbTargetName, setDbTargetName] = useState("");
-  const [dbAdminUrl, setDbAdminUrl] = useState("");
-  const [leaseScope, setLeaseScope] = useState<LeaseScope>("READ_ONLY");
-  const [leaseTtl, setLeaseTtl] = useState(1800);
-  const [issuedCredentialBanner, setIssuedCredentialBanner] = useState<
-    string | null
-  >(null);
+  const [newOrgModal, setNewOrgModal] = useState(false);
+  const [newOrgName, setNewOrgName] = useState("");
 
-  // Scoped Proxy form
-  const [proxySecretKey, setProxySecretKey] = useState("OPENAI_API_KEY");
-  const [proxyUpstreamUrl, setProxyUpstreamUrl] = useState(
-    "https://api.openai.com"
-  );
-  const [proxyMaxRequests, setProxyMaxRequests] = useState(100);
+  const [killSwitchModal, setKillSwitchModal] = useState(false);
+  const [killing, setKilling] = useState(false);
 
-  // Team & CLI token state
-  const [inviteEmail, setInviteEmail] = useState("");
-  const [inviteRole, setInviteRole] = useState<OrgRole>("DEVELOPER");
-  const [patName, setPatName] = useState("laptop-cli");
-  const [createdPatRaw, setCreatedPatRaw] = useState<string | null>(null);
-
-  // Audit & SSE state
-  const [auditLogs, setAuditLogs] = useState<AuditEntry[]>([]);
-  const [sseConnected, setSseConnected] = useState(false);
-  const [chainReport, setChainReport] = useState<{
-    valid: boolean;
-    totalEntries: number;
-    headHash: string;
-    brokenAtSequence?: number;
-  } | null>(null);
+  // URL billing deep-link support
+  const [upgradeTier, setUpgradeTier] = useState<PaidPlanTier | null>(null);
+  const [upgradeInterval, setUpgradeInterval] =
+    useState<BillingInterval>("annual");
 
   const [toast, setToast] = useState<{
     kind: "ok" | "err";
     text: string;
   } | null>(null);
-  const [copiedText, setCopiedText] = useState<string | null>(null);
 
-  const notify = (kind: "ok" | "err", text: string) => {
+  const notify = useCallback((kind: "ok" | "err", text: string) => {
     setToast({ kind, text });
-    setTimeout(() => setToast(null), 4500);
-  };
+    setTimeout(() => setToast(null), 4200);
+  }, []);
 
-  const copyToClipboard = async (text: string) => {
-    await navigator.clipboard.writeText(text);
-    setCopiedText(text);
-    setTimeout(() => setCopiedText(null), 2000);
-  };
+  const copyText = useCallback(
+    async (text: string, label = "Value") => {
+      await navigator.clipboard.writeText(text);
+      notify("ok", `Copied ${label} to clipboard`);
+    },
+    [notify]
+  );
 
-  // 1. Load authenticated user profile
+  // Parse URL query params on mount (?tab=billing&upgrade=SHIELD&interval=annual)
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const tab = params.get("tab") as ConsoleSection | null;
+    const upg = params.get("upgrade");
+    const intv = params.get("interval");
+    const checkout = params.get("checkout");
+
+    if (tab && tab in SECTION_TITLES) {
+      setSection(tab);
+    }
+    if (upg && ["WARD", "SHIELD", "CITADEL"].includes(upg.toUpperCase())) {
+      setUpgradeTier(upg.toUpperCase() as PaidPlanTier);
+      setSection("billing");
+    }
+    if (intv === "monthly" || intv === "annual") {
+      setUpgradeInterval(intv);
+    }
+    if (checkout === "return") {
+      notify(
+        "ok",
+        "Returned from Dodo Checkout — subscription activates upon signed webhook delivery"
+      );
+    }
+  }, [notify]);
+
+  // Global Cmd+K / Ctrl+K shortcut
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  const loadProfile = useCallback(async () => {
+    const me = await apiFetch<UserProfile>("/api/auth/me");
+    setProfile(me);
+    setSelectedOrgId((prev) =>
+      me.organizations.some((o) => o.id === prev)
+        ? prev
+        : me.organizations[0]?.id ?? ""
+    );
+  }, []);
+
   useEffect(() => {
     if (!getStoredSession()) {
       router.replace("/login");
       return;
     }
-    apiFetch<UserProfile>("/api/auth/me")
-      .then((me) => {
-        setProfile(me);
-        if (me.organizations[0]) {
-          setSelectedOrgId(me.organizations[0].id);
-        }
-      })
-      .catch(() => {
-        clearStoredSession();
-        router.replace("/login");
-      });
-  }, [router]);
+    loadProfile().catch(() => {
+      clearStoredSession();
+      router.replace("/login");
+    });
+  }, [router, loadProfile]);
 
-  // 2. Load projects for selected org
-  const loadProjects = useCallback(async (orgId: string) => {
-    if (!orgId) return;
+  const loadProjects = useCallback(async () => {
+    if (!selectedOrgId) return;
     try {
       const res = await apiFetch<{ projects: ProjectSummary[] }>(
-        `/api/orgs/${orgId}/projects`
+        `/api/orgs/${selectedOrgId}/projects`
       );
-      setProjects(res.projects);
+      const list = res.projects ?? [];
+      setProjects(list);
       setSelectedProjectId((prev) =>
-        res.projects.some((p) => p.id === prev)
-          ? prev
-          : res.projects[0]?.id ?? ""
+        list.some((p) => p.id === prev) ? prev : list[0]?.id ?? ""
       );
     } catch (err) {
       notify("err", (err as Error).message);
     }
-  }, []);
+  }, [selectedOrgId, notify]);
 
   useEffect(() => {
-    if (selectedOrgId) {
-      loadProjects(selectedOrgId);
-    }
-  }, [selectedOrgId, loadProjects]);
-
-  // 3. Load secrets & leases when project/env changes
-  const loadSecrets = useCallback(async () => {
-    if (!selectedProjectId) {
-      setSecrets([]);
-      return;
-    }
-    try {
-      const res = await apiFetch<{ secrets: SecretMetadata[] }>(
-        `/api/projects/${selectedProjectId}/environments/${selectedEnv}/secrets`
-      );
-      setSecrets(res.secrets);
-    } catch (err) {
-      notify("err", (err as Error).message);
-    }
-  }, [selectedProjectId, selectedEnv]);
-
-  const loadLeases = useCallback(async () => {
-    if (!selectedProjectId) {
-      setLeases([]);
-      return;
-    }
-    try {
-      const res = await apiFetch<{ leases: LeaseRecord[] }>(
-        `/api/projects/${selectedProjectId}/leases`
-      );
-      setLeases(res.leases);
-    } catch (err) {
-      notify("err", (err as Error).message);
-    }
-  }, [selectedProjectId]);
-
-  useEffect(() => {
-    loadSecrets();
-    loadLeases();
-  }, [loadSecrets, loadLeases]);
-
-  // 4. Load audit logs + connect live SSE stream when on Audit tab
-  useEffect(() => {
-    if (!selectedOrgId || activeTab !== "audit") return;
-
-    apiFetch<{ entries: AuditEntry[] }>(
-      `/api/orgs/${selectedOrgId}/audit?limit=50`
-    )
-      .then((res) => setAuditLogs(res.entries))
-      .catch(() => undefined);
-
-    const session = getStoredSession();
-    if (!session) return;
-
-    const es = new EventSource(
-      `${API_BASE_URL}/api/orgs/${selectedOrgId}/audit/stream?token=${encodeURIComponent(
-        session.accessToken
-      )}`
-    );
-
-    es.addEventListener("connected", () => setSseConnected(true));
-    es.addEventListener("audit", (evt) => {
-      try {
-        const entry = JSON.parse((evt as MessageEvent).data) as AuditEntry;
-        setAuditLogs((prev) => [entry, ...prev.filter((x) => x.id !== entry.id)]);
-      } catch {
-        // ignore
-      }
-    });
-    es.onerror = () => setSseConnected(false);
-
-    return () => {
-      es.close();
-      setSseConnected(false);
-    };
-  }, [selectedOrgId, activeTab]);
+    loadProjects();
+  }, [loadProjects]);
 
   const activeOrg = profile?.organizations.find((o) => o.id === selectedOrgId);
+  const activeProject = projects.find((p) => p.id === selectedProjectId);
 
   const handleCreateProject = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newProjectName.trim() || !selectedOrgId) return;
+    if (!selectedOrgId) return;
     try {
       const created = await apiFetch<ProjectSummary>("/api/projects", {
         method: "POST",
         body: JSON.stringify({
           organizationId: selectedOrgId,
           name: newProjectName.trim(),
+          description: newProjectDesc.trim() || undefined,
         }),
       });
       setNewProjectName("");
-      await loadProjects(selectedOrgId);
+      setNewProjectDesc("");
+      setNewProjectModal(false);
+      await loadProjects();
       setSelectedProjectId(created.id);
-      notify("ok", `Created project "${created.name}"`);
+      notify("ok", `Provisioned encrypted project "${created.name}"`);
     } catch (err) {
       notify("err", (err as Error).message);
     }
   };
 
-  const handleUpsertSecret = async (e: React.FormEvent) => {
+  const handleCreateOrg = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedProjectId) return;
     try {
-      await apiFetch("/api/secrets", {
+      const created = await apiFetch<{ id: string; name: string }>("/api/orgs", {
         method: "POST",
-        body: JSON.stringify({
-          projectId: selectedProjectId,
-          environment: selectedEnv,
-          key: newSecretKey.trim(),
-          value: newSecretVal,
-        }),
+        body: JSON.stringify({ name: newOrgName.trim() }),
       });
-      setNewSecretKey("");
-      setNewSecretVal("");
-      setRevealedValues({});
-      await loadSecrets();
-      notify("ok", "Secret encrypted with AES-256-GCM envelope & saved");
+      setNewOrgName("");
+      setNewOrgModal(false);
+      await loadProfile();
+      setSelectedOrgId(created.id);
+      notify("ok", `Created workspace "${created.name}"`);
     } catch (err) {
       notify("err", (err as Error).message);
     }
   };
 
-  const handleToggleReveal = async (secretId: string) => {
-    if (revealedValues[secretId]) {
-      setRevealedValues((prev) => {
-        const next = { ...prev };
-        delete next[secretId];
-        return next;
-      });
-      return;
-    }
-    try {
-      const res = await apiFetch<{ value: string }>(
-        `/api/secrets/${secretId}/reveal`
-      );
-      setRevealedValues((prev) => ({ ...prev, [secretId]: res.value }));
-    } catch (err) {
-      notify("err", (err as Error).message);
-    }
-  };
-
-  const handleRollbackSecret = async (secretId: string, version: number) => {
-    try {
-      await apiFetch(`/api/secrets/${secretId}/rollback`, {
-        method: "POST",
-        body: JSON.stringify({ targetVersion: version }),
-      });
-      setRevealedValues({});
-      await loadSecrets();
-      notify("ok", `Rolled back secret pointer to v${version}`);
-    } catch (err) {
-      notify("err", (err as Error).message);
-    }
-  };
-
-  const handleRotateMasterKek = async () => {
-    if (!selectedOrgId) return;
-    try {
-      const res = await apiFetch<{
-        newKekVersion: number;
-        rotatedSecretVersions: number;
-        rotatedDatabaseTargets: number;
-      }>(`/api/orgs/${selectedOrgId}/rotate-kek`, {
-        method: "POST",
-        body: JSON.stringify({}),
-      });
-      await loadSecrets();
-      notify(
-        "ok",
-        `Rotated to Master KEK v${res.newKekVersion} (${res.rotatedSecretVersions} DEKs re-wrapped with 0 ciphertext decryptions)`
-      );
-    } catch (err) {
-      notify("err", (err as Error).message);
-    }
-  };
-
-  const handleRegisterDbTarget = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedProjectId) return;
-    try {
-      await apiFetch(`/api/projects/${selectedProjectId}/db-targets`, {
-        method: "POST",
-        body: JSON.stringify({
-          name: dbTargetName.trim(),
-          adminConnectionUrl: dbAdminUrl.trim(),
-        }),
-      });
-      setDbTargetName("");
-      setDbAdminUrl("");
-      notify("ok", "PostgreSQL target verified & encrypted in Vault");
-    } catch (err) {
-      notify("err", (err as Error).message);
-    }
-  };
-
-  const handleIssuePgLease = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedProjectId) return;
-    try {
-      const res = await apiFetch<{
-        credentials: { connectionUrl: string; username: string; ttlSeconds: number };
-      }>("/api/leases", {
-        method: "POST",
-        body: JSON.stringify({
-          projectId: selectedProjectId,
-          environment: selectedEnv,
-          scope: leaseScope,
-          ttlSeconds: leaseTtl,
-        }),
-      });
-      setIssuedCredentialBanner(res.credentials.connectionUrl);
-      await loadLeases();
-      notify(
-        "ok",
-        `Provisioned dynamic role ${res.credentials.username} (${res.credentials.ttlSeconds}s TTL)`
-      );
-    } catch (err) {
-      notify("err", (err as Error).message);
-    }
-  };
-
-  const handleIssueProxyLease = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedProjectId) return;
-    try {
-      const res = await apiFetch<{
-        proxy: { proxyBasePath: string; maxRequests: number };
-      }>("/api/leases/scoped-proxy", {
-        method: "POST",
-        body: JSON.stringify({
-          projectId: selectedProjectId,
-          environment: selectedEnv,
-          secretKey: proxySecretKey.trim(),
-          upstreamBaseUrl: proxyUpstreamUrl.trim(),
-          maxRequests: proxyMaxRequests,
-          ttlSeconds: leaseTtl,
-        }),
-      });
-      setIssuedCredentialBanner(`${API_BASE_URL}${res.proxy.proxyBasePath}`);
-      await loadLeases();
-      notify(
-        "ok",
-        `Issued Scoped Proxy Token (${res.proxy.maxRequests} Redis Lua request cap)`
-      );
-    } catch (err) {
-      notify("err", (err as Error).message);
-    }
-  };
-
-  const handleRevokeLease = async (leaseId: string) => {
-    try {
-      await apiFetch(`/api/leases/${leaseId}/revoke`, {
-        method: "POST",
-        body: JSON.stringify({ reason: "dashboard_manual_revoke" }),
-      });
-      await loadLeases();
-      notify("ok", "Lease revoked & active Postgres sessions terminated");
-    } catch (err) {
-      notify("err", (err as Error).message);
-    }
-  };
-
-  const handleKillSwitch = async () => {
-    if (!selectedProjectId) return;
+  const handleConfirmKillSwitch = async () => {
+    if (!activeProject) return;
+    setKilling(true);
     try {
       const res = await apiFetch<{ revokedCount: number }>(
-        `/api/projects/${selectedProjectId}/kill-switch`,
+        `/api/projects/${activeProject.id}/kill-switch`,
         {
           method: "POST",
-          body: JSON.stringify({ reason: "dashboard_emergency_kill_switch" }),
+          body: JSON.stringify({ reason: "console_emergency_kill_switch" }),
         }
       );
-      await loadLeases();
+      setKillSwitchModal(false);
       notify(
         "ok",
-        `Emergency Kill Switch executed: ${res.revokedCount} active leases terminated`
+        `Emergency Kill Switch executed — severed ${res.revokedCount} active leases & proxy tokens`
       );
     } catch (err) {
       notify("err", (err as Error).message);
+    } finally {
+      setKilling(false);
     }
   };
 
-  const handleAddMember = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedOrgId) return;
-    try {
-      await apiFetch(`/api/orgs/${selectedOrgId}/members`, {
-        method: "POST",
-        body: JSON.stringify({ email: inviteEmail.trim(), role: inviteRole }),
-      });
-      setInviteEmail("");
-      notify("ok", `Added ${inviteEmail} as ${inviteRole}`);
-    } catch (err) {
-      notify("err", (err as Error).message);
-    }
-  };
-
-  const handleCreatePat = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedOrgId) return;
-    try {
-      const res = await apiFetch<{ rawToken: string }>(
-        `/api/orgs/${selectedOrgId}/tokens`,
-        {
-          method: "POST",
-          body: JSON.stringify({ name: patName.trim(), expiresInDays: 90 }),
-        }
-      );
-      setCreatedPatRaw(res.rawToken);
-      notify("ok", "CLI Personal Access Token generated (shown once!)");
-    } catch (err) {
-      notify("err", (err as Error).message);
-    }
-  };
-
-  const handleVerifyAuditChain = async () => {
-    if (!selectedOrgId) return;
-    try {
-      const res = await apiFetch<{
-        valid: boolean;
-        totalEntries: number;
-        headHash: string;
-        brokenAtSequence?: number;
-      }>(`/api/orgs/${selectedOrgId}/audit/verify`);
-      setChainReport(res);
-      notify(
-        res.valid ? "ok" : "err",
-        res.valid
-          ? `Verified ${res.totalEntries} SHA-256 chained audit entries — 0 tampering`
-          : `ALERT: Tampering detected at sequence #${res.brokenAtSequence}!`
-      );
-    } catch (err) {
-      notify("err", (err as Error).message);
-    }
-  };
-
-  const handleLogout = () => {
+  const handleSignOut = () => {
     clearStoredSession();
     router.push("/login");
   };
 
+  if (!profile) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-canvas">
+        <div className="flex items-center gap-3 font-mono text-xs text-neutral-400">
+          <div className="h-4 w-4 animate-spin rounded-full border-2 border-white/20 border-t-white" />
+          <span>Initializing Zero-Trust Console...</span>
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className="min-h-screen bg-canvas">
-      {/* Top Control Plane Header */}
-      <header className="border-b border-line bg-surface">
-        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between px-4 sm:px-6">
-          <div className="flex items-center gap-4">
+    <div className="flex min-h-screen bg-[#020203] text-ink">
+      {/* Toast Notification */}
+      {toast && (
+        <div className="fixed bottom-5 right-5 z-50 flex max-w-md items-center gap-2.5 rounded-xl border border-white/15 bg-[#0c0c10]/95 px-4 py-3 text-xs shadow-2xl backdrop-blur-xl">
+          {toast.kind === "ok" ? (
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+          ) : (
+            <XCircle className="h-4 w-4 shrink-0 text-rose-400" />
+          )}
+          <span className="text-neutral-100">{toast.text}</span>
+        </div>
+      )}
+
+      {/* Command Palette */}
+      <ConsoleCommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        onNavigate={(s) => setSection(s)}
+        onSwitchEnv={(envName) => setSelectedEnv(envName)}
+        onOpenNewProject={() => setNewProjectModal(true)}
+        onOpenKillSwitch={() => setKillSwitchModal(true)}
+        onVerifyAudit={() => setSection("audit")}
+        onSignOut={handleSignOut}
+      />
+
+      {/* Left Sidebar */}
+      <aside
+        className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col justify-between border-r border-white/[0.08] bg-[#060608] p-4 transition-transform lg:static lg:translate-x-0 ${
+          mobileNavOpen ? "translate-x-0" : "-translate-x-full"
+        }`}
+      >
+        <div className="space-y-5 overflow-y-auto">
+          <div className="flex items-center justify-between px-1">
             <Link href="/" className="flex items-center gap-2.5">
-              <AegisLogoMark className="h-5 w-5" />
-              <span className="text-sm font-bold text-ink">AegisLease</span>
+              <span className="flex h-7 w-7 items-center justify-center rounded-lg border border-white/15 bg-white/[0.04]">
+                <AegisLogoMark className="h-4 w-4" />
+              </span>
+              <span className="text-sm font-semibold tracking-tight text-white">
+                AegisLease
+              </span>
             </Link>
-
-            {profile && profile.organizations.length > 0 && (
-              <div className="flex items-center gap-2">
-                <select
-                  value={selectedOrgId}
-                  onChange={(e) => setSelectedOrgId(e.target.value)}
-                  className="rounded-btn border border-line bg-elevated px-2.5 py-1 text-xs font-medium text-ink focus:border-accent focus:outline-none"
-                >
-                  {profile.organizations.map((org) => (
-                    <option key={org.id} value={org.id}>
-                      {org.name} ({org.role})
-                    </option>
-                  ))}
-                </select>
-                {activeOrg && (
-                  <span className="rounded border border-accent/40 bg-accentSoft px-2 py-0.5 font-mono text-[10px] font-bold text-accent">
-                    {activeOrg.planTier} TIER
-                  </span>
-                )}
-              </div>
+            {activeOrg && (
+              <span className="rounded border border-white/15 bg-white/[0.05] px-1.5 py-0.5 font-mono text-[9px] font-bold text-neutral-200">
+                {activeOrg.planTier}
+              </span>
             )}
-          </div>
-
-          <div className="flex items-center gap-3">
-            <span className="hidden text-xs text-inkMuted sm:inline">
-              {profile?.email}
-            </span>
             <button
-              onClick={handleLogout}
-              className="inline-flex items-center gap-1 rounded-btn border border-line bg-elevated px-2.5 py-1 text-xs text-inkMuted hover:text-ink"
+              type="button"
+              onClick={() => setMobileNavOpen(false)}
+              className="text-neutral-400 lg:hidden"
             >
-              <LogOut className="h-3.5 w-3.5" />
-              Sign Out
+              <X className="h-4 w-4" />
             </button>
           </div>
-        </div>
-      </header>
 
-      <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
-        {toast && (
-          <div
-            className={`mb-5 rounded-btn border px-4 py-2.5 text-xs font-medium ${
-              toast.kind === "ok"
-                ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-400"
-                : "border-red-500/40 bg-red-500/10 text-red-400"
-            }`}
-          >
-            {toast.text}
-          </div>
-        )}
-
-        {/* Project Bar */}
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-card border border-line bg-surface p-4">
-          <div className="flex flex-wrap items-center gap-3">
+          {/* Workspace & Project Switchers */}
+          <div className="space-y-2.5 rounded-xl border border-white/[0.08] bg-black/50 p-3">
             <div>
-              <label className="block text-[10px] font-semibold uppercase tracking-wider text-inkMuted">
-                Active Project
-              </label>
+              <div className="flex items-center justify-between font-mono text-[10px] uppercase text-neutral-500">
+                <span>Workspace</span>
+                <button
+                  type="button"
+                  onClick={() => setNewOrgModal(true)}
+                  className="text-neutral-300 hover:text-white"
+                >
+                  + New
+                </button>
+              </div>
               <select
-                value={selectedProjectId}
-                onChange={(e) => setSelectedProjectId(e.target.value)}
-                className="mt-1 rounded-btn border border-line bg-elevated px-3 py-1.5 text-xs font-semibold text-ink"
+                value={selectedOrgId}
+                onChange={(e) => setSelectedOrgId(e.target.value)}
+                className="noir-input mt-1 w-full rounded-lg px-2.5 py-1.5 text-xs font-medium"
               >
-                {projects.length === 0 ? (
-                  <option value="">No projects yet — create one →</option>
-                ) : (
-                  projects.map((p) => (
-                    <option key={p.id} value={p.id}>
+                {profile.organizations.map((o) => (
+                  <option key={o.id} value={o.id} className="bg-black">
+                    {o.name} ({o.role})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between font-mono text-[10px] uppercase text-neutral-500">
+                <span>Project</span>
+                <button
+                  type="button"
+                  onClick={() => setNewProjectModal(true)}
+                  className="text-neutral-300 hover:text-white"
+                >
+                  + New
+                </button>
+              </div>
+              {projects.length > 0 ? (
+                <select
+                  value={selectedProjectId}
+                  onChange={(e) => setSelectedProjectId(e.target.value)}
+                  className="noir-input mt-1 w-full rounded-lg px-2.5 py-1.5 font-mono text-xs"
+                >
+                  {projects.map((p) => (
+                    <option key={p.id} value={p.id} className="bg-black">
                       {p.name}
                     </option>
-                  ))
-                )}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-[10px] font-semibold uppercase tracking-wider text-inkMuted">
-                Environment
-              </label>
-              <div className="mt-1 inline-flex rounded-btn border border-line bg-elevated p-0.5">
-                {(["dev", "staging", "prod"] as EnvironmentName[]).map((env) => (
-                  <button
-                    key={env}
-                    onClick={() => setSelectedEnv(env)}
-                    className={`rounded px-3 py-1 font-mono text-xs font-semibold uppercase transition ${
-                      selectedEnv === env
-                        ? "bg-accent text-accentFg"
-                        : "text-inkMuted hover:text-ink"
-                    }`}
-                  >
-                    {env}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          <form onSubmit={handleCreateProject} className="flex items-center gap-2">
-            <input
-              type="text"
-              value={newProjectName}
-              onChange={(e) => setNewProjectName(e.target.value)}
-              placeholder="new-project-slug"
-              className="rounded-btn border border-line bg-elevated px-3 py-1.5 font-mono text-xs text-ink focus:border-accent focus:outline-none"
-            />
-            <button
-              type="submit"
-              className="inline-flex items-center gap-1 rounded-btn bg-accent px-3 py-1.5 text-xs font-semibold text-accentFg hover:bg-accentHover"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              New Project
-            </button>
-          </form>
-        </div>
-
-        {/* Navigation Tabs */}
-        <div className="mb-6 flex flex-wrap gap-2 border-b border-line pb-3">
-          {[
-            { id: "vault", label: "Vault & KEK Encryption", icon: Lock },
-            { id: "leases", label: "Dynamic DB Leases & Proxy", icon: Database },
-            { id: "team", label: "Team RBAC & CLI Tokens", icon: Users },
-            { id: "audit", label: "Live SSE Audit Chain", icon: Activity },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id as DashboardTab)}
-              className={`inline-flex items-center gap-2 rounded-btn px-3.5 py-2 text-xs font-semibold transition ${
-                activeTab === tab.id
-                  ? "bg-accent text-accentFg"
-                  : "border border-line bg-surface text-inkMuted hover:text-ink"
-              }`}
-            >
-              <tab.icon className="h-3.5 w-3.5" />
-              {tab.label}
-            </button>
-          ))}
-        </div>
-
-        {/* TAB 1: VAULT & ENVELOPE ENCRYPTION */}
-        {activeTab === "vault" && (
-          <div className="grid gap-6 lg:grid-cols-12">
-            <div className="space-y-4 lg:col-span-4">
-              <form
-                onSubmit={handleUpsertSecret}
-                className="space-y-3 rounded-card border border-line bg-surface p-5"
-              >
-                <h3 className="text-sm font-bold text-ink">
-                  Store / Update Secret ({selectedEnv.toUpperCase()})
-                </h3>
-                <p className="text-xs text-inkMuted">
-                  Updating an existing key creates a new immutable{" "}
-                  <code className="font-mono">SecretVersion</code> so you can
-                  roll back anytime.
-                </p>
-                <input
-                  type="text"
-                  required
-                  value={newSecretKey}
-                  onChange={(e) => setNewSecretKey(e.target.value.toUpperCase())}
-                  placeholder="OPENAI_API_KEY"
-                  className="w-full rounded-btn border border-line bg-elevated px-3 py-2 font-mono text-xs text-ink"
-                />
-                <textarea
-                  required
-                  rows={3}
-                  value={newSecretVal}
-                  onChange={(e) => setNewSecretVal(e.target.value)}
-                  placeholder="sk-live-..."
-                  className="w-full rounded-btn border border-line bg-codebg p-3 font-mono text-xs text-emerald-300"
-                />
-                <button
-                  type="submit"
-                  disabled={!selectedProjectId}
-                  className="w-full rounded-btn bg-accent py-2 text-xs font-semibold text-accentFg hover:bg-accentHover disabled:opacity-40"
-                >
-                  Encrypt & Save Version
-                </button>
-              </form>
-
-              <div className="rounded-card border border-line bg-surface p-5">
-                <div className="flex items-center gap-2 text-sm font-bold text-ink">
-                  <KeyRound className="h-4 w-4 text-accent" />
-                  Zero-Re-Encryption KEK Rotation
-                </div>
-                <p className="mt-1 text-xs text-inkMuted">
-                  Re-wraps every 256-bit DEK in this organization under a new
-                  Master KEK version without decrypting secret ciphertexts
-                  (Shield/Citadel tiers).
-                </p>
-                <button
-                  onClick={handleRotateMasterKek}
-                  className="mt-3 w-full rounded-btn border border-lineStrong bg-elevated py-2 text-xs font-semibold text-ink hover:border-accent"
-                >
-                  Rotate Organization Master KEK
-                </button>
-              </div>
-            </div>
-
-            <div className="rounded-card border border-line bg-surface p-5 lg:col-span-8">
-              <h3 className="mb-4 text-sm font-bold text-ink">
-                Encrypted Secrets in {selectedEnv.toUpperCase()} ({secrets.length}
-                )
-              </h3>
-              {secrets.length === 0 ? (
-                <p className="py-10 text-center text-xs text-inkMuted">
-                  No secrets stored in this environment yet.
-                </p>
-              ) : (
-                <div className="space-y-3">
-                  {secrets.map((sec) => (
-                    <div
-                      key={sec.id}
-                      className="rounded-btn border border-line bg-elevated p-3.5"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono text-xs font-bold text-ink">
-                            {sec.key}
-                          </span>
-                          <span className="rounded bg-accentSoft px-2 py-0.5 font-mono text-[10px] font-semibold text-accent">
-                            v{sec.currentVersion} active
-                          </span>
-                          <span className="font-mono text-[10px] text-inkMuted">
-                            KEK v{sec.versions[0]?.kekVersion ?? 1}
-                          </span>
-                        </div>
-
-                        <button
-                          onClick={() => handleToggleReveal(sec.id)}
-                          className="inline-flex items-center gap-1 rounded border border-line bg-surface px-2.5 py-1 text-xs text-ink hover:border-accent"
-                        >
-                          {revealedValues[sec.id] ? (
-                            <>
-                              <EyeOff className="h-3 w-3" /> Hide
-                            </>
-                          ) : (
-                            <>
-                              <Eye className="h-3 w-3" /> Reveal
-                            </>
-                          )}
-                        </button>
-                      </div>
-
-                      {revealedValues[sec.id] && (
-                        <div className="mt-2 rounded bg-codebg p-2.5 font-mono text-xs text-emerald-300">
-                          {revealedValues[sec.id]}
-                        </div>
-                      )}
-
-                      {sec.versions.length > 1 && (
-                        <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-line pt-2">
-                          <span className="text-[10px] text-inkMuted">
-                            Versions:
-                          </span>
-                          {sec.versions.map((v) => (
-                            <button
-                              key={v.id}
-                              disabled={v.version === sec.currentVersion}
-                              onClick={() =>
-                                handleRollbackSecret(sec.id, v.version)
-                              }
-                              className="inline-flex items-center gap-1 rounded border border-line bg-surface px-2 py-0.5 font-mono text-[10px] text-ink disabled:opacity-40"
-                              title={`Roll back active pointer to v${v.version}`}
-                            >
-                              <RotateCcw className="h-2.5 w-2.5" />v{v.version}{" "}
-                              (KEK v{v.kekVersion})
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </div>
                   ))}
-                </div>
+                </select>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setNewProjectModal(true)}
+                  className="mt-1 flex w-full items-center justify-center gap-1 rounded-lg bg-white py-1.5 text-xs font-semibold text-neutral-950"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Create Project
+                </button>
               )}
             </div>
           </div>
-        )}
 
-        {/* TAB 2: DYNAMIC LEASES, SCOPED PROXY & KILL SWITCH */}
-        {activeTab === "leases" && (
-          <div className="space-y-6">
-            {issuedCredentialBanner && (
-              <div className="rounded-card border border-accent bg-surface p-4">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-accent">
-                    Ephemeral Lease Credential Issued (Copy Now)
-                  </span>
-                  <button
-                    onClick={() => copyToClipboard(issuedCredentialBanner)}
-                    className="inline-flex items-center gap-1 rounded bg-accent px-2.5 py-1 text-xs font-semibold text-accentFg"
-                  >
-                    {copiedText === issuedCredentialBanner ? (
-                      <>
-                        <Check className="h-3 w-3" /> Copied
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="h-3 w-3" /> Copy
-                      </>
-                    )}
-                  </button>
+          {/* Navigation Groups */}
+          <nav className="space-y-4">
+            {NAV_GROUPS.map((grp) => (
+              <div key={grp.heading}>
+                <div className="px-2 pb-1.5 font-mono text-[10px] uppercase tracking-wider text-neutral-500">
+                  {grp.heading}
                 </div>
-                <pre className="mt-2 overflow-x-auto rounded bg-codebg p-2.5 font-mono text-xs text-emerald-300">
-                  {issuedCredentialBanner}
-                </pre>
+                <div className="space-y-0.5">
+                  {grp.items.map((item) => {
+                    const active = section === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          setSection(item.id);
+                          setMobileNavOpen(false);
+                        }}
+                        className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium transition ${
+                          active
+                            ? "bg-white text-neutral-950 shadow-sm"
+                            : "text-neutral-400 hover:bg-white/[0.05] hover:text-white"
+                        }`}
+                      >
+                        <item.icon
+                          className={`h-3.5 w-3.5 ${
+                            active ? "text-neutral-950" : "text-neutral-500"
+                          }`}
+                        />
+                        <span>{item.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
+            ))}
+          </nav>
+        </div>
+
+        {/* User Footer */}
+        <div className="border-t border-white/[0.08] pt-3">
+          <div className="flex items-center justify-between px-1">
+            <div className="min-w-0">
+              <div className="truncate text-xs font-medium text-white">
+                {profile.name}
+              </div>
+              <div className="truncate font-mono text-[10px] text-neutral-500">
+                {profile.email}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleSignOut}
+              className="rounded-lg p-1.5 text-neutral-400 hover:bg-white/[0.06] hover:text-white"
+              title="Sign out"
+            >
+              <LogOut className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      {/* Main Console Content Area */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        {/* Top Command Bar */}
+        <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] bg-[#040406]/85 px-4 py-3 backdrop-blur-xl sm:px-7">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen(true)}
+              className="rounded-lg border border-white/10 p-1.5 text-neutral-300 lg:hidden"
+            >
+              <Menu className="h-4 w-4" />
+            </button>
+
+            {/* Environment Segmented Switcher */}
+            <div className="inline-flex items-center rounded-lg border border-white/[0.1] bg-black p-0.5 font-mono text-xs">
+              {(["dev", "staging", "prod"] as const).map((envName) => {
+                const active = selectedEnv === envName;
+                return (
+                  <button
+                    key={envName}
+                    type="button"
+                    onClick={() => setSelectedEnv(envName)}
+                    className={`rounded-md px-3 py-1 font-semibold uppercase transition ${
+                      active
+                        ? "bg-white text-neutral-950"
+                        : "text-neutral-400 hover:text-white"
+                    }`}
+                  >
+                    {envName}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setPaletteOpen(true)}
+              className="inline-flex items-center gap-2.5 rounded-lg border border-white/[0.12] bg-white/[0.03] px-3 py-1.5 text-xs text-neutral-400 transition hover:border-white/25 hover:text-white"
+            >
+              <Search className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Search commands...</span>
+              <span className="noir-kbd">⌘K</span>
+            </button>
+
+            {activeProject && (
+              <button
+                type="button"
+                onClick={() => setKillSwitchModal(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/45 bg-rose-600/15 px-3 py-1.5 text-xs font-semibold text-rose-300 transition hover:bg-rose-600 hover:text-white"
+              >
+                <ShieldAlert className="h-3.5 w-3.5" />
+                <span>Kill Switch</span>
+              </button>
             )}
+          </div>
+        </header>
 
-            <div className="grid gap-5 lg:grid-cols-3">
-              {/* Register DB Target */}
-              <form
-                onSubmit={handleRegisterDbTarget}
-                className="space-y-3 rounded-card border border-line bg-surface p-5"
-              >
-                <h3 className="text-sm font-bold text-ink">
-                  1. Connect Target PostgreSQL DB
-                </h3>
-                <input
-                  type="text"
-                  required
-                  value={dbTargetName}
-                  onChange={(e) => setDbTargetName(e.target.value)}
-                  placeholder="staging-postgres"
-                  className="w-full rounded-btn border border-line bg-elevated px-3 py-2 font-mono text-xs text-ink"
-                />
-                <input
-                  type="text"
-                  required
-                  value={dbAdminUrl}
-                  onChange={(e) => setDbAdminUrl(e.target.value)}
-                  placeholder="postgresql://admin:pass@host:5432/db"
-                  className="w-full rounded-btn border border-line bg-codebg px-3 py-2 font-mono text-xs text-emerald-300"
-                />
-                <button
-                  type="submit"
-                  disabled={!selectedProjectId}
-                  className="w-full rounded-btn bg-accent py-2 text-xs font-semibold text-accentFg"
-                >
-                  Verify & Encrypt Admin URL
-                </button>
-              </form>
-
-              {/* Issue Dynamic Postgres Lease */}
-              <form
-                onSubmit={handleIssuePgLease}
-                className="space-y-3 rounded-card border border-line bg-surface p-5"
-              >
-                <h3 className="text-sm font-bold text-ink">
-                  2. Issue Dynamic Postgres Role
-                </h3>
-                <select
-                  value={leaseScope}
-                  onChange={(e) => setLeaseScope(e.target.value as LeaseScope)}
-                  className="w-full rounded-btn border border-line bg-elevated px-3 py-2 text-xs text-ink"
-                >
-                  <option value="READ_ONLY">READ_ONLY (SELECT only)</option>
-                  <option value="READ_WRITE">
-                    READ_WRITE (SELECT/INSERT/UPDATE/DELETE)
-                  </option>
-                </select>
-                <select
-                  value={leaseTtl}
-                  onChange={(e) => setLeaseTtl(Number(e.target.value))}
-                  className="w-full rounded-btn border border-line bg-elevated px-3 py-2 text-xs text-ink"
-                >
-                  <option value={60}>1 Minute TTL</option>
-                  <option value={1800}>30 Minutes TTL</option>
-                  <option value={3600}>1 Hour TTL</option>
-                </select>
-                <button
-                  type="submit"
-                  disabled={!selectedProjectId}
-                  className="w-full rounded-btn bg-accent py-2 text-xs font-semibold text-accentFg"
-                >
-                  Provision Temporary Postgres User
-                </button>
-              </form>
-
-              {/* Issue Scoped Proxy Lease */}
-              <form
-                onSubmit={handleIssueProxyLease}
-                className="space-y-3 rounded-card border border-line bg-surface p-5"
-              >
-                <h3 className="text-sm font-bold text-ink">
-                  3. Issue Scoped API Proxy Token
-                </h3>
-                <input
-                  type="text"
-                  required
-                  value={proxySecretKey}
-                  onChange={(e) =>
-                    setProxySecretKey(e.target.value.toUpperCase())
-                  }
-                  placeholder="OPENAI_API_KEY"
-                  className="w-full rounded-btn border border-line bg-elevated px-3 py-1.5 font-mono text-xs text-ink"
-                />
-                <input
-                  type="url"
-                  required
-                  value={proxyUpstreamUrl}
-                  onChange={(e) => setProxyUpstreamUrl(e.target.value)}
-                  placeholder="https://api.openai.com"
-                  className="w-full rounded-btn border border-line bg-elevated px-3 py-1.5 font-mono text-xs text-ink"
-                />
-                <input
-                  type="number"
-                  min={1}
-                  value={proxyMaxRequests}
-                  onChange={(e) => setProxyMaxRequests(Number(e.target.value))}
-                  className="w-full rounded-btn border border-line bg-elevated px-3 py-1.5 font-mono text-xs text-ink"
-                />
-                <button
-                  type="submit"
-                  disabled={!selectedProjectId}
-                  className="w-full rounded-btn bg-accent py-2 text-xs font-semibold text-accentFg"
-                >
-                  Issue lse_pxy_ Token (Lua Quota)
-                </button>
-              </form>
-            </div>
-
-            {/* Active & Historical Leases Table + Emergency Kill Switch */}
-            <div className="rounded-card border border-line bg-surface p-5">
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                <h3 className="text-sm font-bold text-ink">
-                  Project Credential Leases ({leases.length})
-                </h3>
-                <button
-                  onClick={handleKillSwitch}
-                  disabled={!selectedProjectId}
-                  className="inline-flex items-center gap-1.5 rounded-btn bg-red-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-40"
-                >
-                  <ShieldAlert className="h-4 w-4" />
-                  Emergency Project Kill Switch
-                </button>
-              </div>
-
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="border-b border-line text-[11px] uppercase text-inkMuted">
-                    <tr>
-                      <th className="py-2 pr-3">Type / PG Role</th>
-                      <th className="py-2 pr-3">Env</th>
-                      <th className="py-2 pr-3">Scope</th>
-                      <th className="py-2 pr-3">Status</th>
-                      <th className="py-2 pr-3">Expires At</th>
-                      <th className="py-2 text-right">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-line font-mono">
-                    {leases.map((l) => (
-                      <tr key={l.id}>
-                        <td className="py-2.5 pr-3 font-semibold text-ink">
-                          {l.pgRoleName ?? l.type}
-                        </td>
-                        <td className="py-2.5 pr-3">{l.environment.name}</td>
-                        <td className="py-2.5 pr-3">{l.scope}</td>
-                        <td className="py-2.5 pr-3">
-                          <span
-                            className={`rounded px-2 py-0.5 text-[10px] font-bold ${
-                              l.status === "ACTIVE"
-                                ? "bg-emerald-500/15 text-emerald-400"
-                                : "bg-zinc-500/15 text-inkMuted"
-                            }`}
-                          >
-                            {l.status}
-                          </span>
-                        </td>
-                        <td className="py-2.5 pr-3 text-[11px] text-inkMuted">
-                          {new Date(l.expiresAt).toLocaleTimeString()}
-                        </td>
-                        <td className="py-2.5 text-right">
-                          {l.status === "ACTIVE" && (
-                            <button
-                              onClick={() => handleRevokeLease(l.id)}
-                              className="rounded border border-red-500/40 px-2.5 py-1 text-[11px] text-red-400 hover:bg-red-500/10"
-                            >
-                              Revoke
-                            </button>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
+        {/* Unverified email notice (if Resend active) */}
+        {!profile.emailVerified && (
+          <div className="flex items-center justify-between border-b border-amber-500/25 bg-amber-500/10 px-6 py-2 text-xs text-amber-200">
+            <span>
+              Please verify your email address to keep uninterrupted console
+              access.
+            </span>
+            <button
+              type="button"
+              onClick={async () => {
+                await apiFetch("/api/auth/resend-verification", {
+                  method: "POST",
+                });
+                notify("ok", "Verification email dispatched");
+              }}
+              className="font-semibold underline"
+            >
+              Resend link
+            </button>
           </div>
         )}
 
-        {/* TAB 3: TEAM RBAC & CLI PERSONAL ACCESS TOKENS */}
-        {activeTab === "team" && (
-          <div className="grid gap-6 lg:grid-cols-2">
-            <form
-              onSubmit={handleAddMember}
-              className="space-y-3 rounded-card border border-line bg-surface p-5"
-            >
-              <h3 className="text-sm font-bold text-ink">
-                Add Organization Teammate (RBAC)
-              </h3>
-              <p className="text-xs text-inkMuted">
-                READER = read-only DB leases; DEVELOPER = dev/staging leases &
-                secrets; ADMIN = prod secrets & Kill Switch.
-              </p>
+        {/* Active View Body */}
+        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-7 sm:px-7">
+          <div className="mb-6">
+            <h1 className="text-xl font-semibold tracking-tight text-white sm:text-2xl">
+              {SECTION_TITLES[section].title}
+            </h1>
+            <p className="mt-1 text-xs text-neutral-400">
+              {SECTION_TITLES[section].sub}
+            </p>
+          </div>
+
+          {section === "vault" && (
+            <VaultExplorerView
+              orgId={selectedOrgId}
+              project={activeProject}
+              selectedEnv={selectedEnv}
+              notify={notify}
+              copyText={copyText}
+              onReloadProjects={loadProjects}
+            />
+          )}
+
+          {section === "drift" && (
+            <DriftMatrixView
+              project={activeProject}
+              notify={notify}
+              onJumpToVaultEnv={(envName) => {
+                setSelectedEnv(envName);
+                setSection("vault");
+              }}
+            />
+          )}
+
+          {section === "leases" && (
+            <LeasesAndTargetsView
+              project={activeProject}
+              selectedEnv={selectedEnv}
+              notify={notify}
+              copyText={copyText}
+              onReloadProjects={loadProjects}
+            />
+          )}
+
+          {section === "proxy" && (
+            <AiProxyAndAgentsView
+              project={activeProject}
+              selectedEnv={selectedEnv}
+              notify={notify}
+              copyText={copyText}
+            />
+          )}
+
+          {section === "jit" && (
+            <JitBreakGlassView
+              currentUserId={profile.id}
+              project={activeProject}
+              selectedEnv={selectedEnv}
+              notify={notify}
+              copyText={copyText}
+            />
+          )}
+
+          {section === "canaries" && (
+            <CanariesAndTrapsView
+              project={activeProject}
+              selectedEnv={selectedEnv}
+              notify={notify}
+              copyText={copyText}
+            />
+          )}
+
+          {section === "webhooks" && (
+            <SignedWebhooksView
+              project={activeProject}
+              notify={notify}
+              copyText={copyText}
+            />
+          )}
+
+          {section === "audit" && (
+            <AuditAndSiemView orgId={selectedOrgId} notify={notify} />
+          )}
+
+          {section === "team" && (
+            <TeamAndTokensView
+              orgId={selectedOrgId}
+              project={activeProject}
+              selectedEnv={selectedEnv}
+              notify={notify}
+              copyText={copyText}
+            />
+          )}
+
+          {section === "security" && (
+            <SecurityAndSsoView
+              orgId={selectedOrgId}
+              twoFactorEnabled={profile.twoFactorEnabled}
+              onProfileRefresh={loadProfile}
+              notify={notify}
+              copyText={copyText}
+            />
+          )}
+
+          {section === "billing" && (
+            <BillingAndQuotasView
+              orgId={selectedOrgId}
+              initialUpgradeTier={upgradeTier}
+              initialInterval={upgradeInterval}
+              notify={notify}
+            />
+          )}
+        </main>
+      </div>
+
+      {/* Create Project Modal */}
+      {newProjectModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 px-4 backdrop-blur-sm">
+          <form
+            onSubmit={handleCreateProject}
+            className="w-full max-w-md space-y-4 rounded-2xl border border-white/15 bg-[#09090c] p-6 shadow-2xl"
+          >
+            <h3 className="text-base font-semibold text-white">
+              Create Encrypted Project
+            </h3>
+            <div>
+              <label className="block font-mono text-[10px] uppercase text-neutral-400">
+                Project Slug Name
+              </label>
               <input
-                type="email"
                 required
-                value={inviteEmail}
-                onChange={(e) => setInviteEmail(e.target.value)}
-                placeholder="teammate@company.com"
-                className="w-full rounded-btn border border-line bg-elevated px-3 py-2 text-xs text-ink"
+                autoFocus
+                value={newProjectName}
+                onChange={(e) => setNewProjectName(e.target.value)}
+                placeholder="payments-core"
+                className="noir-input mt-1 w-full rounded-lg px-3 py-2 font-mono text-xs"
               />
-              <select
-                value={inviteRole}
-                onChange={(e) => setInviteRole(e.target.value as OrgRole)}
-                className="w-full rounded-btn border border-line bg-elevated px-3 py-2 text-xs text-ink"
+            </div>
+            <div>
+              <label className="block font-mono text-[10px] uppercase text-neutral-400">
+                Description (Optional)
+              </label>
+              <input
+                value={newProjectDesc}
+                onChange={(e) => setNewProjectDesc(e.target.value)}
+                placeholder="Core billing API & RDS cluster"
+                className="noir-input mt-1 w-full rounded-lg px-3 py-2 text-xs"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setNewProjectModal(false)}
+                className="rounded-lg px-3 py-2 text-xs text-neutral-400 hover:text-white"
               >
-                <option value="READER">READER</option>
-                <option value="DEVELOPER">DEVELOPER</option>
-                <option value="ADMIN">ADMIN</option>
-                <option value="OWNER">OWNER</option>
-              </select>
+                Cancel
+              </button>
               <button
                 type="submit"
-                className="w-full rounded-btn bg-accent py-2 text-xs font-semibold text-accentFg"
+                className="rounded-xl bg-white px-4 py-2 text-xs font-semibold text-neutral-950"
               >
-                Grant Organization Role
+                Create Project
               </button>
-            </form>
-
-            <div className="space-y-4 rounded-card border border-line bg-surface p-5">
-              <form onSubmit={handleCreatePat} className="space-y-3">
-                <h3 className="text-sm font-bold text-ink">
-                  Generate CLI Personal Access Token (SHA-256 Hashed)
-                </h3>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    required
-                    value={patName}
-                    onChange={(e) => setPatName(e.target.value)}
-                    placeholder="macbook-cli"
-                    className="w-full rounded-btn border border-line bg-elevated px-3 py-2 font-mono text-xs text-ink"
-                  />
-                  <button
-                    type="submit"
-                    className="shrink-0 rounded-btn bg-accent px-4 py-2 text-xs font-semibold text-accentFg"
-                  >
-                    Create PAT
-                  </button>
-                </div>
-              </form>
-
-              {createdPatRaw && (
-                <div className="space-y-2 rounded-btn border border-accent bg-elevated p-3">
-                  <div className="flex items-center justify-between text-xs font-semibold text-accent">
-                    <span>Copy CLI Token Now (Never Stored in Plaintext)</span>
-                    <button
-                      onClick={() => copyToClipboard(createdPatRaw)}
-                      className="underline"
-                    >
-                      Copy
-                    </button>
-                  </div>
-                  <pre className="overflow-x-auto rounded bg-codebg p-2 font-mono text-[11px] text-emerald-300">
-                    {createdPatRaw}
-                  </pre>
-                </div>
-              )}
-
-              <div className="rounded-btn border border-line bg-codebg p-3 font-mono text-[11px] text-slate-300">
-                <p className="text-slate-400"># Authenticate & run in RAM:</p>
-                <p className="mt-1 text-emerald-400">
-                  npx aegislease login --token{" "}
-                  {createdPatRaw ?? "agl_pat_..."} --url {API_BASE_URL}
-                </p>
-                <p className="mt-1 text-sky-300">
-                  npx aegislease run --project{" "}
-                  {selectedProjectId || "<project-uuid>"} --env {selectedEnv}{" "}
-                  --db -- npm run dev
-                </p>
-              </div>
             </div>
-          </div>
-        )}
+          </form>
+        </div>
+      )}
 
-        {/* TAB 4: LIVE SSE AUDIT STREAM & TAMPER-EVIDENT CHAIN VERIFIER */}
-        {activeTab === "audit" && (
-          <div className="rounded-card border border-line bg-surface p-5">
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <h3 className="text-sm font-bold text-ink">
-                  Tamper-Evident Organization Audit Log
-                </h3>
-                <span
-                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-mono text-[10px] font-semibold ${
-                    sseConnected
-                      ? "bg-emerald-500/15 text-emerald-400"
-                      : "bg-zinc-500/15 text-inkMuted"
-                  }`}
-                >
-                  <span
-                    className={`h-1.5 w-1.5 rounded-full ${
-                      sseConnected
-                        ? "animate-pulse bg-emerald-400"
-                        : "bg-zinc-500"
-                    }`}
-                  />
-                  {sseConnected ? "LIVE SSE STREAMING" : "CONNECTING SSE..."}
-                </span>
-              </div>
-
+      {/* Create Workspace Modal */}
+      {newOrgModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 px-4 backdrop-blur-sm">
+          <form
+            onSubmit={handleCreateOrg}
+            className="w-full max-w-md space-y-4 rounded-2xl border border-white/15 bg-[#09090c] p-6 shadow-2xl"
+          >
+            <h3 className="text-base font-semibold text-white">
+              Create New Organization Workspace
+            </h3>
+            <input
+              required
+              autoFocus
+              value={newOrgName}
+              onChange={(e) => setNewOrgName(e.target.value)}
+              placeholder="Acme Production Org"
+              className="noir-input w-full rounded-lg px-3 py-2 text-xs"
+            />
+            <div className="flex justify-end gap-2 pt-2">
               <button
-                onClick={handleVerifyAuditChain}
-                className="inline-flex items-center gap-1.5 rounded-btn bg-accent px-3.5 py-1.5 text-xs font-semibold text-accentFg"
+                type="button"
+                onClick={() => setNewOrgModal(false)}
+                className="rounded-lg px-3 py-2 text-xs text-neutral-400 hover:text-white"
               >
-                Verify SHA-256 Hash Chain Integrity
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="rounded-xl bg-white px-4 py-2 text-xs font-semibold text-neutral-950"
+              >
+                Create Workspace
               </button>
             </div>
+          </form>
+        </div>
+      )}
 
-            {chainReport && (
-              <div
-                className={`mb-4 flex items-center gap-2 rounded-btn border p-3 text-xs font-medium ${
-                  chainReport.valid
-                    ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-400"
-                    : "border-red-500/40 bg-red-500/10 text-red-400"
-                }`}
+      {/* Emergency Project Kill Switch Modal */}
+      {killSwitchModal && activeProject && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 px-4 backdrop-blur-sm">
+          <div className="w-full max-w-md space-y-4 rounded-2xl border border-rose-500/40 bg-[#0b0708] p-6 shadow-2xl">
+            <div className="flex items-center gap-2 text-rose-400">
+              <ShieldAlert className="h-5 w-5" />
+              <h3 className="text-base font-semibold text-white">
+                Execute Emergency Kill Switch?
+              </h3>
+            </div>
+            <p className="text-xs leading-relaxed text-neutral-300">
+              This will immediately run{" "}
+              <code className="font-mono text-white">pg_terminate_backend</code>{" "}
+              and <code className="font-mono text-white">DROP ROLE</code> on
+              every active PostgreSQL lease in{" "}
+              <strong className="text-white">{activeProject.name}</strong> and
+              revoke all live AI proxy handles.
+            </p>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setKillSwitchModal(false)}
+                className="rounded-lg px-3 py-2 text-xs text-neutral-400 hover:text-white"
               >
-                {chainReport.valid ? (
-                  <>
-                    <CheckCircle2 className="h-4 w-4" />
-                    Mathematical Integrity Intact: Recomputed{" "}
-                    {chainReport.totalEntries} sequential SHA-256 links from
-                    GENESIS (head: {chainReport.headHash.slice(0, 20)}...)
-                  </>
-                ) : (
-                  <>
-                    <XCircle className="h-4 w-4" />
-                    Tampering Detected at Sequence #
-                    {chainReport.brokenAtSequence}!
-                  </>
-                )}
-              </div>
-            )}
-
-            <div className="space-y-2">
-              {auditLogs.map((log) => (
-                <div
-                  key={log.id}
-                  className="rounded-btn border border-line bg-elevated p-3 font-mono text-xs"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-bold text-ink">
-                      #{log.sequence} • {log.action}
-                    </span>
-                    <span className="text-[11px] text-inkMuted">
-                      {new Date(log.createdAt).toLocaleString()}
-                    </span>
-                  </div>
-                  <div className="mt-1 text-[11px] text-inkMuted">
-                    actor: <span className="text-ink">{log.actor}</span> |
-                    metadata: {JSON.stringify(log.metadata)}
-                  </div>
-                  <div className="mt-1 truncate text-[10px] text-accent">
-                    prev: {log.prevHash.slice(0, 16)}... → hash:{" "}
-                    {log.entryHash.slice(0, 28)}...
-                  </div>
-                </div>
-              ))}
+                Abort
+              </button>
+              <button
+                type="button"
+                disabled={killing}
+                onClick={handleConfirmKillSwitch}
+                className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-500 disabled:opacity-50"
+              >
+                {killing ? "Severing All Sessions..." : "Confirm Kill Switch"}
+              </button>
             </div>
           </div>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }

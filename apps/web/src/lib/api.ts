@@ -7,6 +7,25 @@ export interface StoredSession {
   refreshToken: string;
 }
 
+export class ApiError extends Error {
+  public readonly status: number;
+  public readonly code: string;
+  public readonly payload: Record<string, unknown>;
+
+  constructor(
+    message: string,
+    status: number,
+    code = "API_ERROR",
+    payload: Record<string, unknown> = {}
+  ) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.code = code;
+    this.payload = payload;
+  }
+}
+
 export function getStoredSession(): StoredSession | null {
   if (typeof window === "undefined") return null;
   const accessToken = window.localStorage.getItem("aegis_access_token");
@@ -16,22 +35,71 @@ export function getStoredSession(): StoredSession | null {
 }
 
 export function saveStoredSession(session: StoredSession): void {
+  if (typeof window === "undefined") return;
   window.localStorage.setItem("aegis_access_token", session.accessToken);
   window.localStorage.setItem("aegis_refresh_token", session.refreshToken);
 }
 
 export function clearStoredSession(): void {
+  if (typeof window === "undefined") return;
   window.localStorage.removeItem("aegis_access_token");
   window.localStorage.removeItem("aegis_refresh_token");
 }
 
-export async function apiFetch<T>(
+/**
+ * Deduplicates concurrent 401 refresh calls so parallel dashboard fetches
+ * never trigger server-side Refresh-Token Reuse family revocation.
+ */
+let inflightRefresh: Promise<StoredSession | null> | null = null;
+
+async function refreshSessionOnce(currentRefreshToken: string): Promise<StoredSession | null> {
+  if (inflightRefresh) {
+    return inflightRefresh;
+  }
+
+  inflightRefresh = (async () => {
+    try {
+      // Check if another tab/call already rotated the token
+      const latest = getStoredSession();
+      if (latest && latest.refreshToken !== currentRefreshToken) {
+        return latest;
+      }
+
+      const refreshRes = await fetch(`${API_BASE_URL}/api/auth/refresh`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refreshToken: currentRefreshToken }),
+      });
+
+      if (!refreshRes.ok) {
+        clearStoredSession();
+        return null;
+      }
+
+      const nextTokens = (await refreshRes.json()) as StoredSession;
+      saveStoredSession(nextTokens);
+      return nextTokens;
+    } catch {
+      return null;
+    } finally {
+      inflightRefresh = null;
+    }
+  })();
+
+  return inflightRefresh;
+}
+
+async function rawAuthenticatedFetch(
   path: string,
   options: RequestInit & { skipAuth?: boolean } = {}
-): Promise<T> {
+): Promise<Response> {
   const session = options.skipAuth ? null : getStoredSession();
   const headers = new Headers(options.headers ?? {});
-  if (!headers.has("Content-Type") && options.body !== undefined) {
+  if (
+    !headers.has("Content-Type") &&
+    options.body !== undefined &&
+    typeof options.body === "string"
+  ) {
     headers.set("Content-Type", "application/json");
   }
   if (session?.accessToken) {
@@ -43,35 +111,54 @@ export async function apiFetch<T>(
     headers,
   });
 
-  // Automatic silent refresh-token rotation on 401
   if (res.status === 401 && session?.refreshToken && !options.skipAuth) {
-    const refreshRes = await fetch(`${API_BASE_URL}/api/auth/refresh`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ refreshToken: session.refreshToken }),
-    });
-
-    if (refreshRes.ok) {
-      const nextTokens = (await refreshRes.json()) as StoredSession;
-      saveStoredSession(nextTokens);
+    const nextTokens = await refreshSessionOnce(session.refreshToken);
+    if (nextTokens?.accessToken) {
       headers.set("Authorization", `Bearer ${nextTokens.accessToken}`);
       res = await fetch(`${API_BASE_URL}${path}`, {
         ...options,
         headers,
       });
-    } else {
-      clearStoredSession();
     }
   }
 
-  const payload = await res.json().catch(() => ({}));
+  return res;
+}
+
+export async function apiFetch<T>(
+  path: string,
+  options: RequestInit & { skipAuth?: boolean } = {}
+): Promise<T> {
+  const res = await rawAuthenticatedFetch(path, options);
+  const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+
   if (!res.ok) {
     const message =
       typeof payload?.message === "string"
         ? payload.message
         : `Request failed (${res.status})`;
-    throw new Error(message);
+    const code =
+      typeof payload?.error === "string" ? payload.error : `HTTP_${res.status}`;
+    throw new ApiError(message, res.status, code, payload);
   }
 
   return payload as T;
+}
+
+export async function apiFetchText(
+  path: string,
+  options: RequestInit & { skipAuth?: boolean } = {}
+): Promise<string> {
+  const res = await rawAuthenticatedFetch(path, options);
+  if (!res.ok) {
+    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    const message =
+      typeof payload?.message === "string"
+        ? payload.message
+        : `Download failed (${res.status})`;
+    const code =
+      typeof payload?.error === "string" ? payload.error : `HTTP_${res.status}`;
+    throw new ApiError(message, res.status, code, payload);
+  }
+  return res.text();
 }

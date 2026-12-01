@@ -15,6 +15,10 @@ import { errorHandler } from "./middlewares/error-handler";
 import { metricsEndpoint, metricsRecorder } from "./middlewares/metrics";
 import { auditRouter } from "./modules/audit/audit.routes";
 import { authRouter } from "./modules/auth/auth.routes";
+import {
+  billingRouter,
+  billingWebhookRouter,
+} from "./modules/billing/billing.routes";
 import { burnRouter } from "./modules/burn/burn.routes";
 import { canaryRouter } from "./modules/canary/canary.routes";
 import { jitRouter } from "./modules/jit/jit.routes";
@@ -77,6 +81,8 @@ export function createApp() {
       credentials: true,
     })
   );
+  // Raw-body Dodo Payments webhook must run BEFORE express.json() parses the stream.
+  app.use("/api", billingWebhookRouter);
   app.use(express.json({ limit: "256kb" }));
 
   // Per-IP sliding-window Redis Lua rate limiters for the brute-forceable and
@@ -115,6 +121,7 @@ export function createApp() {
 
   app.use("/api", canaryRouter);
   app.use("/api", authRouter);
+  app.use("/api", billingRouter);
   app.use("/api", burnRouter);
   app.use("/api", sandboxRouter);
   app.use("/api", mcpRouter);

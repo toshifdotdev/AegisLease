@@ -13,17 +13,18 @@
     "db:migrate": "prisma migrate dev"
   },
   "dependencies": {
+    "@aegislease/mcp-server": "*",
     "@aegislease/shared": "*",
     "@prisma/client": "^6.16.0",
     "bullmq": "^5.40.0",
     "cors": "^2.8.5",
+    "dodopayments": "^2.63.1",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
     "ioredis": "^5.5.0",
     "jsonwebtoken": "^9.0.2",
     "pg": "^8.13.3",
-    "zod": "^3.24.2",
-    "@aegislease/mcp-server": "*"
+    "zod": "^3.24.2"
   },
   "devDependencies": {
     "@types/cors": "^2.8.17",

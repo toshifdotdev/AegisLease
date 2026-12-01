@@ -108,6 +108,11 @@ authRouter.post(
   requireAuth,
   asyncHandler(authController.handleCreateCliApiToken)
 );
+authRouter.get(
+  "/orgs/:orgId/tokens",
+  requireAuth,
+  asyncHandler(authController.handleListCliApiTokens)
+);
 authRouter.delete(
   "/orgs/:orgId/tokens/:tokenId",
   requireAuth,

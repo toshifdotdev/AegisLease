@@ -1,0 +1,221 @@
+import crypto from "node:crypto";
+import request from "supertest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createApp } from "../src/app";
+import { prisma } from "../src/config/prisma";
+import { redis } from "../src/config/redis";
+import { leaseReaperQueue } from "../src/modules/reaper/reaper.queue";
+
+const app = createApp();
+
+// Valid Standard Webhooks secret: `whsec_` + base64-encoded 32 random bytes
+const TEST_RAW_SECRET = Buffer.from("0123456789abcdef0123456789abcdef", "utf8");
+const TEST_WEBHOOK_KEY = `whsec_${TEST_RAW_SECRET.toString("base64")}`;
+
+function signStandardWebhook(rawBody: string, webhookId: string, timestampSec?: number) {
+  const ts = String(timestampSec ?? Math.floor(Date.now() / 1000));
+  const signedContent = `${webhookId}.${ts}.${rawBody}`;
+  const sig = crypto
+    .createHmac("sha256", TEST_RAW_SECRET)
+    .update(signedContent, "utf8")
+    .digest("base64");
+
+  return {
+    "webhook-id": webhookId,
+    "webhook-timestamp": ts,
+    "webhook-signature": `v1,${sig}`,
+  };
+}
+
+describe("Dodo Payments SaaS Billing & Signed Webhook Reconciliation", () => {
+  let accessToken = "";
+  let orgId = "";
+  const prevWebhookKey = process.env.DODO_PAYMENTS_WEBHOOK_KEY;
+  const prevApiKey = process.env.DODO_PAYMENTS_API_KEY;
+  const prevShieldAnnual = process.env.DODO_PRODUCT_SHIELD_ANNUAL;
+
+  beforeAll(async () => {
+    process.env.DODO_PAYMENTS_WEBHOOK_KEY = TEST_WEBHOOK_KEY;
+    process.env.DODO_PAYMENTS_API_KEY = "";
+    process.env.DODO_PRODUCT_SHIELD_ANNUAL = "pdt_shield_annual_test";
+
+    const unique = crypto.randomBytes(6).toString("hex");
+    const reg = await request(app)
+      .post("/api/auth/register")
+      .send({
+        email: `billing-${unique}@aegislease.dev`,
+        password: "BillingTestPassword!99",
+        name: "Billing Owner",
+        organizationName: `Billing Org ${unique}`,
+      })
+      .expect(201);
+
+    accessToken = reg.body.accessToken;
+    orgId = reg.body.organization.id;
+  });
+
+  afterAll(async () => {
+    if (prevWebhookKey === undefined) delete process.env.DODO_PAYMENTS_WEBHOOK_KEY;
+    else process.env.DODO_PAYMENTS_WEBHOOK_KEY = prevWebhookKey;
+
+    if (prevApiKey === undefined) delete process.env.DODO_PAYMENTS_API_KEY;
+    else process.env.DODO_PAYMENTS_API_KEY = prevApiKey;
+
+    if (prevShieldAnnual === undefined) delete process.env.DODO_PRODUCT_SHIELD_ANNUAL;
+    else process.env.DODO_PRODUCT_SHIELD_ANNUAL = prevShieldAnnual;
+
+    if (orgId) {
+      await prisma.organization.deleteMany({ where: { id: orgId } });
+    }
+    await leaseReaperQueue.close();
+    await redis.quit();
+    await prisma.$disconnect();
+  });
+
+  it("returns current SPARK billing summary, live resource usage, and pricing catalog", async () => {
+    const res = await request(app)
+      .get(`/api/orgs/${orgId}/billing`)
+      .set("Authorization", `Bearer ${accessToken}`)
+      .expect(200);
+
+    expect(res.body.planTier).toBe("SPARK");
+    expect(res.body.subscriptionStatus).toBe("free");
+    expect(res.body.quotas.maxSeats).toBe(1);
+    expect(res.body.allQuotas.WARD.maxSeats).toBe(5);
+    expect(res.body.pricing.SHIELD.monthlyUsd).toBe(79);
+    expect(res.body.usage.seatsUsed).toBe(1);
+    expect(res.body.hasCustomerPortal).toBe(false);
+  });
+
+  it("answers 503 BILLING_NOT_CONFIGURED cleanly when DODO_PAYMENTS_API_KEY is unset", async () => {
+    const res = await request(app)
+      .post(`/api/orgs/${orgId}/billing/checkout`)
+      .set("Authorization", `Bearer ${accessToken}`)
+      .send({ tier: "WARD", interval: "monthly" })
+      .expect(503);
+
+    expect(res.body.error).toBe("BILLING_NOT_CONFIGURED");
+  });
+
+  it("rejects forged Dodo webhook signatures with 401 INVALID_WEBHOOK_SIGNATURE", async () => {
+    const body = JSON.stringify({
+      business_id: "bus_test",
+      type: "subscription.active",
+      timestamp: new Date().toISOString(),
+      data: {
+        subscription_id: "sub_forged_1",
+        metadata: { organization_id: orgId, target_tier: "CITADEL" },
+      },
+    });
+
+    const res = await request(app)
+      .post("/api/webhooks/dodo")
+      .set("Content-Type", "application/json")
+      .set("webhook-id", "msg_forged_1")
+      .set("webhook-timestamp", String(Math.floor(Date.now() / 1000)))
+      .set("webhook-signature", "v1,dGhpcyBpcyBub3QgYSB2YWxpZCBzaWduYXR1cmU=")
+      .send(body)
+      .expect(401);
+
+    expect(res.body.error).toBe("INVALID_WEBHOOK_SIGNATURE");
+
+    const unchanged = await prisma.organization.findUniqueOrThrow({
+      where: { id: orgId },
+    });
+    expect(unchanged.planTier).toBe("SPARK");
+  });
+
+  it("verifies valid Standard Webhooks signature, upgrades workspace to SHIELD, deduplicates replays, and chains SHA-256 audit log", async () => {
+    const webhookId = `msg_live_${crypto.randomBytes(6).toString("hex")}`;
+    const nextPeriod = new Date(Date.now() + 365 * 86400 * 1000).toISOString();
+    const rawPayload = JSON.stringify({
+      business_id: "bus_aegis_test",
+      type: "subscription.active",
+      timestamp: new Date().toISOString(),
+      data: {
+        payload_type: "Subscription",
+        subscription_id: `sub_${crypto.randomBytes(6).toString("hex")}`,
+        product_id: "pdt_shield_annual_test",
+        next_billing_date: nextPeriod,
+        customer: {
+          customer_id: `cus_${crypto.randomBytes(6).toString("hex")}`,
+          email: "billing@aegislease.dev",
+        },
+        metadata: {
+          organization_id: orgId,
+          target_tier: "SHIELD",
+          billing_interval: "annual",
+        },
+      },
+    });
+
+    const headers = signStandardWebhook(rawPayload, webhookId);
+
+    const first = await request(app)
+      .post("/api/webhooks/dodo")
+      .set("Content-Type", "application/json")
+      .set(headers)
+      .send(rawPayload)
+      .expect(200);
+
+    expect(first.body.received).toBe(true);
+    expect(first.body.duplicate).toBe(false);
+    expect(first.body.planTier).toBe("SHIELD");
+
+    // Replay with the exact same webhook-id must be idempotent (duplicate: true)
+    const replay = await request(app)
+      .post("/api/webhooks/dodo")
+      .set("Content-Type", "application/json")
+      .set(headers)
+      .send(rawPayload)
+      .expect(200);
+
+    expect(replay.body.duplicate).toBe(true);
+
+    // Billing summary now reflects SHIELD quotas (15 seats, KEK rotation unlocked)
+    const summary = await request(app)
+      .get(`/api/orgs/${orgId}/billing`)
+      .set("Authorization", `Bearer ${accessToken}`)
+      .expect(200);
+
+    expect(summary.body.planTier).toBe("SHIELD");
+    expect(summary.body.subscriptionStatus).toBe("active");
+    expect(summary.body.billingInterval).toBe("annual");
+    expect(summary.body.hasCustomerPortal).toBe(true);
+    expect(summary.body.quotas.allowKekRotation).toBe(true);
+    expect(summary.body.quotas.maxSeats).toBe(15);
+
+    // Audit chain remains mathematically valid and contains BILLING_SUBSCRIPTION_UPDATED
+    const verify = await request(app)
+      .get(`/api/orgs/${orgId}/audit/verify`)
+      .set("Authorization", `Bearer ${accessToken}`)
+      .expect(200);
+    expect(verify.body.valid).toBe(true);
+  });
+
+  it("downgrades workspace back to SPARK cleanly on subscription.cancelled", async () => {
+    const org = await prisma.organization.findUniqueOrThrow({ where: { id: orgId } });
+    const webhookId = `msg_cancel_${crypto.randomBytes(6).toString("hex")}`;
+    const rawPayload = JSON.stringify({
+      business_id: "bus_aegis_test",
+      type: "subscription.cancelled",
+      timestamp: new Date().toISOString(),
+      data: {
+        payload_type: "Subscription",
+        subscription_id: org.dodoSubscriptionId,
+        customer: { customer_id: org.dodoCustomerId },
+      },
+    });
+
+    const headers = signStandardWebhook(rawPayload, webhookId);
+    const res = await request(app)
+      .post("/api/webhooks/dodo")
+      .set("Content-Type", "application/json")
+      .set(headers)
+      .send(rawPayload)
+      .expect(200);
+
+    expect(res.body.planTier).toBe("SPARK");
+    expect(res.body.subscriptionStatus).toBe("cancelled");
+  });
+});

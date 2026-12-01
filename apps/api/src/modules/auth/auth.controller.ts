@@ -215,6 +215,15 @@ export async function handleCreateCliApiToken(req: Request, res: Response) {
   res.status(201).json(token);
 }
 
+export async function handleListCliApiTokens(req: Request, res: Response) {
+  const orgId = z.string().uuid().parse(req.params.orgId);
+  const result = await authService.listCliApiTokens(
+    getRequiredPrincipal(req),
+    orgId
+  );
+  res.json(result);
+}
+
 export async function handleRevokeCliApiToken(req: Request, res: Response) {
   const orgId = z.string().uuid().parse(req.params.orgId);
   const tokenId = z.string().uuid().parse(req.params.tokenId);

@@ -4166,6 +4166,123 @@
           }
         }
       }
+    },
+    "/api/orgs/{orgId}/billing": {
+      "get": {
+        "tags": [
+          "Billing"
+        ],
+        "summary": "Retrieve workspace subscription tier, live usage quotas, and Dodo pricing catalog",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current workspace billing state and quota usage"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/orgs/{orgId}/billing/checkout": {
+      "post": {
+        "tags": [
+          "Billing"
+        ],
+        "summary": "Create a hosted Dodo Payments checkout session for Ward, Shield, or Citadel",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "tier": {
+                    "type": "string",
+                    "enum": [
+                      "WARD",
+                      "SHIELD",
+                      "CITADEL"
+                    ]
+                  },
+                  "interval": {
+                    "type": "string",
+                    "enum": [
+                      "monthly",
+                      "annual"
+                    ],
+                    "default": "monthly"
+                  }
+                },
+                "required": [
+                  "tier"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Hosted checkout session created (`checkoutUrl`)"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "description": "BILLING_NOT_CONFIGURED"
+          }
+        }
+      }
+    },
+    "/api/orgs/{orgId}/billing/portal": {
+      "post": {
+        "tags": [
+          "Billing"
+        ],
+        "summary": "Create a 24-hour Dodo Payments Customer Portal link for invoices & plan changes",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Customer portal session created (`portalUrl`)"
+          },
+          "400": {
+            "description": "NO_BILLING_CUSTOMER"
+          },
+          "503": {
+            "description": "BILLING_NOT_CONFIGURED"
+          }
+        }
+      }
+    },
+    "/api/webhooks/dodo": {
+      "post": {
+        "tags": [
+          "Billing"
+        ],
+        "summary": "Standard Webhooks HMAC-SHA256 receiver for Dodo Payments subscription lifecycle",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Verified, deduplicated, reconciled, and SHA-256 audited"
+          },
+          "401": {
+            "description": "INVALID_WEBHOOK_SIGNATURE"
+          }
+        }
+      }
     }
   },
   "components": {
