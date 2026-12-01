@@ -1,24 +1,17 @@
 import crypto from "node:crypto";
+import { PLAN_QUOTAS } from "@aegislease/shared";
 import { prisma } from "../../config/prisma";
-import { markApiTokenRevokedInRedis } from "../../config/redis";
+import {
+  isApiTokenRevokedInRedis,
+  markApiTokenRevokedInRedis,
+} from "../../config/redis";
 import { HttpError } from "../../utils/http-error";
 import { recordAuditEvent } from "../audit/audit.service";
 import {
   assertOrgRole,
   type AuthenticatedPrincipal,
 } from "../auth/auth.middleware";
-import { sha256Hex } from "../auth/crypto-auth";
-import { hashPassword } from "../auth/crypto-auth";
-
-/**
- * SCIM 2.0 (RFC 7644) — user lifecycle automation for enterprise IdPs
- * (Okta, Entra ID, OneLogin). Joiner/mover/leaver: provisioning creates the
- * vault account, updates flow through PUT/PATCH, deactivation revokes every
- * session and PAT the user holds.
- *
- * Auth: per-organization bearer tokens (agl_scim_...) minted by an admin —
- * IdPs hold exactly one token per integration, revocable in O(1).
- */
+import { hashPassword, sha256Hex } from "../auth/crypto-auth";
 
 export interface ScimPrincipal {
   organizationId: string;
@@ -58,7 +51,7 @@ export async function createScimToken(
   return {
     id: created.id,
     tokenPrefix: created.tokenPrefix,
-    rawToken, // shown once
+    rawToken,
     createdAt: created.createdAt,
   };
 }
@@ -99,6 +92,7 @@ export async function revokeScimToken(
     where: { id: token.id },
     data: { revokedAt: new Date() },
   });
+  await markApiTokenRevokedInRedis(token.tokenHash);
 
   await recordAuditEvent({
     organizationId,
@@ -111,7 +105,6 @@ export async function revokeScimToken(
   return { revoked: true };
 }
 
-/** Bearer auth for /scim/v2 endpoints (agl_scim_... tokens). */
 export async function scimAuthenticate(
   authorizationHeader: string | undefined
 ): Promise<ScimPrincipal> {
@@ -122,8 +115,12 @@ export async function scimAuthenticate(
   if (!raw.startsWith("agl_scim_")) {
     throw new HttpError(401, "Missing SCIM bearer token", "UNAUTHORIZED");
   }
+  const tokenHash = sha256Hex(raw);
+  if (await isApiTokenRevokedInRedis(tokenHash)) {
+    throw new HttpError(401, "SCIM token has been revoked", "TOKEN_REVOKED");
+  }
   const token = await prisma.scimToken.findUnique({
-    where: { tokenHash: sha256Hex(raw) },
+    where: { tokenHash },
   });
   if (!token || token.revokedAt !== null) {
     throw new HttpError(401, "Invalid SCIM token", "UNAUTHORIZED");
@@ -165,17 +162,26 @@ interface ScimUserInput {
 
 function parseScimUser(resource: Record<string, unknown>): ScimUserInput {
   const userName =
-    typeof resource.userName === "string" ? resource.userName.trim().toLowerCase() : "";
+    typeof resource.userName === "string"
+      ? resource.userName.trim().toLowerCase()
+      : "";
   if (!userName) {
-    throw new HttpError(400, "SCIM user requires userName (email)", "SCIM_NO_USERNAME");
+    throw new HttpError(
+      400,
+      "SCIM user requires userName (email)",
+      "SCIM_NO_USERNAME"
+    );
   }
   const name = (resource.name ?? {}) as Record<string, unknown>;
   return {
     userName,
     name: {
-      givenName: typeof name.givenName === "string" ? name.givenName : undefined,
-      familyName: typeof name.familyName === "string" ? name.familyName : undefined,
-      formatted: typeof name.formatted === "string" ? name.formatted : undefined,
+      givenName:
+        typeof name.givenName === "string" ? name.givenName : undefined,
+      familyName:
+        typeof name.familyName === "string" ? name.familyName : undefined,
+      formatted:
+        typeof name.formatted === "string" ? name.formatted : undefined,
     },
     active: resource.active === undefined ? true : resource.active === true,
   };
@@ -208,7 +214,7 @@ async function deactivateUser(
     });
     await tx.refreshSession.updateMany({
       where: { userId, revokedAt: null },
-      data: { revokedAt: new Date() },
+      data: { revokedAt: new Date(), revokedReason: "scim_deactivated" },
     });
     await tx.apiToken.updateMany({
       where: { id: { in: orgTokens.map((t) => t.id) }, revokedAt: null },
@@ -233,17 +239,6 @@ async function deactivateUser(
   for (const token of orgTokens) {
     await markApiTokenRevokedInRedis(token.tokenHash);
   }
-}
-
-function toResource(user: {
-  id: string;
-  email: string;
-  name: string;
-  createdAt: Date;
-  updatedAt: Date;
-  deactivatedAt: Date | null;
-}) {
-  return scimUserResource(user);
 }
 
 export async function scimListUsers(params: {
@@ -274,16 +269,7 @@ export async function scimListUsers(params: {
     totalResults: total,
     startIndex: params.startIndex + 1,
     itemsPerPage: users.length,
-    Resources: users.map((u) =>
-      toResource({
-        id: u.id,
-        email: u.email,
-        name: u.name,
-        createdAt: u.createdAt,
-        updatedAt: u.updatedAt,
-        deactivatedAt: u.deactivatedAt,
-      })
-    ),
+    Resources: users.map((u) => scimUserResource(u)),
   };
 }
 
@@ -294,13 +280,15 @@ export async function scimGetUser(params: {
   const user = await prisma.user.findFirst({
     where: {
       id: params.userId,
-      memberships: { some: { organizationId: params.principal.organizationId } },
+      memberships: {
+        some: { organizationId: params.principal.organizationId },
+      },
     },
   });
   if (!user) {
     throw new HttpError(404, "User not found", "NOT_FOUND");
   }
-  return toResource(user);
+  return scimUserResource(user);
 }
 
 export async function scimCreateUser(params: {
@@ -313,8 +301,30 @@ export async function scimCreateUser(params: {
     where: { email: input.userName },
   });
 
+  const assertSeatAvailable = async () => {
+    const [organization, seatCount] = await Promise.all([
+      prisma.organization.findUnique({
+        where: { id: params.principal.organizationId },
+        select: { planTier: true },
+      }),
+      prisma.orgMember.count({
+        where: { organizationId: params.principal.organizationId },
+      }),
+    ]);
+    if (!organization) {
+      throw new HttpError(404, "Organization not found", "NOT_FOUND");
+    }
+    const quota = PLAN_QUOTAS[organization.planTier];
+    if (seatCount >= quota.maxSeats) {
+      throw new HttpError(
+        403,
+        `Seat limit reached for ${organization.planTier} tier (${quota.maxSeats} seats max)`,
+        "PLAN_QUOTA_EXCEEDED"
+      );
+    }
+  };
+
   if (existing) {
-    // IdP re-provisioned a vault user into this org — link them instead.
     const alreadyMember = await prisma.orgMember.findUnique({
       where: {
         organizationId_userId: {
@@ -324,8 +334,13 @@ export async function scimCreateUser(params: {
       },
     });
     if (alreadyMember) {
-      throw new HttpError(409, "User already in this organization", "MEMBER_EXISTS");
+      throw new HttpError(
+        409,
+        "User already in this organization",
+        "MEMBER_EXISTS"
+      );
     }
+    await assertSeatAvailable();
     await prisma.orgMember.create({
       data: {
         organizationId: params.principal.organizationId,
@@ -340,11 +355,14 @@ export async function scimCreateUser(params: {
       targetId: existing.id,
       metadata: { email: existing.email, linkedExisting: true },
     });
-    return toResource(existing);
+    return scimUserResource(existing);
   }
 
-  // SSO-style account: unusable random password — the IdP owns authentication.
-  const passwordHash = await hashPassword(crypto.randomBytes(32).toString("hex"));
+  await assertSeatAvailable();
+
+  const passwordHash = await hashPassword(
+    crypto.randomBytes(32).toString("hex")
+  );
 
   const created = await prisma.$transaction(async (tx) => {
     const user = await tx.user.create({
@@ -352,7 +370,7 @@ export async function scimCreateUser(params: {
         email: input.userName,
         name: buildName(input).slice(0, 80),
         passwordHash,
-        emailVerified: true, // the IdP already verified this identity
+        emailVerified: true,
         deactivatedAt: input.active ? null : new Date(),
       },
     });
@@ -376,7 +394,7 @@ export async function scimCreateUser(params: {
     return user;
   });
 
-  return toResource(created);
+  return scimUserResource(created);
 }
 
 export async function scimUpdateUser(params: {
@@ -386,25 +404,19 @@ export async function scimUpdateUser(params: {
   actor: string;
 }) {
   const input = parseScimUser(params.resource);
-  const user = await prisma.user.findFirst({
-    where: {
-      id: params.userId,
-      memberships: { some: { organizationId: params.principal.organizationId } },
-    },
-  });
-  if (!user) {
-    throw new HttpError(404, "User not found", "NOT_FOUND");
-  }
+  const user = await loadOrgUser(
+    params.principal.organizationId,
+    params.userId
+  );
 
   const shouldDeactivate = !input.active && user.deactivatedAt === null;
   const shouldReactivate = input.active && user.deactivatedAt !== null;
 
-  const updated = await prisma.$transaction(async (tx) => {
-    const u = await tx.user.update({
+  await prisma.$transaction(async (tx) => {
+    await tx.user.update({
       where: { id: user.id },
       data: {
         name: buildName(input).slice(0, 80),
-        ...(shouldDeactivate ? { deactivatedAt: new Date() } : {}),
         ...(shouldReactivate ? { deactivatedAt: null } : {}),
       },
     });
@@ -414,97 +426,230 @@ export async function scimUpdateUser(params: {
         actor: params.actor,
         action: "SCIM_USER_UPDATED",
         targetId: user.id,
-        metadata: { email: user.email, active: input.active, name: u.name },
+        metadata: { email: user.email, active: input.active },
       },
       tx
     );
-    return u;
   });
 
   if (shouldDeactivate) {
     await deactivateUser(params.principal.organizationId, user.id, params.actor);
   }
 
-  return toResource(updated);
+  const refreshed = await prisma.user.findUniqueOrThrow({
+    where: { id: user.id },
+  });
+  return scimUserResource(refreshed);
 }
 
+async function loadOrgUser(organizationId: string, userId: string) {
+  const user = await prisma.user.findFirst({
+    where: {
+      id: userId,
+      memberships: { some: { organizationId } },
+    },
+  });
+  if (!user) {
+    throw new HttpError(404, "User not found", "NOT_FOUND");
+  }
+  return user;
+}
+
+async function setActivationState(params: {
+  organizationId: string;
+  userId: string;
+  actor: string;
+  active: boolean;
+}) {
+  const user = await loadOrgUser(params.organizationId, params.userId);
+  if (!params.active && user.deactivatedAt === null) {
+    await deactivateUser(params.organizationId, user.id, params.actor);
+  } else if (params.active && user.deactivatedAt !== null) {
+    await prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: user.id },
+        data: { deactivatedAt: null },
+      });
+      await recordAuditEvent(
+        {
+          organizationId: params.organizationId,
+          actor: params.actor,
+          action: "SCIM_USER_UPDATED",
+          targetId: user.id,
+          metadata: { email: user.email, reactivated: true },
+        },
+        tx
+      );
+    });
+  }
+}
+
+function normalizeScimPath(rawPath: string): string {
+  // Strip optional SCIM core schema URN prefix e.g. `urn:ietf:params:scim:schemas:core:2.0:User:name.givenName`
+  return rawPath
+    .trim()
+    .replace(/^urn:ietf:params:scim:schemas:[^:]+:[^:]+:[^:]+:/i, "")
+    .toLowerCase();
+}
+
+async function applySingleScimAttributePatch(params: {
+  principal: ScimPrincipal;
+  userId: string;
+  actor: string;
+  attrPath: string;
+  value: unknown;
+}) {
+  const normalizedPath = normalizeScimPath(params.attrPath);
+
+  if (normalizedPath === "active") {
+    const boolVal =
+      typeof params.value === "boolean"
+        ? params.value
+        : params.value === "true"
+        ? true
+        : params.value === "false"
+        ? false
+        : null;
+    if (boolVal === null) {
+      throw new HttpError(
+        400,
+        "SCIM patch: 'active' must be a boolean",
+        "SCIM_MALFORMED"
+      );
+    }
+    await setActivationState({
+      organizationId: params.principal.organizationId,
+      userId: params.userId,
+      actor: params.actor,
+      active: boolVal,
+    });
+    return;
+  }
+
+  const namePaths: Record<string, "formatted" | "given" | "family"> = {
+    "name.formatted": "formatted",
+    displayname: "formatted",
+    "name.givenname": "given",
+    givenname: "given",
+    "name.familyname": "family",
+    familyname: "family",
+  };
+
+  if (
+    normalizedPath === "name" &&
+    params.value &&
+    typeof params.value === "object"
+  ) {
+    const nameObj = params.value as Record<string, unknown>;
+    if (typeof nameObj.formatted === "string") {
+      await applySingleScimAttributePatch({
+        ...params,
+        attrPath: "name.formatted",
+        value: nameObj.formatted,
+      });
+    } else {
+      if (typeof nameObj.givenName === "string") {
+        await applySingleScimAttributePatch({
+          ...params,
+          attrPath: "name.givenName",
+          value: nameObj.givenName,
+        });
+      }
+      if (typeof nameObj.familyName === "string") {
+        await applySingleScimAttributePatch({
+          ...params,
+          attrPath: "name.familyName",
+          value: nameObj.familyName,
+        });
+      }
+    }
+    return;
+  }
+
+  const namePart = namePaths[normalizedPath];
+  if (namePart && (typeof params.value === "string" || params.value === null)) {
+    const user = await loadOrgUser(
+      params.principal.organizationId,
+      params.userId
+    );
+    const parts = user.name.split(" ");
+    let nextName: string;
+    if (namePart === "formatted" || params.value === null) {
+      nextName = (params.value ?? user.email).slice(0, 80);
+    } else {
+      const given =
+        namePart === "given" ? String(params.value) : (parts[0] ?? "");
+      const family =
+        namePart === "family"
+          ? String(params.value)
+          : parts.slice(1).join(" ");
+      nextName = [given, family].filter(Boolean).join(" ").slice(0, 80);
+    }
+    await prisma.$transaction(async (tx) => {
+      await tx.user.update({ where: { id: user.id }, data: { name: nextName } });
+      await recordAuditEvent(
+        {
+          organizationId: params.principal.organizationId,
+          actor: params.actor,
+          action: "SCIM_USER_UPDATED",
+          targetId: user.id,
+          metadata: { email: user.email, name: nextName },
+        },
+        tx
+      );
+    });
+  }
+}
+
+/**
+ * SCIM PATCH (RFC 7644 §3.5.2). Supports both Okta path-targeted operations
+ * (`{ op: "replace", path: "active", value: false }`) and Microsoft Entra ID
+ * partial-object operations (`{ op: "Replace", value: { active: false, "name.givenName": "Ada" } }`).
+ */
 export async function scimPatchUser(params: {
   principal: ScimPrincipal;
   userId: string;
   operations: Array<{ op: string; path?: string; value?: unknown }>;
   actor: string;
 }) {
-  const user = await prisma.user.findFirst({
-    where: {
-      id: params.userId,
-      memberships: { some: { organizationId: params.principal.organizationId } },
-    },
-  });
-  if (!user) {
-    throw new HttpError(404, "User not found", "NOT_FOUND");
-  }
+  await loadOrgUser(params.principal.organizationId, params.userId);
 
-  for (const op of params.operations) {
-    const path = (op.path ?? "").toLowerCase();
-    if (op.op !== "replace") {
-      throw new HttpError(
-        400,
-        `Unsupported SCIM patch op: ${op.op}`,
-        "SCIM_PATCH_UNSUPPORTED"
-      );
+  for (const operation of params.operations) {
+    const opName = String(operation.op ?? "").toLowerCase();
+    if (opName !== "replace" && opName !== "add") {
+      continue;
     }
 
-    if (path === "active" && typeof op.value === "boolean") {
-      if (op.value === false && user.deactivatedAt === null) {
-        await deactivateUser(
-          params.principal.organizationId,
-          user.id,
-          params.actor
-        );
-      } else if (op.value === true && user.deactivatedAt !== null) {
-        await prisma.user.update({
-          where: { id: user.id },
-          data: { deactivatedAt: null },
-        });
-        await recordAuditEvent({
-          organizationId: params.principal.organizationId,
-          actor: params.actor,
-          action: "SCIM_USER_UPDATED",
-          targetId: user.id,
-          metadata: { email: user.email, reactivated: true },
-        });
+    const rawPath = String(operation.path ?? "").trim();
+    if (!rawPath) {
+      if (operation.value && typeof operation.value === "object") {
+        const valueObj = operation.value as Record<string, unknown>;
+        for (const [entryKey, entryVal] of Object.entries(valueObj)) {
+          await applySingleScimAttributePatch({
+            principal: params.principal,
+            userId: params.userId,
+            actor: params.actor,
+            attrPath: entryKey,
+            value: entryVal,
+          });
+        }
       }
-    } else if (path === "name.givenname" || path === "name.familyname") {
-      const nameChange = String(op.value ?? "").slice(0, 40);
-      const parts = user.name.split(" ");
-      const next =
-        path === "name.givenname"
-          ? [nameChange, parts.slice(1).join(" ")].filter(Boolean)
-          : [parts[0] ?? "", nameChange].filter(Boolean);
-      await prisma.user.update({
-        where: { id: user.id },
-        data: { name: next.join(" ").slice(0, 80) },
-      });
-    } else if (!op.path) {
-      await scimUpdateUser({
-        principal: params.principal,
-        userId: user.id,
-        resource: (op.value as Record<string, unknown>) ?? {},
-        actor: params.actor,
-      });
+      continue;
     }
-    // refresh the local copy for subsequent operations
-    const refreshed = await prisma.user.findUniqueOrThrow({
-      where: { id: user.id },
+
+    await applySingleScimAttributePatch({
+      principal: params.principal,
+      userId: params.userId,
+      actor: params.actor,
+      attrPath: rawPath,
+      value: operation.value,
     });
-    user.name = refreshed.name;
-    user.deactivatedAt = refreshed.deactivatedAt;
   }
 
-  const refreshed = await prisma.user.findUniqueOrThrow({
-    where: { id: user.id },
+  const finalUser = await prisma.user.findUniqueOrThrow({
+    where: { id: params.userId },
   });
-  return toResource(refreshed);
+  return scimUserResource(finalUser);
 }
 
 export async function scimDeactivateViaDelete(params: {
@@ -512,19 +657,15 @@ export async function scimDeactivateViaDelete(params: {
   userId: string;
   actor: string;
 }) {
-  // RFC 7644 DELETE is optional; mainstream IdPs use active=false — treat
-  // DELETE as deactivation so we never lose audit history through FK cascades.
-  const user = await prisma.user.findFirst({
-    where: {
-      id: params.userId,
-      memberships: { some: { organizationId: params.principal.organizationId } },
-    },
-  });
-  if (!user) {
-    throw new HttpError(404, "User not found", "NOT_FOUND");
-  }
+  const user = await loadOrgUser(
+    params.principal.organizationId,
+    params.userId
+  );
   if (user.deactivatedAt === null) {
     await deactivateUser(params.principal.organizationId, user.id, params.actor);
   }
-  return toResource(user);
+  const refreshed = await prisma.user.findUniqueOrThrow({
+    where: { id: user.id },
+  });
+  return scimUserResource(refreshed);
 }

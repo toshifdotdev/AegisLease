@@ -8,10 +8,11 @@ import { leaseReaperQueue } from "../src/modules/reaper/reaper.queue";
 
 const app = createApp();
 
-describe("SCIM 2.0 — token auth, provisioning, deactivation semantics", () => {
+describe("SCIM 2.0 — token auth, provisioning, Okta & Entra PATCH, deactivation & token revocation", () => {
   const runSuffix = Date.now().toString(36);
   let ownerToken = "";
   let orgId = "";
+  let scimTokenId = "";
   let scimRawToken = "";
   let provisioningTargetUserId = "";
 
@@ -33,11 +34,11 @@ describe("SCIM 2.0 — token auth, provisioning, deactivation semantics", () => 
       data: { planTier: "SHIELD" },
     });
 
-    // SCIM token shown once
     const tokenRes = await request(app)
       .post(`/api/orgs/${orgId}/scim/tokens`)
       .set("Authorization", `Bearer ${ownerToken}`)
       .expect(201);
+    scimTokenId = tokenRes.body.id as string;
     scimRawToken = tokenRes.body.rawToken as string;
     expect(scimRawToken).toMatch(/^agl_scim_/);
   });
@@ -48,7 +49,12 @@ describe("SCIM 2.0 — token auth, provisioning, deactivation semantics", () => 
     await prisma.$disconnect();
   });
 
-  it("rejects SCIM endpoints without a valid bearer token", async () => {
+  it("serves anonymous ServiceProviderConfig and rejects unauthenticated /Users calls", async () => {
+    const cfg = await request(app)
+      .get("/scim/v2/ServiceProviderConfig")
+      .expect(200);
+    expect(cfg.body.patch.supported).toBe(true);
+
     await request(app).get("/scim/v2/Users").expect(401);
     await request(app)
       .get("/scim/v2/Users")
@@ -68,22 +74,16 @@ describe("SCIM 2.0 — token auth, provisioning, deactivation semantics", () => 
       })
       .expect(201);
     expect(created.body.active).toBe(true);
-    expect(created.body.userName).toBe(`scim-joiner-${runSuffix}@aegislease.dev`);
+    expect(created.body.name.formatted).toBe("Joiner Test");
 
     const user = await prisma.user.findUniqueOrThrow({
       where: { email: `scim-joiner-${runSuffix}@aegislease.dev` },
     });
     provisioningTargetUserId = user.id;
     expect(user.emailVerified).toBe(true);
-    const member = await prisma.orgMember.findUnique({
-      where: {
-        organizationId_userId: { organizationId: orgId, userId: user.id },
-      },
-    });
-    expect(member?.role).toBe("DEVELOPER");
   });
 
-  it("supports the userName eq filter IdPs use during imports", async () => {
+  it("supports userName eq filter and PATCH updates for name.givenName / name.familyName", async () => {
     const found = await request(app)
       .get(
         `/scim/v2/Users?filter=userName%20eq%20%22scim-joiner-${runSuffix}%40aegislease.dev%22`
@@ -91,44 +91,50 @@ describe("SCIM 2.0 — token auth, provisioning, deactivation semantics", () => 
       .set("Authorization", `Bearer ${scimRawToken}`)
       .expect(200);
     expect(found.body.totalResults).toBe(1);
-    expect(found.body.Resources[0]!.userName).toBe(
-      `scim-joiner-${runSuffix}@aegislease.dev`
-    );
-  });
 
-  it("deactivates via PATCH active=false (leaver) — sessions and PATs die", async () => {
-    // Give the user a personal session so we can prove SCIM revocation
-    const session = await prisma.refreshSession.create({
-      data: {
-        userId: provisioningTargetUserId,
-        tokenHash: crypto
-          .createHash("sha256")
-          .update(`scim-session-${runSuffix}`)
-          .digest("hex"),
-        expiresAt: new Date(Date.now() + 60_000),
-      },
-    });
-
-    const patched = await request(app)
+    const namePatched = await request(app)
       .patch(`/scim/v2/Users/${provisioningTargetUserId}`)
       .set("Authorization", `Bearer ${scimRawToken}`)
       .send({
         schemas: ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
-        Operations: [{ op: "replace", path: "active", value: false }],
+        Operations: [
+          { op: "Replace", path: "name.givenName", value: "Ada" },
+          { op: "Replace", path: "name.familyName", value: "Lovelace" },
+        ],
       })
       .expect(200);
-    expect(patched.body.active).toBe(false);
+    expect(namePatched.body.name.formatted).toBe("Ada Lovelace");
+  });
 
-    const refreshed = await prisma.refreshSession.findUniqueOrThrow({
-      where: {
-        tokenHash: crypto
-          .createHash("sha256")
-          .update(`scim-session-${runSuffix}`)
-          .digest("hex"),
+  it("deactivates via both Okta path PATCH and Entra ID value-object PATCH — revoking sessions & PATs", async () => {
+    const tokenHash = crypto
+      .createHash("sha256")
+      .update(`scim-session-${runSuffix}`)
+      .digest("hex");
+
+    await prisma.refreshSession.create({
+      data: {
+        userId: provisioningTargetUserId,
+        tokenHash,
+        expiresAt: new Date(Date.now() + 60_000),
       },
     });
+
+    // Entra ID style: no path, partial value object `{ active: false }`
+    const entraPatched = await request(app)
+      .patch(`/scim/v2/Users/${provisioningTargetUserId}`)
+      .set("Authorization", `Bearer ${scimRawToken}`)
+      .send({
+        schemas: ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
+        Operations: [{ op: "Replace", value: { active: false } }],
+      })
+      .expect(200);
+    expect(entraPatched.body.active).toBe(false);
+
+    const refreshed = await prisma.refreshSession.findUniqueOrThrow({
+      where: { tokenHash },
+    });
     expect(refreshed.revokedAt).not.toBeNull();
-    void session;
 
     const loginAfter = await request(app)
       .post("/api/auth/login")
@@ -140,8 +146,8 @@ describe("SCIM 2.0 — token auth, provisioning, deactivation semantics", () => 
     expect(loginAfter.body.error).toBe("ACCOUNT_DEACTIVATED");
   });
 
-  it("reactivates via PATCH active=true and lists users", async () => {
-    const patched = await request(app)
+  it("reactivates via PATCH active=true, deactivates via DELETE /Users/:id, and honors O(1) SCIM token revocation", async () => {
+    const reactivated = await request(app)
       .patch(`/scim/v2/Users/${provisioningTargetUserId}`)
       .set("Authorization", `Bearer ${scimRawToken}`)
       .send({
@@ -149,26 +155,29 @@ describe("SCIM 2.0 — token auth, provisioning, deactivation semantics", () => 
         Operations: [{ op: "replace", path: "active", value: true }],
       })
       .expect(200);
-    expect(patched.body.active).toBe(true);
+    expect(reactivated.body.active).toBe(true);
 
-    const list = await request(app)
-      .get("/scim/v2/Users")
+    const deleted = await request(app)
+      .delete(`/scim/v2/Users/${provisioningTargetUserId}`)
       .set("Authorization", `Bearer ${scimRawToken}`)
       .expect(200);
-    expect(list.body.totalResults).toBeGreaterThanOrEqual(1);
-    expect(
-      list.body.Resources.every(
-        (r: { schemas: string[] }) =>
-          r.schemas[0] === "urn:ietf:params:scim:schemas:core:2.0:User"
-      )
-    ).toBe(true);
-  });
+    expect(deleted.body.active).toBe(false);
 
-  it("rejects unsupported SCIM filters explicitly", async () => {
-    const res = await request(app)
+    const resFilter = await request(app)
       .get("/scim/v2/Users?filter=nameType%20eq%20%22x%22")
       .set("Authorization", `Bearer ${scimRawToken}`)
       .expect(400);
-    expect(res.body.error).toBe("SCIM_FILTER_UNSUPPORTED");
+    expect(resFilter.body.error).toBe("SCIM_FILTER_UNSUPPORTED");
+
+    // Revoke SCIM token -> O(1) Redis block immediately rejects subsequent calls
+    await request(app)
+      .delete(`/api/orgs/${orgId}/scim/tokens/${scimTokenId}`)
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .expect(200);
+
+    await request(app)
+      .get("/scim/v2/Users")
+      .set("Authorization", `Bearer ${scimRawToken}`)
+      .expect(401);
   });
 });

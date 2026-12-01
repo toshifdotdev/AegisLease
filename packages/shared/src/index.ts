@@ -478,16 +478,8 @@ export const CreateScopedProxyLeaseSchema = z.object({
 export const ConfigureSamlSchema = z.object({
   idpEntityId: z.string().trim().min(3).max(512),
   ssoUrl: z.string().trim().url().max(512),
-  certificate: z
-    .string()
-    .trim()
-    .min(100)
-    .refine(
-      (v) =>
-        v.includes("BEGIN CERTIFICATE") ||
-        /^[A-Za-z0-9+/=\s]{100,}$/.test(v),
-      "Certificate must be a PEM X.509 certificate or base64 DER"
-    ),
+  // IdP signing certificate (or public key) as a PEM block.
+  certificate: z.string().trim().min(50).max(20000),
 });
 export type ConfigureSamlInput = z.infer<typeof ConfigureSamlSchema>;
 

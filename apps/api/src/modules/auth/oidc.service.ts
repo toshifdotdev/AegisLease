@@ -213,6 +213,13 @@ export async function linkOrCreateUser(
     where: { email: profile.email },
   });
   if (existing) {
+    if (existing.deactivatedAt !== null) {
+      throw new HttpError(
+        403,
+        "This account has been deactivated by your organization",
+        "ACCOUNT_DEACTIVATED"
+      );
+    }
     return { id: existing.id, email: existing.email, name: existing.name };
   }
 
@@ -271,7 +278,7 @@ export async function handleOidcCallback(
   }
 
   const stateKey = `${OIDC_STATE_PREFIX}${state}`;
-  const rawVerifier = await redis.get(stateKey);
+  const rawVerifier = await redis.getdel(stateKey);
   if (!rawVerifier) {
     throw new HttpError(
       400,
@@ -280,7 +287,6 @@ export async function handleOidcCallback(
     );
   }
   const { verifier } = JSON.parse(rawVerifier) as { verifier: string };
-  await redis.del(stateKey);
 
   const tokens = await exchangeCodeForTokens(code, verifier);
   const profile = await fetchProfile(tokens.access_token);

@@ -230,6 +230,7 @@ export async function issueScopedProxyLease(
       agentIdentityId,
       ttlSeconds: effectiveTtlSeconds,
       heartbeatIntervalSeconds: input.heartbeatIntervalSeconds ?? null,
+      lastHeartbeatAt: input.heartbeatIntervalSeconds ? new Date() : null,
       expiresAt,
     },
   });

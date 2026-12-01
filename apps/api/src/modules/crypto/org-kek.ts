@@ -5,22 +5,6 @@ import { decryptSecret, encryptSecret } from "./envelope";
 import { keyring } from "./keyring";
 import type { SecretEnvelope } from "@aegislease/shared";
 
-/**
- * Per-tenant key hierarchy ("embedded vault"):
- *
- *   deployment Master KEK (env, versioned keyring)
- *     └── wraps each organization's own KEK (orgKekEnvelope, JSON envelope)
- *           └── wraps every DEK of that org's secrets / db targets / webhooks
- *
- * A stolen database dump therefore yields org KEKs that are themselves
- * encrypted — and each tenant's DEKs are wrapped by a DIFFERENT key, so one
- * tenant's compromise never cross-decrypts another tenant's data.
- *
- * Legacy rows (created before this feature) carry no keyType and continue to
- * decrypt with the deployment keyring — resolution is fully backwards
- * compatible.
- */
-
 const DEPLOYMENT = "deployment" as const;
 
 export async function getOrgKek(
@@ -43,8 +27,9 @@ export async function getOrgKek(
     return { version: org.dataKekVersion, hex };
   }
 
-  // First use: mint this tenant's own 256-bit KEK and wrap it with the
-  // deployment Master KEK before storing.
+  // First use: mint a 256-bit tenant KEK and persist atomically with CAS
+  // (`orgKekEnvelope: null`) so concurrent first-use requests never overwrite
+  // each other's tenant KEK.
   const hex = crypto.randomBytes(32).toString("hex");
   const activeDeploymentKek = keyring.getActiveKek();
   const wrapped = encryptSecret(
@@ -53,18 +38,28 @@ export async function getOrgKek(
     activeDeploymentKek.version,
     DEPLOYMENT
   );
-  await prisma.organization.update({
-    where: { id: organizationId },
+
+  const cas = await prisma.organization.updateMany({
+    where: { id: organizationId, orgKekEnvelope: null },
     data: { orgKekEnvelope: JSON.stringify(wrapped) },
   });
+
+  if (cas.count === 0) {
+    const reloaded = await prisma.organization.findUniqueOrThrow({
+      where: { id: organizationId },
+      select: { orgKekEnvelope: true, dataKekVersion: true },
+    });
+    const winnerEnvelope = JSON.parse(reloaded.orgKekEnvelope!) as SecretEnvelope;
+    const winnerHex = decryptSecret(
+      winnerEnvelope,
+      keyring.getKekForVersion(winnerEnvelope.kekVersion)
+    );
+    return { version: reloaded.dataKekVersion, hex: winnerHex };
+  }
+
   return { version: org.dataKekVersion, hex };
 }
 
-/**
- * Resolves the wrapping KEK for an envelope row. Org-scoped envelopes
- * (keyType "org") resolve to that organization's tenant KEK; legacy /
- * deployment envelopes resolve through the deployment keyring.
- */
 export async function resolveEnvelopeKek(
   row: { kekVersion: number; keyType?: string | null },
   organizationId: string | null | undefined
