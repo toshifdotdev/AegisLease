@@ -4,9 +4,25 @@ import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Check, Mail, Sparkles } from "lucide-react";
-import { apiFetch, saveStoredSession } from "@/lib/api";
+import { ApiError, apiFetch, saveStoredSession } from "@/lib/api";
 import { AegisLogoMark } from "@/components/aegis-logos";
 import { NoirBeamCanvas } from "@/components/visual-effects";
+
+function GoogleMonochromeIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-4 w-4 fill-current" aria-hidden="true">
+      <path d="M21.35 11.1H12v2.92h5.35c-.24 1.4-.98 2.55-2.1 3.31v2.73h3.4c1.99-1.83 3.13-4.53 3.13-7.76 0-.55-.05-1.08-.15-1.6zM12 22c2.84 0 5.23-.94 6.97-2.55l-3.4-2.73c-.94.64-2.15 1.02-3.57 1.02-2.74 0-5.07-1.85-5.9-4.35H2.58v2.82A10.49 10.49 0 0 0 12 22zM6.1 13.39A6.32 6.32 0 0 1 5.77 12c0-.49.09-.96.33-1.39V7.79H2.58A10.49 10.49 0 0 0 1.5 12c0 1.69.4 3.29 1.08 4.21l3.52-2.82zM12 6.26c1.55 0 2.94.53 4.04 1.58l3.02-3.02C17.22 3.1 14.84 2 12 2A10.49 10.49 0 0 0 2.58 7.79l3.52 2.82c.83-2.5 3.16-4.35 5.9-4.35z" />
+    </svg>
+  );
+}
+
+function GitHubMonochromeIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-4 w-4 fill-current" aria-hidden="true">
+      <path d="M12 1.75a10.25 10.25 0 0 0-3.24 19.97c.51.1.7-.22.7-.49v-1.73c-2.85.62-3.45-1.37-3.45-1.37-.46-1.18-1.14-1.49-1.14-1.49-.93-.64.07-.63.07-.63 1.03.07 1.57 1.06 1.57 1.06.92 1.57 2.41 1.12 3 .85.09-.66.36-1.12.65-1.38-2.28-.26-4.68-1.14-4.68-5.07 0-1.12.4-2.03 1.06-2.75-.11-.26-.46-1.3.1-2.71 0 0 .86-.28 2.82 1.05a9.8 9.8 0 0 1 5.14 0c1.96-1.33 2.82-1.05 2.82-1.05.56 1.41.21 2.45.1 2.71.66.72 1.06 1.63 1.06 2.75 0 3.94-2.4 4.8-4.69 5.06.37.32.7.94.7 1.9v2.82c0 .27.18.59.71.49A10.25 10.25 0 0 0 12 1.75z" />
+    </svg>
+  );
+}
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -14,10 +30,12 @@ export default function RegisterPage() {
   const [organizationName, setOrganizationName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [acceptedTerms, setAcceptedTerms] = useState(true);
   const [inviteToken, setInviteToken] = useState<string | null>(null);
   const [selectedPlan, setSelectedPlan] = useState<string | null>(null);
   const [selectedInterval, setSelectedInterval] = useState<string>("annual");
   const [loading, setLoading] = useState(false);
+  const [oauthBusy, setOauthBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -41,8 +59,29 @@ export default function RegisterPage() {
     return score;
   }, [password]);
 
+  const handleSocialOAuth = async (provider: "google" | "github") => {
+    setOauthBusy(provider);
+    setError(null);
+    try {
+      const res = await apiFetch<{ authorizeUrl: string }>(
+        `/api/auth/oauth/${provider}?format=json`,
+        { skipAuth: true }
+      );
+      window.location.href = res.authorizeUrl;
+    } catch (err) {
+      setError(
+        err instanceof ApiError ? err.message : (err as Error).message
+      );
+      setOauthBusy(null);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!acceptedTerms) {
+      setError("Please accept the Terms of Service and Privacy Policy.");
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -107,7 +146,7 @@ export default function RegisterPage() {
             <span className="font-display-serif font-normal italic">
               zero-trust
             </span>{" "}
-            vault in 10 seconds.
+            vault in seconds.
           </h2>
 
           <ul className="space-y-3 text-xs text-neutral-300 sm:text-sm">
@@ -115,7 +154,7 @@ export default function RegisterPage() {
               "Dedicated per-organization 256-bit Tenant KEK",
               "Dynamic PostgreSQL roles with active PID revocation",
               "RAM-only CLI runner with [REDACTED:AEGIS] log scrubbing",
-              "HIBP k-anonymity breach screening on every password",
+              "k-anonymity breach screening on every password",
             ].map((item) => (
               <li key={item} className="flex items-start gap-2.5">
                 <Check className="mt-0.5 h-4 w-4 shrink-0 text-white" />
@@ -131,7 +170,7 @@ export default function RegisterPage() {
       </div>
 
       {/* Right Registration Surface */}
-      <div className="flex flex-col items-center justify-center px-4 py-12 sm:px-8 lg:col-span-7">
+      <div className="flex flex-col items-center justify-center px-4 py-10 sm:px-8 lg:col-span-7">
         <div className="w-full max-w-md">
           <Link
             href="/"
@@ -172,33 +211,70 @@ export default function RegisterPage() {
               tier and upgrade anytime.
             </p>
 
-            <form onSubmit={handleSubmit} className="mt-6 space-y-4">
-              <div>
-                <label className="block font-mono text-[11px] uppercase tracking-wider text-neutral-400">
-                  Full Name
-                </label>
-                <input
-                  type="text"
-                  required
-                  minLength={2}
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="Mohd Toshif"
-                  className="noir-input mt-1.5 w-full rounded-lg px-3.5 py-2.5 text-sm"
-                />
-              </div>
+            {/* Quick OAuth Signup */}
+            <div className="mt-5 grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                disabled={oauthBusy !== null}
+                onClick={() => handleSocialOAuth("google")}
+                className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/[0.12] bg-white/[0.04] px-3 py-2.5 text-xs font-medium text-white transition hover:border-white/25 hover:bg-white/[0.08] disabled:opacity-50"
+              >
+                <GoogleMonochromeIcon />
+                <span>
+                  {oauthBusy === "google" ? "Connecting..." : "Google"}
+                </span>
+              </button>
 
-              <div>
-                <label className="block font-mono text-[11px] uppercase tracking-wider text-neutral-400">
-                  Workspace Name
-                </label>
-                <input
-                  type="text"
-                  value={organizationName}
-                  onChange={(e) => setOrganizationName(e.target.value)}
-                  placeholder="Acme Infrastructure"
-                  className="noir-input mt-1.5 w-full rounded-lg px-3.5 py-2.5 text-sm"
-                />
+              <button
+                type="button"
+                disabled={oauthBusy !== null}
+                onClick={() => handleSocialOAuth("github")}
+                className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/[0.12] bg-white/[0.04] px-3 py-2.5 text-xs font-medium text-white transition hover:border-white/25 hover:bg-white/[0.08] disabled:opacity-50"
+              >
+                <GitHubMonochromeIcon />
+                <span>
+                  {oauthBusy === "github" ? "Connecting..." : "GitHub"}
+                </span>
+              </button>
+            </div>
+
+            <div className="my-5 flex items-center gap-3">
+              <div className="h-px flex-1 bg-white/[0.08]" />
+              <span className="font-mono text-[10px] uppercase tracking-widest text-neutral-500">
+                or register with email
+              </span>
+              <div className="h-px flex-1 bg-white/[0.08]" />
+            </div>
+
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="block font-mono text-[11px] uppercase tracking-wider text-neutral-400">
+                    Full Name
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    minLength={2}
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="Clara Lindqvist"
+                    className="noir-input mt-1.5 w-full rounded-lg px-3.5 py-2 text-sm"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-mono text-[11px] uppercase tracking-wider text-neutral-400">
+                    Workspace Name
+                  </label>
+                  <input
+                    type="text"
+                    value={organizationName}
+                    onChange={(e) => setOrganizationName(e.target.value)}
+                    placeholder="Kestrel Systems"
+                    className="noir-input mt-1.5 w-full rounded-lg px-3.5 py-2 text-sm"
+                  />
+                </div>
               </div>
 
               <div>
@@ -211,8 +287,8 @@ export default function RegisterPage() {
                   autoComplete="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="you@company.com"
-                  className="noir-input mt-1.5 w-full rounded-lg px-3.5 py-2.5 text-sm"
+                  placeholder="clara@kestrel.systems"
+                  className="noir-input mt-1.5 w-full rounded-lg px-3.5 py-2 text-sm"
                 />
               </div>
 
@@ -227,8 +303,8 @@ export default function RegisterPage() {
                   autoComplete="new-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Minimum 8 characters (HIBP screened)"
-                  className="noir-input mt-1.5 w-full rounded-lg px-3.5 py-2.5 text-sm"
+                  placeholder="Minimum 8 characters (breach-screened)"
+                  className="noir-input mt-1.5 w-full rounded-lg px-3.5 py-2 text-sm"
                 />
                 <div className="mt-2 grid grid-cols-4 gap-1.5">
                   {[1, 2, 3, 4].map((bar) => (
@@ -245,6 +321,32 @@ export default function RegisterPage() {
                   ))}
                 </div>
               </div>
+
+              <label className="flex items-start gap-2.5 pt-1 text-xs text-neutral-400">
+                <input
+                  type="checkbox"
+                  checked={acceptedTerms}
+                  onChange={(e) => setAcceptedTerms(e.target.checked)}
+                  className="mt-0.5 accent-white"
+                />
+                <span>
+                  I agree to the{" "}
+                  <Link
+                    href="/terms"
+                    className="text-neutral-200 underline decoration-white/30 underline-offset-2 hover:text-white"
+                  >
+                    Terms of Service
+                  </Link>{" "}
+                  and{" "}
+                  <Link
+                    href="/privacy"
+                    className="text-neutral-200 underline decoration-white/30 underline-offset-2 hover:text-white"
+                  >
+                    Privacy Policy
+                  </Link>
+                  .
+                </span>
+              </label>
 
               {error && (
                 <div className="rounded-xl border border-rose-500/35 bg-rose-500/10 p-3.5 text-xs text-rose-300">

@@ -458,7 +458,7 @@ export function CanariesAndTrapsView({
               <span>Honey-Burn Share Links</span>
             </div>
             <p className="mt-1 text-xs text-neutral-400">
-              Mint one-time burn links armed as intrusion canaries for Slack or
+              Mint one-time burn links armed as intrusion canaries for chat or
               contractor honeypots.
             </p>
           </div>
@@ -672,7 +672,7 @@ export function SignedWebhooksView({
           <input
             value={description}
             onChange={(e) => setDescription(e.target.value)}
-            placeholder="PagerDuty / Slack SIEM bridge"
+            placeholder="Incident SIEM & alert webhook bridge"
             className="noir-input rounded-lg px-3 py-2 text-xs sm:col-span-4"
           />
           <button

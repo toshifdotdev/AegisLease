@@ -49,7 +49,15 @@ authRouter.post(
   asyncHandler(authController.handleRevokeAllSessions)
 );
 
-// ── OIDC SSO ─────────────────────────────────────────────────────────────────
+// ── Social OAuth 2.0 (Google & GitHub, all tiers) & Enterprise OIDC SSO ──────
+authRouter.get(
+  "/auth/oauth/:provider",
+  asyncHandler(authController.handleSocialOAuthAuthorize)
+);
+authRouter.get(
+  "/auth/oauth/:provider/callback",
+  asyncHandler(authController.handleSocialOAuthCallback)
+);
 authRouter.get("/auth/oidc/authorize", asyncHandler(authController.handleOidcAuthorize));
 authRouter.get("/auth/oidc/callback", asyncHandler(authController.handleOidcCallbackGet));
 authRouter.post("/auth/oidc/callback", asyncHandler(authController.handleOidcCallbackPost));

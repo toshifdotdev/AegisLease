@@ -722,14 +722,18 @@ export function TeamAndTokensView({
 
 export function SecurityAndSsoView({
   orgId,
+  planTier,
   twoFactorEnabled,
   onProfileRefresh,
+  onJumpToUpgrade,
   notify,
   copyText,
 }: {
   orgId: string;
+  planTier: PlanTier;
   twoFactorEnabled: boolean;
   onProfileRefresh: () => Promise<void>;
+  onJumpToUpgrade: () => void;
   notify: NotifyFn;
   copyText: CopyFn;
 }) {
@@ -921,7 +925,7 @@ export function SecurityAndSsoView({
                 <form onSubmit={handleConfirmEnroll} className="space-y-3">
                   <div className="rounded-xl border border-white/10 bg-black/60 p-3 font-mono text-xs">
                     <div className="text-[10px] text-neutral-500">
-                      BASE32 SECRET (1Password / Google Authenticator / Authy):
+                      BASE32 SECRET (ANY RFC 6238 TOTP AUTHENTICATOR APP):
                     </div>
                     <div className="mt-1 break-all font-semibold text-white">
                       {enrollData.secret}
@@ -1022,133 +1026,178 @@ export function SecurityAndSsoView({
           </div>
         </div>
 
-        {/* Enterprise SAML 2.0 + SCIM 2.0 */}
+        {/* Enterprise SAML 2.0 + SCIM 2.0 (Citadel Plan Gate) */}
         <div className="space-y-5 lg:col-span-6">
-          <form
-            onSubmit={handleSaveSaml}
-            className="console-panel space-y-3.5 rounded-2xl p-5"
-          >
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Building2 className="h-4 w-4 text-white" />
-                <h3 className="text-sm font-semibold text-white">
-                  Enterprise SAML 2.0 SSO
-                </h3>
-              </div>
-              <span className="font-mono text-[10px] text-neutral-400">
-                {saml?.configured ? "CONFIGURED" : "UNCONFIGURED"}
-              </span>
-            </div>
-
-            {saml && (
-              <div className="rounded-xl border border-white/[0.07] bg-black/50 p-3 font-mono text-[10px] text-neutral-400">
-                <div>SP Entity ID: {saml.spEntityId}</div>
-                <div className="mt-1">ACS URL: {saml.acsUrl}</div>
-              </div>
-            )}
-
-            <input
-              required
-              value={idpEntityId}
-              onChange={(e) => setIdpEntityId(e.target.value)}
-              placeholder="IdP Issuer / Entity ID (https://idp.okta.com/...)"
-              className="noir-input w-full rounded-lg px-3 py-2 font-mono text-xs"
-            />
-            <input
-              required
-              value={ssoUrl}
-              onChange={(e) => setSsoUrl(e.target.value)}
-              placeholder="IdP HTTP-Redirect SSO URL (https://...)"
-              className="noir-input w-full rounded-lg px-3 py-2 font-mono text-xs"
-            />
-            <textarea
-              required
-              rows={3}
-              value={certificate}
-              onChange={(e) => setCertificate(e.target.value)}
-              placeholder="-----BEGIN CERTIFICATE----- ..."
-              className="noir-input w-full rounded-lg p-3 font-mono text-xs"
-            />
-            <div className="flex gap-2">
-              <button
-                type="submit"
-                className="flex-1 rounded-xl bg-white py-2 text-xs font-semibold text-neutral-950"
-              >
-                Save SAML 2.0 Provider
-              </button>
-              {saml?.configured && (
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await apiFetch(`/api/orgs/${orgId}/saml/config`, {
-                      method: "DELETE",
-                    });
-                    await loadSecurity();
-                    notify("ok", "Removed SAML configuration");
-                  }}
-                  className="rounded-xl border border-white/15 px-3 py-2 text-xs text-neutral-300 hover:text-rose-300"
-                >
-                  Remove
-                </button>
-              )}
-            </div>
-          </form>
-
-          <div className="console-panel space-y-3.5 rounded-2xl p-5">
-            <div className="flex items-center justify-between">
+          {planTier !== "CITADEL" ? (
+            <div className="featured-shield-card flex h-full flex-col justify-between rounded-2xl border border-white/30 p-6">
               <div>
-                <h3 className="text-sm font-semibold text-white">
-                  SCIM 2.0 Directory Provisioning
+                <div className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/[0.06] px-3 py-1 font-mono text-[10px] uppercase tracking-wider text-white">
+                  <Building2 className="h-3 w-3" />
+                  Citadel Enterprise Gate
+                </div>
+                <h3 className="mt-4 text-lg font-semibold text-white">
+                  Enterprise SAML 2.0 SSO &amp; SCIM 2.0 Provisioning
                 </h3>
-                <p className="font-mono text-[10px] text-neutral-500">
-                  Base URL: {API_BASE_URL}/scim/v2
+                <p className="mt-2 text-xs leading-relaxed text-neutral-300">
+                  Your current workspace is on{" "}
+                  <strong className="text-white">{planTier}</strong> (Google
+                  &amp; GitHub OAuth + TOTP 2FA are included). Upgrade to{" "}
+                  <strong className="text-white">Citadel</strong> to unlock
+                  custom W3C XML-DSig SAML 2.0 federation and automated RFC 7644
+                  SCIM 2.0 user lifecycle offboarding.
                 </p>
+                <ul className="mt-5 space-y-2 text-xs text-neutral-300">
+                  <li className="flex items-center gap-2">
+                    <Check className="h-3.5 w-3.5 text-white" />
+                    <span>SP-initiated SAML 2.0 with replay-guarded assertions</span>
+                  </li>
+                  <li className="flex items-center gap-2">
+                    <Check className="h-3.5 w-3.5 text-white" />
+                    <span>Automated SCIM 2.0 joiner/leaver session &amp; PAT revocation</span>
+                  </li>
+                  <li className="flex items-center gap-2">
+                    <Check className="h-3.5 w-3.5 text-white" />
+                    <span>External KMS auto-unseal &amp; 10-year audit retention</span>
+                  </li>
+                </ul>
               </div>
               <button
                 type="button"
-                onClick={handleMintScim}
-                className="rounded-lg bg-white px-3.5 py-1.5 text-xs font-semibold text-neutral-950"
+                onClick={onJumpToUpgrade}
+                className="mt-6 w-full rounded-xl bg-white py-2.5 text-xs font-semibold text-neutral-950 transition hover:bg-neutral-200"
               >
-                Mint SCIM Token
+                Upgrade Workspace to Citadel →
               </button>
             </div>
-
-            {newScimRaw && (
-              <div className="flex items-center justify-between rounded-lg border border-white/25 bg-black/70 px-3 py-2 font-mono text-xs text-white">
-                <span className="truncate pr-2">{newScimRaw}</span>
-                <button
-                  type="button"
-                  onClick={() => copyText(newScimRaw, "SCIM Token")}
-                  className="shrink-0 underline"
-                >
-                  Copy
-                </button>
-              </div>
-            )}
-
-            {scimTokens.map((t) => (
-              <div
-                key={t.id}
-                className="flex items-center justify-between rounded-lg border border-white/[0.07] bg-black/40 px-3 py-2 font-mono text-xs"
+          ) : (
+            <>
+              <form
+                onSubmit={handleSaveSaml}
+                className="console-panel space-y-3.5 rounded-2xl p-5"
               >
-                <span className="text-neutral-200">{t.tokenPrefix}…</span>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await apiFetch(
-                      `/api/orgs/${orgId}/scim/tokens/${t.id}`,
-                      { method: "DELETE" }
-                    );
-                    await loadSecurity();
-                    notify("ok", "Revoked SCIM bearer token");
-                  }}
-                  className="text-neutral-400 hover:text-rose-400"
-                >
-                  Revoke
-                </button>
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Building2 className="h-4 w-4 text-white" />
+                    <h3 className="text-sm font-semibold text-white">
+                      Enterprise SAML 2.0 SSO
+                    </h3>
+                  </div>
+                  <span className="font-mono text-[10px] text-neutral-400">
+                    {saml?.configured ? "CONFIGURED" : "UNCONFIGURED"}
+                  </span>
+                </div>
+
+                {saml && (
+                  <div className="rounded-xl border border-white/[0.07] bg-black/50 p-3 font-mono text-[10px] text-neutral-400">
+                    <div>SP Entity ID: {saml.spEntityId}</div>
+                    <div className="mt-1">ACS URL: {saml.acsUrl}</div>
+                  </div>
+                )}
+
+                <input
+                  required
+                  value={idpEntityId}
+                  onChange={(e) => setIdpEntityId(e.target.value)}
+                  placeholder="IdP Issuer / Entity ID (https://idp.company.internal/metadata)"
+                  className="noir-input w-full rounded-lg px-3 py-2 font-mono text-xs"
+                />
+                <input
+                  required
+                  value={ssoUrl}
+                  onChange={(e) => setSsoUrl(e.target.value)}
+                  placeholder="IdP HTTP-Redirect SSO URL (https://...)"
+                  className="noir-input w-full rounded-lg px-3 py-2 font-mono text-xs"
+                />
+                <textarea
+                  required
+                  rows={3}
+                  value={certificate}
+                  onChange={(e) => setCertificate(e.target.value)}
+                  placeholder="-----BEGIN CERTIFICATE----- ..."
+                  className="noir-input w-full rounded-lg p-3 font-mono text-xs"
+                />
+                <div className="flex gap-2">
+                  <button
+                    type="submit"
+                    className="flex-1 rounded-xl bg-white py-2 text-xs font-semibold text-neutral-950"
+                  >
+                    Save SAML 2.0 Provider
+                  </button>
+                  {saml?.configured && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await apiFetch(`/api/orgs/${orgId}/saml/config`, {
+                          method: "DELETE",
+                        });
+                        await loadSecurity();
+                        notify("ok", "Removed SAML configuration");
+                      }}
+                      className="rounded-xl border border-white/15 px-3 py-2 text-xs text-neutral-300 hover:text-rose-300"
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
+              </form>
+
+              <div className="console-panel space-y-3.5 rounded-2xl p-5">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h3 className="text-sm font-semibold text-white">
+                      SCIM 2.0 Directory Provisioning
+                    </h3>
+                    <p className="font-mono text-[10px] text-neutral-500">
+                      Base URL: {API_BASE_URL}/scim/v2
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleMintScim}
+                    className="rounded-lg bg-white px-3.5 py-1.5 text-xs font-semibold text-neutral-950"
+                  >
+                    Mint SCIM Token
+                  </button>
+                </div>
+
+                {newScimRaw && (
+                  <div className="flex items-center justify-between rounded-lg border border-white/25 bg-black/70 px-3 py-2 font-mono text-xs text-white">
+                    <span className="truncate pr-2">{newScimRaw}</span>
+                    <button
+                      type="button"
+                      onClick={() => copyText(newScimRaw, "SCIM Token")}
+                      className="shrink-0 underline"
+                    >
+                      Copy
+                    </button>
+                  </div>
+                )}
+
+                {scimTokens.map((t) => (
+                  <div
+                    key={t.id}
+                    className="flex items-center justify-between rounded-lg border border-white/[0.07] bg-black/40 px-3 py-2 font-mono text-xs"
+                  >
+                    <span className="text-neutral-200">{t.tokenPrefix}…</span>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await apiFetch(
+                          `/api/orgs/${orgId}/scim/tokens/${t.id}`,
+                          { method: "DELETE" }
+                        );
+                        await loadSecurity();
+                        notify("ok", "Revoked SCIM bearer token");
+                      }}
+                      className="text-neutral-400 hover:text-rose-400"
+                    >
+                      Revoke
+                    </button>
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
+            </>
+          )}
         </div>
       </div>
     </div>

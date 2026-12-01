@@ -3,9 +3,17 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { motion } from "framer-motion";
-import { Check, Copy, ArrowRight, Minus } from "lucide-react";
-import { PLAN_PRICING, PLAN_QUOTAS, type PlanTier } from "@aegislease/shared";
+import {
+  Check,
+  Copy,
+  ArrowRight,
+  KeyRound,
+  Database,
+  Cpu,
+  ShieldAlert,
+} from "lucide-react";
 import { Navbar } from "@/components/navbar";
+import { SiteFooter } from "@/components/site-footer";
 import { LiveSqlSandbox } from "@/components/live-sql-sandbox";
 import { NoirBeamCanvas } from "@/components/visual-effects";
 import { NoirArchitectureBento } from "@/components/noir-bento";
@@ -21,132 +29,50 @@ const HERO_COMMANDS = [
   },
   {
     id: "mcp",
-    label: "Claude / Cursor MCP",
+    label: "MCP Agent Server",
     cmd: "npx -y @aegislease/mcp-server --api-url https://api.aegislease.dev",
-    note: "Lets AI coding agents invoke authenticated upstream APIs via `aegis_proxy_call` without any raw secret entering the LLM prompt.",
+    note: "Lets autonomous coding agents invoke authenticated APIs via `aegis_proxy_call` without any raw secret entering the model context.",
   },
   {
     id: "proxy",
     label: "Spend-Capped Proxy",
     cmd: "curl https://api.aegislease.dev/api/proxy/lse_pxy_9k2m/v1/chat/completions",
-    note: "Enforces atomic Redis Lua RPM, total call, and micro-USD dollar caps while keeping real sk_live keys inside vault RAM.",
+    note: "Enforces atomic Redis Lua RPM, total call, and micro-USD dollar caps while keeping real upstream API keys inside vault RAM.",
   },
   {
     id: "burn",
     label: "Bot-Safe Burn Share",
     cmd: "npx aegislease burn --ttl 15m --file ./prod-hotfix.env",
-    note: "Generates a Slack/WhatsApp unfurl-safe link shredded via atomic single-instruction Redis GETDEL on first human view.",
+    note: "Generates an unfurl-bot-safe link shredded via atomic single-instruction Redis GETDEL on first human reveal.",
   },
 ] as const;
 
-const COMPARISON_ROWS = [
+const LIFECYCLE_STAGES = [
   {
-    capability: "AES-256-GCM Envelope Vault + Drift Matrix",
-    aegis: "Included",
-    doppler: "Included",
-    infisical: "Included",
-    vault: "Included",
+    step: "01",
+    title: "Authenticated Lease Request",
+    detail: "CLI, CI token, or MCP agent requests scoped access",
+    icon: KeyRound,
   },
   {
-    capability: "Dynamic PostgreSQL Roles + Active PID Kill",
-    aegis: "All Tiers",
-    doppler: "Enterprise Only",
-    infisical: "Enterprise Add-on",
-    vault: "Included",
+    step: "02",
+    title: "Tenant Envelope Unwrap",
+    detail: "Per-org KEK unwraps 256-bit DEK strictly in RAM",
+    icon: Cpu,
   },
   {
-    capability: "AI-Agent API Proxy + Micro-USD Spend Caps",
-    aegis: "Built-in (Lua)",
-    doppler: false,
-    infisical: false,
-    vault: false,
+    step: "03",
+    title: "Ephemeral Broker Execution",
+    detail: "CREATE ROLE VALID UNTIL or Redis Lua spend gate",
+    icon: Database,
   },
   {
-    capability: "Native Zero-Secret MCP Server (stdio + HTTP)",
-    aegis: "Built-in",
-    doppler: false,
-    infisical: "Read-only",
-    vault: false,
-  },
-  {
-    capability: "Canary Honey-Secrets + Auto Kill Switch",
-    aegis: "Built-in",
-    doppler: false,
-    infisical: false,
-    vault: false,
-  },
-  {
-    capability: "Bot-Safe GETDEL Burn Links + Honey-Burn",
-    aegis: "Built-in",
-    doppler: "Basic Share",
-    infisical: "Basic Share",
-    vault: false,
-  },
-  {
-    capability: "15-Engineer Team Cost (Dynamic DB + KEK)",
-    aegis: "$79 / mo flat",
-    doppler: "$315+ / mo",
-    infisical: "$270+ / mo",
-    vault: "$1,150+ / mo",
+    step: "04",
+    title: "Deterministic Zero-Clock Drop",
+    detail: "pg_terminate_backend(pid) + SHA-256 audit block",
+    icon: ShieldAlert,
   },
 ] as const;
-
-const TIERS: Array<{
-  tier: PlanTier;
-  name: string;
-  badge?: string;
-  featured?: boolean;
-  features: string[];
-}> = [
-  {
-    tier: "SPARK",
-    name: "Spark",
-    features: [
-      `${PLAN_QUOTAS.SPARK.maxProjects} encrypted projects (${PLAN_QUOTAS.SPARK.maxSecretsPerProject} secrets/project)`,
-      `${PLAN_QUOTAS.SPARK.maxDbTargets} dynamic PostgreSQL target (up to 1h TTL)`,
-      "RAM-only CLI + [REDACTED:AEGIS] stdout scrubbing",
-      "Bot-safe Redis GETDEL burn-after-reading links",
-      "Per-tenant SHA-256 hash-chained audit ledger",
-    ],
-  },
-  {
-    tier: "WARD",
-    name: "Ward",
-    features: [
-      `${PLAN_QUOTAS.WARD.maxProjects} encrypted projects (${PLAN_QUOTAS.WARD.maxSecretsPerProject} secrets/project)`,
-      `${PLAN_QUOTAS.WARD.maxDbTargets} dynamic PostgreSQL targets (up to 4h TTL)`,
-      `Up to ${PLAN_QUOTAS.WARD.maxSeats} team RBAC seats + email invites`,
-      "AI-Agent API Proxy (RPM + micro-USD spend caps)",
-      "MCP Server + CI/CD Service Tokens + Canary traps",
-    ],
-  },
-  {
-    tier: "SHIELD",
-    name: "Shield",
-    badge: "Most Popular",
-    featured: true,
-    features: [
-      `${PLAN_QUOTAS.SHIELD.maxProjects} encrypted projects (${PLAN_QUOTAS.SHIELD.maxSecretsPerProject.toLocaleString()} secrets/project)`,
-      `${PLAN_QUOTAS.SHIELD.maxDbTargets} dynamic PostgreSQL targets + verified rotation`,
-      `Up to ${PLAN_QUOTAS.SHIELD.maxSeats} team RBAC seats (up to 24h lease TTL)`,
-      "Zero-decryption per-tenant Master KEK rotation",
-      "JIT Break-Glass approvals + live SSE audit stream",
-      "JSONL / ArcSight CEF SIEM export + signed webhooks",
-    ],
-  },
-  {
-    tier: "CITADEL",
-    name: "Citadel",
-    features: [
-      "Unlimited projects, secrets & PostgreSQL targets",
-      "Up to 7-day custom lease TTLs + Dead-Man's Switch",
-      "Enterprise W3C SAML 2.0 SSO & OIDC PKCE",
-      "RFC 7644 SCIM 2.0 automated user provisioning",
-      "AWS KMS / HashiCorp Vault Transit auto-unseal",
-      "Custom up to 10-year compliance audit retention",
-    ],
-  },
-];
 
 function HeroCommandWorkbench() {
   const [activeId, setActiveId] = useState<"cli" | "mcp" | "proxy" | "burn">(
@@ -208,7 +134,15 @@ function HeroCommandWorkbench() {
       <div className="overflow-x-auto px-5 py-4 font-mono text-xs sm:text-[13px]">
         <div className="flex items-center gap-3 whitespace-nowrap">
           <span className="select-none text-neutral-500">$</span>
-          <span className="text-neutral-100">{active.cmd}</span>
+          <motion.span
+            key={active.id}
+            initial={{ opacity: 0, y: 4 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.2 }}
+            className="text-neutral-100"
+          >
+            {active.cmd}
+          </motion.span>
         </div>
       </div>
 
@@ -219,8 +153,64 @@ function HeroCommandWorkbench() {
   );
 }
 
+/**
+ * Animated 4-Stage Ephemeral Lease Pipeline — shows live pulse stepping across
+ * Request -> Per-Tenant Unwrap -> Ephemeral Role -> Zero-Clock Revocation.
+ */
+function AnimatedLeasePipeline() {
+  const [activeStage, setActiveStage] = useState(0);
+
+  useEffect(() => {
+    const id = setInterval(() => {
+      setActiveStage((s) => (s + 1) % LIFECYCLE_STAGES.length);
+    }, 2200);
+    return () => clearInterval(id);
+  }, []);
+
+  return (
+    <div className="mx-auto mt-14 max-w-5xl">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {LIFECYCLE_STAGES.map((stage, idx) => {
+          const isCurrent = activeStage === idx;
+          return (
+            <div
+              key={stage.step}
+              className={`relative overflow-hidden rounded-2xl border p-4 text-left transition-all duration-500 ${
+                isCurrent
+                  ? "border-white/35 bg-white/[0.06] shadow-[0_0_30px_rgba(255,255,255,0.06)]"
+                  : "border-white/[0.08] bg-[#060608]/80"
+              }`}
+            >
+              {isCurrent && (
+                <motion.div
+                  layoutId="lease-stage-bar"
+                  className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-transparent via-white to-transparent"
+                  transition={{ type: "spring", stiffness: 320, damping: 30 }}
+                />
+              )}
+              <div className="flex items-center justify-between font-mono text-[10px] text-neutral-500">
+                <span>STAGE {stage.step}</span>
+                <stage.icon
+                  className={`h-3.5 w-3.5 transition-colors ${
+                    isCurrent ? "text-white" : "text-neutral-500"
+                  }`}
+                />
+              </div>
+              <div className="mt-2.5 text-xs font-semibold text-white">
+                {stage.title}
+              </div>
+              <div className="mt-1 text-[11px] leading-relaxed text-neutral-400">
+                {stage.detail}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 export default function LandingPage() {
-  const [annual, setAnnual] = useState(true);
   const [loggedIn, setLoggedIn] = useState(false);
 
   useEffect(() => {
@@ -232,25 +222,25 @@ export default function LandingPage() {
       <Navbar />
 
       {/* ====================================================================
-          HERO SECTION (GPU WebGL Volumetric Curtain + Architectural Grid)
+          HERO SECTION (GPU WebGL Volumetric Curtain + Kinetic Pipeline)
          ==================================================================== */}
       <section className="relative overflow-hidden border-b border-line">
         <div className="architectural-grid pointer-events-none absolute inset-0" />
         <NoirBeamCanvas />
 
-        <div className="relative mx-auto max-w-5xl px-4 pb-16 pt-16 text-center sm:px-6 sm:pb-24 sm:pt-24">
+        <div className="relative mx-auto max-w-5xl px-4 pb-20 pt-16 text-center sm:px-6 sm:pb-24 sm:pt-24">
           <motion.div
-            initial={{ opacity: 0, y: 12 }}
+            initial={{ opacity: 0, y: 14 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.45 }}
+            transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
           >
             <div className="inline-flex flex-wrap items-center justify-center gap-2 rounded-full border border-white/15 bg-white/[0.04] px-4 py-1.5 font-mono text-[11px] text-neutral-300 backdrop-blur-md">
               <AegisLogoMark className="h-3.5 w-3.5" />
               <span>Per-Tenant AES-256-GCM</span>
               <span className="text-neutral-600">·</span>
-              <span>Dynamic PG Roles</span>
+              <span>Dynamic PostgreSQL Roles</span>
               <span className="text-neutral-600">·</span>
-              <span>AI Spend Firewall & MCP</span>
+              <span>AI Spend Firewall &amp; MCP</span>
             </div>
 
             <h1 className="mx-auto mt-7 max-w-4xl bg-gradient-to-b from-white via-white to-neutral-400 bg-clip-text text-4xl font-semibold tracking-[-0.035em] text-transparent sm:text-7xl sm:leading-[1.03]">
@@ -266,9 +256,10 @@ export default function LandingPage() {
               <code className="rounded bg-white/[0.07] px-1.5 py-0.5 font-mono text-xs text-neutral-200">
                 .env
               </code>{" "}
-              files, standing database passwords, and exposed AI keys. AegisLease
-              brokers short-lived PostgreSQL roles, meters OpenAI & Anthropic
-              spend in Redis Lua, and severs compromised sessions in 15ms.
+              files, standing root database passwords, and exposed upstream API
+              keys. AegisLease brokers short-lived PostgreSQL roles, meters AI
+              agent spend in atomic Redis Lua, and severs compromised sessions
+              in milliseconds.
             </p>
 
             <div className="mt-9 flex flex-wrap items-center justify-center gap-3.5">
@@ -276,7 +267,9 @@ export default function LandingPage() {
                 href={loggedIn ? "/dashboard" : "/register"}
                 className="inline-flex items-center gap-2 rounded-full bg-white px-7 py-3 text-xs font-semibold text-neutral-950 shadow-[0_0_30px_rgba(255,255,255,0.22)] transition hover:bg-neutral-200"
               >
-                <span>{loggedIn ? "Open Security Console" : "Start Building Free"}</span>
+                <span>
+                  {loggedIn ? "Open Security Console" : "Start Building Free"}
+                </span>
                 <ArrowRight className="h-3.5 w-3.5" />
               </Link>
               <a
@@ -285,19 +278,27 @@ export default function LandingPage() {
               >
                 Try Live SQL Sandbox ↓
               </a>
+              <Link
+                href="/docs"
+                className="rounded-full px-4 py-3 text-xs font-medium text-neutral-400 transition hover:text-white"
+              >
+                Read CLI &amp; MCP Docs →
+              </Link>
             </div>
           </motion.div>
 
           <motion.div
-            initial={{ opacity: 0, y: 18 }}
+            initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.55, delay: 0.12 }}
+            transition={{ duration: 0.6, delay: 0.1, ease: [0.22, 1, 0.36, 1] }}
           >
             <HeroCommandWorkbench />
           </motion.div>
 
+          <AnimatedLeasePipeline />
+
           {/* Measured Cloud Benchmark Telemetry Bar */}
-          <div className="mx-auto mt-12 grid max-w-4xl grid-cols-2 gap-px overflow-hidden rounded-2xl border border-white/[0.09] bg-white/[0.08] sm:grid-cols-4">
+          <div className="mx-auto mt-10 grid max-w-4xl grid-cols-2 gap-px overflow-hidden rounded-2xl border border-white/[0.09] bg-white/[0.08] sm:grid-cols-4">
             {[
               { metric: "19,700 / s", label: "DEK KEK Re-Wraps" },
               { metric: "0.38 ms", label: "Lua Proxy Firewall" },
@@ -323,7 +324,14 @@ export default function LandingPage() {
       {/* ====================================================================
           LIVE ZERO-LOGIN POSTGRESQL SANDBOX
          ==================================================================== */}
-      <section id="sandbox" className="border-b border-line py-20 sm:py-24">
+      <motion.section
+        id="sandbox"
+        initial={{ opacity: 0, y: 24 }}
+        whileInView={{ opacity: 1, y: 0 }}
+        viewport={{ once: true, margin: "-80px" }}
+        transition={{ duration: 0.5 }}
+        className="border-b border-line py-20 sm:py-24"
+      >
         <div className="mx-auto max-w-6xl px-4 sm:px-6">
           <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
             <div>
@@ -350,269 +358,90 @@ export default function LandingPage() {
 
           <LiveSqlSandbox />
         </div>
-      </section>
+      </motion.section>
 
       {/* ====================================================================
           INTERACTIVE ANIMATED BENTO ARCHITECTURE SHOWCASE
          ==================================================================== */}
-      <section id="architecture" className="border-b border-line py-20 sm:py-24">
+      <motion.section
+        id="architecture"
+        initial={{ opacity: 0, y: 24 }}
+        whileInView={{ opacity: 1, y: 0 }}
+        viewport={{ once: true, margin: "-80px" }}
+        transition={{ duration: 0.5 }}
+        className="border-b border-line py-20 sm:py-24"
+      >
         <div className="mx-auto max-w-6xl px-4 sm:px-6">
-          <div className="max-w-2xl">
-            <div className="font-mono text-xs text-neutral-500">
-              02 / Cryptographic & Agentic Architecture
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div className="max-w-2xl">
+              <div className="font-mono text-xs text-neutral-500">
+                02 / Cryptographic &amp; Agentic Architecture
+              </div>
+              <h2 className="mt-2 text-2xl font-semibold tracking-tight text-white sm:text-4xl">
+                Built for engineers, CI pipelines, and{" "}
+                <span className="font-display-serif font-normal italic">
+                  autonomous agents.
+                </span>
+              </h2>
+              <p className="mt-2 text-sm text-neutral-400">
+                Interact with every subsystem below—rotate per-tenant KEKs, test
+                micro-USD AI spend caps, and inspect MCP, canary honey-traps,
+                and Citadel SSO enforcement.
+              </p>
             </div>
-            <h2 className="mt-2 text-2xl font-semibold tracking-tight text-white sm:text-4xl">
-              Built for engineers, CI pipelines, and{" "}
-              <span className="font-display-serif font-normal italic">
-                autonomous agents.
-              </span>
-            </h2>
-            <p className="mt-2 text-sm text-neutral-400">
-              Interact with every subsystem below—rotate per-tenant KEKs, test
-              micro-USD AI spend caps, and inspect MCP, canary honey-traps, and
-              SAML/SCIM enforcement.
-            </p>
+            <Link
+              href="/security"
+              className="font-mono text-xs text-neutral-300 underline decoration-white/25 underline-offset-4 transition hover:text-white"
+            >
+              Read full cryptographic architecture →
+            </Link>
           </div>
 
           <NoirArchitectureBento />
         </div>
-      </section>
+      </motion.section>
 
       {/* ====================================================================
-          COMPETITOR COMPARISON TABLE
+          FOCUSED BOTTOM CTA BAND (Links to Dedicated /pricing & /docs)
          ==================================================================== */}
-      <section id="compare" className="border-b border-line py-20 sm:py-24">
-        <div className="mx-auto max-w-6xl px-4 sm:px-6">
-          <div className="max-w-2xl">
-            <div className="font-mono text-xs text-neutral-500">
-              03 / Platform Comparison
+      <section className="py-20 sm:py-28">
+        <div className="mx-auto max-w-4xl px-4 text-center sm:px-6">
+          <div className="featured-shield-card rounded-3xl border border-white/25 px-6 py-14 sm:px-14">
+            <div className="font-mono text-xs uppercase tracking-widest text-neutral-400">
+              Zero Standing Credentials
             </div>
-            <h2 className="mt-2 text-2xl font-semibold tracking-tight text-white sm:text-4xl">
-              Why security-conscious teams switch from{" "}
+            <h2 className="mt-3 text-3xl font-semibold tracking-tight text-white sm:text-5xl">
+              Ready to eliminate permanent{" "}
               <span className="font-display-serif font-normal italic">
-                static vaults.
+                secrets
               </span>
+              ?
             </h2>
-            <p className="mt-2 text-sm text-neutral-400">
-              Legacy secret managers stop at storing key-value strings and gate
-              dynamic credentials behind enterprise per-seat contracts.
+            <p className="mx-auto mt-3 max-w-xl text-xs leading-relaxed text-neutral-300 sm:text-sm">
+              Start free forever on Spark with dynamic PostgreSQL roles,
+              RAM-only CLI injection, and hash-chained audit logs—or explore
+              flat workspace tiers with zero per-seat tax.
             </p>
-          </div>
-
-          <div className="specular-card mt-10 overflow-x-auto rounded-2xl border border-white/[0.1] bg-[#07070a]">
-            <table className="w-full min-w-[680px] text-left text-xs">
-              <thead className="border-b border-white/[0.09] bg-white/[0.02] font-mono text-[11px] uppercase tracking-wider text-neutral-400">
-                <tr>
-                  <th className="px-5 py-4 font-semibold text-neutral-300">
-                    Capability
-                  </th>
-                  <th className="px-5 py-4 font-semibold text-white">
-                    AegisLease
-                  </th>
-                  <th className="px-5 py-4 font-medium">Doppler</th>
-                  <th className="px-5 py-4 font-medium">Infisical</th>
-                  <th className="px-5 py-4 font-medium">HCP Vault</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-white/[0.06] tabular-nums">
-                {COMPARISON_ROWS.map((row) => (
-                  <tr
-                    key={row.capability}
-                    className="transition hover:bg-white/[0.02]"
-                  >
-                    <td className="px-5 py-3.5 font-medium text-neutral-200">
-                      {row.capability}
-                    </td>
-                    <td className="px-5 py-3.5 font-mono font-semibold text-white">
-                      {row.aegis}
-                    </td>
-                    {[row.doppler, row.infisical, row.vault].map((cell, i) => (
-                      <td key={i} className="px-5 py-3.5 font-mono text-neutral-400">
-                        {cell === false ? (
-                          <Minus className="h-3.5 w-3.5 text-neutral-600" />
-                        ) : (
-                          cell
-                        )}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+              <Link
+                href={loggedIn ? "/dashboard" : "/register"}
+                className="inline-flex items-center gap-2 rounded-full bg-white px-7 py-3 text-xs font-semibold text-neutral-950 shadow-[0_0_24px_rgba(255,255,255,0.2)] transition hover:bg-neutral-200"
+              >
+                <span>{loggedIn ? "Open Console" : "Create Free Workspace"}</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+              <Link
+                href="/pricing"
+                className="rounded-full border border-white/20 bg-white/[0.05] px-6 py-3 text-xs font-medium text-white transition hover:border-white/35 hover:bg-white/[0.1]"
+              >
+                Compare Plans &amp; Pricing →
+              </Link>
+            </div>
           </div>
         </div>
       </section>
 
-      {/* ====================================================================
-          FLAGSHIP SAAS PRICING SECTION
-         ==================================================================== */}
-      <section id="pricing" className="py-20 pb-28 sm:py-24 sm:pb-32">
-        <div className="mx-auto max-w-6xl px-4 sm:px-6">
-          <div className="flex flex-wrap items-end justify-between gap-6">
-            <div>
-              <div className="font-mono text-xs text-neutral-500">
-                04 / Workspace Pricing
-              </div>
-              <h2 className="mt-2 text-2xl font-semibold tracking-tight text-white sm:text-4xl">
-                Flat workspace tiers. Zero{" "}
-                <span className="font-display-serif font-normal italic">
-                  per-seat tax.
-                </span>
-              </h2>
-              <p className="mt-1.5 text-sm text-neutral-400">
-                Dynamic PostgreSQL leases included on every tier—including free
-                forever Spark.
-              </p>
-            </div>
-
-            <div className="inline-flex items-center rounded-full border border-white/15 bg-[#09090b] p-1">
-              <button
-                type="button"
-                onClick={() => setAnnual(false)}
-                className={`rounded-full px-4 py-1.5 text-xs font-semibold transition ${
-                  !annual
-                    ? "bg-white text-neutral-950"
-                    : "text-neutral-400 hover:text-white"
-                }`}
-              >
-                Monthly
-              </button>
-              <button
-                type="button"
-                onClick={() => setAnnual(true)}
-                className={`flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold transition ${
-                  annual
-                    ? "bg-white text-neutral-950"
-                    : "text-neutral-400 hover:text-white"
-                }`}
-              >
-                <span>Annual</span>
-                <span
-                  className={`rounded-full px-1.5 py-0.5 font-mono text-[9px] font-bold ${
-                    annual
-                      ? "bg-neutral-950 text-white"
-                      : "bg-white/15 text-neutral-200"
-                  }`}
-                >
-                  Save 18%
-                </span>
-              </button>
-            </div>
-          </div>
-
-          <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-            {TIERS.map((t) => {
-              const pricing = PLAN_PRICING[t.tier];
-              const price = annual
-                ? pricing.annualMonthlyEquivalentUsd
-                : pricing.monthlyUsd;
-              const intervalParam = annual ? "annual" : "monthly";
-              const targetHref =
-                t.tier === "SPARK"
-                  ? loggedIn
-                    ? "/dashboard"
-                    : "/register"
-                  : loggedIn
-                    ? `/dashboard?tab=billing&upgrade=${t.tier}&interval=${intervalParam}`
-                    : `/register?plan=${t.tier}&interval=${intervalParam}`;
-
-              return (
-                <div
-                  key={t.tier}
-                  className={`flex flex-col justify-between rounded-2xl border p-6 transition ${
-                    t.featured
-                      ? "featured-shield-card border-white/35"
-                      : "specular-card border-white/[0.1] hover:border-white/20"
-                  }`}
-                >
-                  <div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-lg font-semibold text-white">
-                        {t.name}
-                      </span>
-                      {t.badge && (
-                        <span className="rounded-full bg-white px-2.5 py-0.5 font-mono text-[10px] font-bold text-neutral-950">
-                          {t.badge}
-                        </span>
-                      )}
-                    </div>
-
-                    <p className="mt-1 text-xs text-neutral-400">
-                      {pricing.tagline}
-                    </p>
-
-                    <div className="mt-5 border-b border-white/[0.08] pb-5 tabular-nums">
-                      <div className="flex items-baseline gap-1">
-                        <span className="text-3xl font-bold tracking-tight text-white">
-                          ${price}
-                        </span>
-                        <span className="text-xs text-neutral-400">
-                          {price === 0 ? "/ forever" : "/ workspace / mo"}
-                        </span>
-                      </div>
-                      {price > 0 && (
-                        <div className="mt-1 font-mono text-[10px] text-neutral-500">
-                          {annual
-                            ? `Billed $${pricing.annualTotalUsd}/yr via Dodo Payments`
-                            : "Billed monthly · switch to annual anytime"}
-                        </div>
-                      )}
-                    </div>
-
-                    <ul className="mt-5 space-y-2.5 text-xs text-neutral-300">
-                      {t.features.map((feat) => (
-                        <li key={feat} className="flex items-start gap-2.5">
-                          <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-white" />
-                          <span>{feat}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-
-                  <Link
-                    href={targetHref}
-                    className={`mt-8 block rounded-xl py-2.5 text-center text-xs font-semibold transition ${
-                      t.featured
-                        ? "bg-white text-neutral-950 shadow-[0_0_24px_rgba(255,255,255,0.18)] hover:bg-neutral-200"
-                        : "border border-white/15 bg-white/[0.04] text-white hover:border-white/30 hover:bg-white/[0.08]"
-                    }`}
-                  >
-                    {price === 0 ? "Start Free on Spark" : `Upgrade to ${t.name}`}
-                  </Link>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      </section>
-
-      {/* ====================================================================
-          MINIMAL NOIR FOOTER
-         ==================================================================== */}
-      <footer className="border-t border-white/[0.08] bg-black py-12">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 sm:px-6">
-          <div className="flex items-center gap-2.5">
-            <AegisLogoMark className="h-5 w-5" />
-            <span className="text-sm font-semibold text-white">AegisLease</span>
-            <span className="text-xs text-neutral-500">
-              — Zero-Trust Ephemeral Secret & Database Lease Broker
-            </span>
-          </div>
-
-          <div className="flex items-center gap-4 font-mono text-[11px] text-neutral-400">
-            <Link href="/burn" className="hover:text-white">
-              Burn Share
-            </Link>
-            <Link href="/login" className="hover:text-white">
-              Console
-            </Link>
-            <div className="flex items-center gap-2">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-              <span>All cryptographic subsystems nominal</span>
-            </div>
-          </div>
-        </div>
-      </footer>
+      <SiteFooter />
     </div>
   );
 }

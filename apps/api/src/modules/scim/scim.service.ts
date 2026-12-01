@@ -29,7 +29,14 @@ export async function createScimToken(
       "FORBIDDEN"
     );
   }
-  await assertOrgRole(principal, organizationId, "ADMIN");
+  const { organization } = await assertOrgRole(principal, organizationId, "ADMIN");
+  if (!PLAN_QUOTAS[organization.planTier].allowEnterpriseSso) {
+    throw new HttpError(
+      403,
+      "Automated SCIM 2.0 provisioning requires the Citadel plan.",
+      "PLAN_QUOTA_EXCEEDED"
+    );
+  }
 
   const rawToken = `agl_scim_${crypto.randomBytes(24).toString("hex")}`;
   const created = await prisma.scimToken.create({

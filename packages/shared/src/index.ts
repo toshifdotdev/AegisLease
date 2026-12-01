@@ -33,6 +33,7 @@ export interface PlanQuota {
   maxSeats: number;
   allowScopedProxy: boolean;
   allowKekRotation: boolean;
+  allowEnterpriseSso: boolean;
 }
 
 export const PLAN_QUOTAS: Record<PlanTier, PlanQuota> = {
@@ -44,6 +45,7 @@ export const PLAN_QUOTAS: Record<PlanTier, PlanQuota> = {
     maxSeats: 1,
     allowScopedProxy: false,
     allowKekRotation: false,
+    allowEnterpriseSso: false,
   },
   WARD: {
     maxProjects: 5,
@@ -53,6 +55,7 @@ export const PLAN_QUOTAS: Record<PlanTier, PlanQuota> = {
     maxSeats: 5,
     allowScopedProxy: true,
     allowKekRotation: false,
+    allowEnterpriseSso: false,
   },
   SHIELD: {
     maxProjects: 20,
@@ -62,6 +65,7 @@ export const PLAN_QUOTAS: Record<PlanTier, PlanQuota> = {
     maxSeats: 15,
     allowScopedProxy: true,
     allowKekRotation: true,
+    allowEnterpriseSso: false,
   },
   CITADEL: {
     maxProjects: 10000,
@@ -71,6 +75,7 @@ export const PLAN_QUOTAS: Record<PlanTier, PlanQuota> = {
     maxSeats: 10000,
     allowScopedProxy: true,
     allowKekRotation: true,
+    allowEnterpriseSso: true,
   },
 };
 

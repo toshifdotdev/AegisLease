@@ -20,6 +20,7 @@ import { getRequiredPrincipal } from "./auth.middleware";
 import { env } from "../../config/env";
 import * as authService from "./auth.service";
 import * as oidcService from "./oidc.service";
+import * as oauthService from "./oauth.service";
 import type { SessionDeviceMeta } from "./auth.service";
 
 function sessionDeviceMeta(req: Request): SessionDeviceMeta {
@@ -313,4 +314,54 @@ export async function handleOidcCallbackPost(req: Request, res: Response) {
     .parse(req.body);
   const result = await oidcService.handleOidcCallback(body.code, body.state);
   res.json(result);
+}
+
+export async function handleSocialOAuthAuthorize(req: Request, res: Response) {
+  const provider = z.enum(["google", "github"]).parse(req.params.provider);
+  const { format } = z
+    .object({ format: z.enum(["redirect", "json"]).default("redirect") })
+    .parse(req.query);
+  const result = await oauthService.startSocialOAuth(provider);
+  if (format === "json") {
+    res.json(result);
+    return;
+  }
+  res.redirect(302, result.authorizeUrl);
+}
+
+export async function handleSocialOAuthCallback(req: Request, res: Response) {
+  const provider = z.enum(["google", "github"]).parse(req.params.provider);
+  const query = z
+    .object({
+      code: z.string().min(1).optional(),
+      state: z.string().min(1).optional(),
+      error: z.string().optional(),
+    })
+    .parse(req.query);
+
+  if (query.error || !query.code || !query.state) {
+    const reason = query.error ?? "oauth_cancelled";
+    res.redirect(
+      `${env.APP_BASE_URL}/oidc-complete#error=${encodeURIComponent(reason)}`
+    );
+    return;
+  }
+
+  try {
+    const result = await oauthService.completeSocialOAuthCallback(
+      provider,
+      query.code,
+      query.state
+    );
+    res.redirect(
+      `${env.APP_BASE_URL}/oidc-complete#access_token=${encodeURIComponent(
+        result.accessToken
+      )}&refresh_token=${encodeURIComponent(result.refreshToken)}`
+    );
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "OAuth sign-in failed";
+    res.redirect(
+      `${env.APP_BASE_URL}/oidc-complete#error=${encodeURIComponent(msg)}`
+    );
+  }
 }

@@ -708,8 +708,13 @@ export default function DashboardPage() {
           {section === "security" && (
             <SecurityAndSsoView
               orgId={selectedOrgId}
+              planTier={activeOrg?.planTier ?? "SPARK"}
               twoFactorEnabled={profile.twoFactorEnabled}
               onProfileRefresh={loadProfile}
+              onJumpToUpgrade={() => {
+                setUpgradeTier("CITADEL");
+                setSection("billing");
+              }}
               notify={notify}
               copyText={copyText}
             />
@@ -794,7 +799,7 @@ export default function DashboardPage() {
               autoFocus
               value={newOrgName}
               onChange={(e) => setNewOrgName(e.target.value)}
-              placeholder="Acme Production Org"
+              placeholder="Kestrel Production"
               className="noir-input w-full rounded-lg px-3 py-2 text-xs"
             />
             <div className="flex justify-end gap-2 pt-2">

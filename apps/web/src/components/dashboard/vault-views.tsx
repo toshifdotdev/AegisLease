@@ -455,14 +455,14 @@ export function VaultExplorerView({
               required
               value={overrideKey}
               onChange={(e) => setOverrideKey(e.target.value.toUpperCase())}
-              placeholder="STRIPE_KEY"
+              placeholder="PAYMENT_GATEWAY_KEY"
               className="noir-input rounded-lg px-3 py-2 font-mono text-xs sm:col-span-4"
             />
             <input
               required
               value={overrideValue}
               onChange={(e) => setOverrideValue(e.target.value)}
-              placeholder="sk_test_my_local_sandbox..."
+              placeholder="local_sandbox_override_..."
               className="noir-input rounded-lg px-3 py-2 font-mono text-xs sm:col-span-6"
             />
             <button
@@ -532,7 +532,7 @@ export function VaultExplorerView({
             required
             value={key}
             onChange={(e) => setKey(e.target.value.toUpperCase())}
-            placeholder="OPENAI_API_KEY"
+            placeholder="LLM_GATEWAY_KEY"
             className="noir-input rounded-lg px-3 py-2 font-mono text-xs lg:col-span-3"
           />
           <input

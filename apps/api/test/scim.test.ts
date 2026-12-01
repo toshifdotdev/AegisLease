@@ -29,9 +29,20 @@ describe("SCIM 2.0 — token auth, provisioning, Okta & Entra PATCH, deactivatio
     ownerToken = reg.body.accessToken;
     orgId = reg.body.organization.id;
 
+    // SHIELD is rejected for SCIM token minting (Citadel enterprise gate)
     await prisma.organization.update({
       where: { id: orgId },
       data: { planTier: "SHIELD" },
+    });
+    const gated = await request(app)
+      .post(`/api/orgs/${orgId}/scim/tokens`)
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .expect(403);
+    expect(gated.body.error).toBe("PLAN_QUOTA_EXCEEDED");
+
+    await prisma.organization.update({
+      where: { id: orgId },
+      data: { planTier: "CITADEL" },
     });
 
     const tokenRes = await request(app)

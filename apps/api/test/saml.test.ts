@@ -238,7 +238,7 @@ describe("SAML 2.0 SP — X.509 config, SP metadata, redirect login & XML-DSig A
 
     await prisma.organization.update({
       where: { id: orgId },
-      data: { planTier: "SHIELD" },
+      data: { planTier: "CITADEL" },
     });
   });
 

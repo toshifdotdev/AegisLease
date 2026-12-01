@@ -214,6 +214,13 @@ export async function configureSaml(
     organizationId,
     "ADMIN"
   );
+  if (!PLAN_QUOTAS[organization.planTier].allowEnterpriseSso) {
+    throw new HttpError(
+      403,
+      "Enterprise SAML 2.0 SSO requires the Citadel plan.",
+      "PLAN_QUOTA_EXCEEDED"
+    );
+  }
 
   assertUsableSsoUrl(input.ssoUrl);
   const signingMaterial = normalizeIdpSigningMaterial(input.certificate);
@@ -326,23 +333,43 @@ export function buildSpMetadata(orgId: string): string {
 }
 
 export async function startSamlLogin(
-  organizationId: string
+  orgIdOrSlug: string
 ): Promise<{ redirectUrl: string; requestId: string }> {
+  const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+    orgIdOrSlug
+  );
   const org = await prisma.organization.findUnique({
-    where: { id: organizationId },
+    where: isUuid ? { id: orgIdOrSlug } : { slug: orgIdOrSlug.toLowerCase() },
     select: {
+      id: true,
+      planTier: true,
       samlSsoUrl: true,
       samlIdpEntityId: true,
       samlIdpCertificate: true,
     },
   });
-  if (!org?.samlSsoUrl || !org.samlIdpEntityId || !org.samlIdpCertificate) {
+  if (!org) {
+    throw new HttpError(
+      404,
+      "Workspace not found or SAML is not configured",
+      "SAML_NOT_CONFIGURED"
+    );
+  }
+  if (!PLAN_QUOTAS[org.planTier].allowEnterpriseSso) {
+    throw new HttpError(
+      403,
+      "Enterprise SAML 2.0 SSO requires the Citadel plan",
+      "PLAN_QUOTA_EXCEEDED"
+    );
+  }
+  if (!org.samlSsoUrl || !org.samlIdpEntityId || !org.samlIdpCertificate) {
     throw new HttpError(
       404,
       "SAML is not configured for this organization",
       "SAML_NOT_CONFIGURED"
     );
   }
+  const organizationId = org.id;
 
   const pendingKey = `${PENDING_PREFIX}${organizationId}`;
   if ((await redis.scard(pendingKey)) >= PENDING_MAX_PER_ORG) {

@@ -15,9 +15,7 @@ import {
 import { SpotlightCard } from "@/components/visual-effects";
 
 /**
- * Studio Monochrome Noir Architecture Bento — Resend / Linear / Cursor Craft.
- * Uses brushed platinum, titanium silver, and obsidian surfaces with interactive
- * cryptographic & protocol simulations.
+ * Studio Monochrome Noir Architecture Bento — Pure First-Party Brand Copy.
  */
 export function NoirArchitectureBento() {
   const [kekVersion, setKekVersion] = useState(3);
@@ -53,7 +51,7 @@ export function NoirArchitectureBento() {
 
   return (
     <div className="mt-12 grid gap-5 lg:grid-cols-12">
-      {/* BENTO 1 (7 Cols): Per-Tenant Two-Layer AES-256-GCM Envelope & KMS Hierarchy */}
+      {/* BENTO 1 (7 Cols): Per-Tenant Two-Layer AES-256-GCM Envelope */}
       <SpotlightCard
         glowColor="rgba(255, 255, 255, 0.08)"
         className="specular-card rounded-2xl border border-white/[0.1] p-6 sm:p-8 lg:col-span-7"
@@ -77,9 +75,9 @@ export function NoirArchitectureBento() {
               Every secret mints a random 256-bit{" "}
               <strong className="text-neutral-200">DEK</strong> wrapped by that
               organization&apos;s own isolated{" "}
-              <strong className="text-neutral-200">Tenant KEK</strong> (backed by
-              AWS KMS or Vault Transit auto-unseal). Rotating keys re-wraps only
-              the 32-byte DEKs—secret ciphertexts never enter RAM.
+              <strong className="text-neutral-200">Tenant KEK</strong> (with
+              optional cloud KMS auto-unseal). Rotating keys re-wraps only the
+              32-byte DEKs—secret ciphertexts never enter RAM.
             </p>
           </div>
 
@@ -107,9 +105,9 @@ export function NoirArchitectureBento() {
 
             <div className="mt-4 grid gap-2.5 sm:grid-cols-3">
               {[
-                { name: "STRIPE_LIVE_KEY", dek: "dek_9f2a..81" },
-                { name: "PROD_RDS_ADMIN", dek: "dek_4c10..e7" },
-                { name: "ANTHROPIC_ROOT", dek: "dek_7b31..d9" },
+                { name: "PAYMENT_LIVE_KEY", dek: "dek_9f2a..81" },
+                { name: "PRIMARY_PG_ADMIN", dek: "dek_4c10..e7" },
+                { name: "LLM_GATEWAY_ROOT", dek: "dek_7b31..d9" },
               ].map((item) => (
                 <div
                   key={item.name}
@@ -151,7 +149,7 @@ export function NoirArchitectureBento() {
             </span>
 
             <h3 className="mt-4 text-xl font-semibold tracking-tight text-white">
-              Ephemeral SQL roles & verified admin rotation.
+              Ephemeral SQL roles &amp; verified admin rotation.
             </h3>
             <p className="mt-2 text-xs leading-relaxed text-neutral-400 sm:text-sm">
               Serialized via{" "}
@@ -203,21 +201,21 @@ export function NoirArchitectureBento() {
             </span>
 
             <h3 className="mt-4 text-xl font-semibold tracking-tight text-white">
-              Micro-USD spend caps & SSE streaming without raw keys.
+              Micro-USD spend caps &amp; SSE streaming without raw keys.
             </h3>
             <p className="mt-2 text-xs leading-relaxed text-neutral-400 sm:text-sm">
               Issue autonomous agents an{" "}
               <code className="font-mono text-neutral-200">lse_pxy_</code> handle
               locked by HTTP verb, URL prefix, RPM, and dollar budget in atomic
-              Redis Lua—while real{" "}
-              <code className="font-mono text-neutral-200">sk-proj-</code> keys
-              never leave vault RAM.
+              Redis Lua—while real upstream API keys never leave vault RAM.
             </p>
           </div>
 
           <div className="mt-6 rounded-xl border border-white/[0.09] bg-[#040406] p-4 font-mono text-xs tabular-nums">
             <div className="flex items-center justify-between text-[11px]">
-              <span className="text-neutral-200">agent:cursor-swe → OpenAI</span>
+              <span className="text-neutral-200">
+                agent:autonomous-worker → LLM Gateway
+              </span>
               <span className="text-neutral-400">{lastEvalMs}ms Lua EVAL</span>
             </div>
 
@@ -234,7 +232,8 @@ export function NoirArchitectureBento() {
                 <strong className="text-white">
                   ${(spentCents / 100).toFixed(2)} / $5.00
                 </strong>{" "}
-                · <span className="text-neutral-500">{remainingQuota} req left</span>
+                ·{" "}
+                <span className="text-neutral-500">{remainingQuota} req left</span>
               </div>
               <button
                 type="button"
@@ -287,7 +286,7 @@ export function NoirArchitectureBento() {
             {subTab === "mcp" && (
               <div className="mt-5">
                 <h3 className="text-xl font-semibold tracking-tight text-white">
-                  Zero-secret tool execution for Claude, Cursor & custom agents.
+                  Zero-secret tool execution over Model Context Protocol.
                 </h3>
                 <p className="mt-2 text-xs leading-relaxed text-neutral-400 sm:text-sm">
                   Both local stdio{" "}
@@ -298,8 +297,8 @@ export function NoirArchitectureBento() {
                   <code className="font-mono text-neutral-200">POST /api/mcp</code>{" "}
                   expose{" "}
                   <code className="font-mono text-white">aegis_proxy_call</code>—so
-                  LLMs invoke authenticated APIs and ephemeral SQL roles without
-                  secret values ever entering context windows.
+                  AI agents invoke authenticated APIs and ephemeral SQL roles
+                  without secret values ever entering model context windows.
                 </p>
               </div>
             )}
@@ -326,7 +325,8 @@ export function NoirArchitectureBento() {
             {subTab === "canary" && (
               <div className="mt-5">
                 <h3 className="text-xl font-semibold tracking-tight text-white">
-                  Decoy credentials & honey-burn links that sever attackers in 15ms.
+                  Decoy credentials &amp; honey-burn links that sever attackers in
+                  15ms.
                 </h3>
                 <p className="mt-2 text-xs leading-relaxed text-neutral-400 sm:text-sm">
                   Plant <code className="font-mono text-neutral-200">cny_</code>{" "}
@@ -335,8 +335,8 @@ export function NoirArchitectureBento() {
                   <code className="font-mono text-neutral-200">
                     403 AccessDenied
                   </code>{" "}
-                  decoy while firing CRITICAL alerts and triggering the Project Kill
-                  Switch automatically.
+                  decoy while firing CRITICAL alerts and triggering the Project
+                  Kill Switch automatically.
                 </p>
               </div>
             )}
@@ -344,14 +344,14 @@ export function NoirArchitectureBento() {
             {subTab === "sso" && (
               <div className="mt-5">
                 <h3 className="text-xl font-semibold tracking-tight text-white">
-                  Enterprise W3C XML-DSig SAML 2.0, OIDC PKCE & SCIM 2.0.
+                  Citadel Enterprise W3C SAML 2.0, OIDC PKCE &amp; SCIM 2.0.
                 </h3>
                 <p className="mt-2 text-xs leading-relaxed text-neutral-400 sm:text-sm">
-                  Connect Okta, Microsoft Entra ID, or Google Workspace with replay-guarded
-                  SAML assertions and RFC 7644{" "}
+                  Connect any corporate SAML 2.0 or OIDC identity provider with
+                  replay-guarded assertions and RFC 7644{" "}
                   <code className="font-mono text-neutral-200">/scim/v2/Users</code>{" "}
-                  provisioning—suspending a user in your IdP revokes every active
-                  session and CLI PAT in O(1) Redis time.
+                  provisioning—suspending a user in your directory revokes every
+                  active session and CLI PAT in O(1) Redis time.
                 </p>
               </div>
             )}
@@ -361,7 +361,7 @@ export function NoirArchitectureBento() {
             {subTab === "mcp" && (
               <div className="space-y-2 text-[11px]">
                 <div className="text-neutral-400">
-                  {`// mcp.json — LLM never sees sk_live or root DB password`}
+                  {`// mcp.json — AI agent never sees raw API key or root DB password`}
                 </div>
                 <div className="text-neutral-200">
                   {`tool: "aegis_proxy_call" -> lease: "lse_pxy_8k2a" -> 200 OK (0 secrets in prompt)`}
@@ -399,7 +399,7 @@ export function NoirArchitectureBento() {
                 <div className="rounded-lg border border-white/25 bg-white/[0.07] p-3">
                   <div className="text-neutral-400">2. Autonomous Defense</div>
                   <div className="mt-1 font-semibold text-white">
-                    All Project DB Roles & Proxies Severed
+                    All Project DB Roles &amp; Proxies Severed
                   </div>
                 </div>
               </div>
@@ -408,7 +408,7 @@ export function NoirArchitectureBento() {
             {subTab === "sso" && (
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                 <div className="rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2">
-                  <div className="text-neutral-500">IdP Offboarding</div>
+                  <div className="text-neutral-500">Directory Offboarding</div>
                   <div className="text-neutral-200">PATCH /scim/v2/Users active=false</div>
                 </div>
                 <span className="text-neutral-600">──▶</span>

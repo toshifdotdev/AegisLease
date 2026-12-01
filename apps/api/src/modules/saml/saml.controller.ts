@@ -35,8 +35,21 @@ export function handleGetSpMetadata(req: Request, res: Response) {
 }
 
 export async function handleStartSamlLogin(req: Request, res: Response) {
-  const { orgId } = OrgIdParams.parse(req.params);
-  const { redirectUrl } = await samlService.startSamlLogin(orgId);
+  const orgIdOrSlug = z
+    .string()
+    .trim()
+    .min(2)
+    .max(64)
+    .regex(/^[a-zA-Z0-9-]+$/)
+    .parse(req.params.orgId);
+  const { format } = z
+    .object({ format: z.enum(["redirect", "json"]).default("redirect") })
+    .parse(req.query);
+  const { redirectUrl, requestId } = await samlService.startSamlLogin(orgIdOrSlug);
+  if (format === "json") {
+    res.json({ redirectUrl, requestId });
+    return;
+  }
   res.redirect(302, redirectUrl);
 }
 

@@ -583,9 +583,9 @@ export function AiProxyAndAgentsView({
   const [agentDesc, setAgentDesc] = useState("");
 
   // Scoped proxy form
-  const [secretKey, setSecretKey] = useState("OPENAI_API_KEY");
+  const [secretKey, setSecretKey] = useState("LLM_GATEWAY_KEY");
   const [upstreamBaseUrl, setUpstreamBaseUrl] = useState(
-    "https://api.openai.com"
+    "https://llm-gateway.example.com"
   );
   const [selectedAgentId, setSelectedAgentId] = useState("");
   const [allowedPath, setAllowedPath] = useState("/v1/chat/completions");
@@ -905,7 +905,7 @@ export function AiProxyAndAgentsView({
                 required
                 value={agentName}
                 onChange={(e) => setAgentName(e.target.value)}
-                placeholder="cursor-swe-bot"
+                placeholder="autonomous-deploy-agent"
                 className="noir-input flex-1 rounded-lg px-3 py-2 font-mono text-xs"
               />
               <button
@@ -970,7 +970,7 @@ export function AiProxyAndAgentsView({
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 text-xs font-semibold text-white">
                 <Cpu className="h-4 w-4" />
-                <span>Claude / Cursor MCP Config</span>
+                <span>MCP Agent Server Config</span>
               </div>
               <button
                 type="button"

@@ -9,12 +9,29 @@ import {
   ShieldCheck,
   KeyRound,
   Building2,
-  Globe,
   Lock,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react";
-import { API_BASE_URL, ApiError, apiFetch, saveStoredSession } from "@/lib/api";
+import { ApiError, apiFetch, saveStoredSession } from "@/lib/api";
 import { AegisLogoMark } from "@/components/aegis-logos";
 import { NoirBeamCanvas } from "@/components/visual-effects";
+
+function GoogleMonochromeIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-4 w-4 fill-current" aria-hidden="true">
+      <path d="M21.35 11.1H12v2.92h5.35c-.24 1.4-.98 2.55-2.1 3.31v2.73h3.4c1.99-1.83 3.13-4.53 3.13-7.76 0-.55-.05-1.08-.15-1.6zM12 22c2.84 0 5.23-.94 6.97-2.55l-3.4-2.73c-.94.64-2.15 1.02-3.57 1.02-2.74 0-5.07-1.85-5.9-4.35H2.58v2.82A10.49 10.49 0 0 0 12 22zM6.1 13.39A6.32 6.32 0 0 1 5.77 12c0-.49.09-.96.33-1.39V7.79H2.58A10.49 10.49 0 0 0 1.5 12c0 1.69.4 3.29 1.08 4.21l3.52-2.82zM12 6.26c1.55 0 2.94.53 4.04 1.58l3.02-3.02C17.22 3.1 14.84 2 12 2A10.49 10.49 0 0 0 2.58 7.79l3.52 2.82c.83-2.5 3.16-4.35 5.9-4.35z" />
+    </svg>
+  );
+}
+
+function GitHubMonochromeIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-4 w-4 fill-current" aria-hidden="true">
+      <path d="M12 1.75a10.25 10.25 0 0 0-3.24 19.97c.51.1.7-.22.7-.49v-1.73c-2.85.62-3.45-1.37-3.45-1.37-.46-1.18-1.14-1.49-1.14-1.49-.93-.64.07-.63.07-.63 1.03.07 1.57 1.06 1.57 1.06.92 1.57 2.41 1.12 3 .85.09-.66.36-1.12.65-1.38-2.28-.26-4.68-1.14-4.68-5.07 0-1.12.4-2.03 1.06-2.75-.11-.26-.46-1.3.1-2.71 0 0 .86-.28 2.82 1.05a9.8 9.8 0 0 1 5.14 0c1.96-1.33 2.82-1.05 2.82-1.05.56 1.41.21 2.45.1 2.71.66.72 1.06 1.63 1.06 2.75 0 3.94-2.4 4.8-4.69 5.06.37.32.7.94.7 1.9v2.82c0 .27.18.59.71.49A10.25 10.25 0 0 0 12 1.75z" />
+    </svg>
+  );
+}
 
 export default function LoginPage() {
   const router = useRouter();
@@ -25,10 +42,10 @@ export default function LoginPage() {
   const [useRecoveryCode, setUseRecoveryCode] = useState(false);
   const [totpCode, setTotpCode] = useState("");
   const [recoveryCode, setRecoveryCode] = useState("");
-  const [showSamlInput, setShowSamlInput] = useState(false);
-  const [samlOrgId, setSamlOrgId] = useState("");
+  const [showEnterpriseSso, setShowEnterpriseSso] = useState(false);
+  const [samlSlugOrId, setSamlSlugOrId] = useState("");
   const [loading, setLoading] = useState(false);
-  const [ssoLoading, setSsoLoading] = useState(false);
+  const [oauthBusy, setOauthBusy] = useState<string | null>(null);
   const [error, setError] = useState<{ message: string; code?: string } | null>(
     null
   );
@@ -84,8 +101,26 @@ export default function LoginPage() {
     }
   };
 
-  const handleOidcLogin = async () => {
-    setSsoLoading(true);
+  const handleSocialOAuth = async (provider: "google" | "github") => {
+    setOauthBusy(provider);
+    setError(null);
+    try {
+      const res = await apiFetch<{ authorizeUrl: string }>(
+        `/api/auth/oauth/${provider}?format=json`,
+        { skipAuth: true }
+      );
+      window.location.href = res.authorizeUrl;
+    } catch (err) {
+      setError({
+        message: (err as Error).message,
+        code: err instanceof ApiError ? err.code : undefined,
+      });
+      setOauthBusy(null);
+    }
+  };
+
+  const handleEnterpriseOidc = async () => {
+    setOauthBusy("oidc");
     setError(null);
     try {
       const res = await apiFetch<{ authorizeUrl: string }>(
@@ -98,22 +133,34 @@ export default function LoginPage() {
         message: (err as Error).message,
         code: err instanceof ApiError ? err.code : undefined,
       });
-      setSsoLoading(false);
+      setOauthBusy(null);
     }
   };
 
-  const handleSamlRedirect = (e: React.FormEvent) => {
+  const handleSamlLaunch = async (e: React.FormEvent) => {
     e.preventDefault();
-    const trimmed = samlOrgId.trim();
-    if (!trimmed) return;
-    window.location.href = `${API_BASE_URL}/api/auth/saml/${encodeURIComponent(
-      trimmed
-    )}/login`;
+    const target = samlSlugOrId.trim();
+    if (!target) return;
+    setOauthBusy("saml");
+    setError(null);
+    try {
+      const res = await apiFetch<{ redirectUrl: string }>(
+        `/api/auth/saml/${encodeURIComponent(target)}/login?format=json`,
+        { skipAuth: true }
+      );
+      window.location.href = res.redirectUrl;
+    } catch (err) {
+      setError({
+        message: (err as Error).message,
+        code: err instanceof ApiError ? err.code : undefined,
+      });
+      setOauthBusy(null);
+    }
   };
 
   return (
     <div className="film-grain grid min-h-screen bg-canvas lg:grid-cols-12">
-      {/* Left Architectural Noir Showcase (Desktop) */}
+      {/* Left Architectural Noir Showcase */}
       <div className="relative hidden flex-col justify-between overflow-hidden border-r border-white/[0.08] bg-[#040406] p-10 lg:col-span-5 lg:flex">
         <div className="architectural-grid pointer-events-none absolute inset-0" />
         <NoirBeamCanvas />
@@ -142,9 +189,9 @@ export default function LoginPage() {
             and an expiration date.
           </h2>
           <p className="text-xs leading-relaxed text-neutral-400 sm:text-sm">
-            Authenticate via RFC 6238 TOTP, OIDC PKCE, or W3C SAML 2.0. Refresh
-            tokens are rotation-tracked and automatically family-revoked on
-            replay.
+            Sign in with Google, GitHub, or password + RFC 6238 TOTP. Refresh
+            sessions are rotation-tracked and automatically family-revoked upon
+            replay detection.
           </p>
 
           <div className="grid grid-cols-2 gap-3 pt-2 font-mono text-[11px]">
@@ -169,7 +216,7 @@ export default function LoginPage() {
         </div>
       </div>
 
-      {/* Right Authentication Form */}
+      {/* Right Authentication Surface */}
       <div className="flex flex-col items-center justify-center px-4 py-12 sm:px-8 lg:col-span-7">
         <div className="w-full max-w-md">
           <Link
@@ -186,12 +233,47 @@ export default function LoginPage() {
             {step === "credentials" ? (
               <>
                 <h1 className="text-xl font-semibold tracking-tight text-white sm:text-2xl">
-                  Sign in to your console
+                  Sign in to AegisLease
                 </h1>
                 <p className="mt-1 text-xs text-neutral-400">
-                  Manage encrypted secrets, dynamic PostgreSQL leases, and AI
-                  proxy policies.
+                  Manage encrypted secrets, dynamic PostgreSQL roles, and AI
+                  proxy budgets.
                 </p>
+
+                {/* Primary Developer OAuth (All Plans) */}
+                <div className="mt-6 grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    disabled={oauthBusy !== null}
+                    onClick={() => handleSocialOAuth("google")}
+                    className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/[0.12] bg-white/[0.04] px-3 py-2.5 text-xs font-medium text-white transition hover:border-white/25 hover:bg-white/[0.08] disabled:opacity-50"
+                  >
+                    <GoogleMonochromeIcon />
+                    <span>
+                      {oauthBusy === "google" ? "Connecting..." : "Google"}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={oauthBusy !== null}
+                    onClick={() => handleSocialOAuth("github")}
+                    className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/[0.12] bg-white/[0.04] px-3 py-2.5 text-xs font-medium text-white transition hover:border-white/25 hover:bg-white/[0.08] disabled:opacity-50"
+                  >
+                    <GitHubMonochromeIcon />
+                    <span>
+                      {oauthBusy === "github" ? "Connecting..." : "GitHub"}
+                    </span>
+                  </button>
+                </div>
+
+                <div className="my-5 flex items-center gap-3">
+                  <div className="h-px flex-1 bg-white/[0.08]" />
+                  <span className="font-mono text-[10px] uppercase tracking-widest text-neutral-500">
+                    or continue with email
+                  </span>
+                  <div className="h-px flex-1 bg-white/[0.08]" />
+                </div>
               </>
             ) : (
               <>
@@ -222,7 +304,10 @@ export default function LoginPage() {
               </>
             )}
 
-            <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+            <form
+              onSubmit={handleSubmit}
+              className={step === "two_factor" ? "mt-6 space-y-4" : "space-y-4"}
+            >
               {step === "credentials" ? (
                 <>
                   <div>
@@ -235,7 +320,7 @@ export default function LoginPage() {
                       autoComplete="email"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      placeholder="you@company.com"
+                      placeholder="clara@kestrel.systems"
                       className="noir-input mt-1.5 w-full rounded-lg px-3.5 py-2.5 text-sm"
                     />
                   </div>
@@ -274,7 +359,7 @@ export default function LoginPage() {
                     autoFocus
                     value={recoveryCode}
                     onChange={(e) => setRecoveryCode(e.target.value)}
-                    placeholder="xxxx-xxxx"
+                    placeholder="aegl_rc_..."
                     className="noir-input mt-1.5 w-full rounded-lg px-3.5 py-2.5 font-mono text-sm tracking-widest"
                   />
                 </div>
@@ -303,10 +388,10 @@ export default function LoginPage() {
               {error && (
                 <div className="rounded-xl border border-rose-500/35 bg-rose-500/10 p-3.5 text-xs text-rose-300">
                   <div className="font-medium">{error.message}</div>
-                  {error.code === "ACCOUNT_LOCKED" && (
-                    <div className="mt-1 font-mono text-[11px] text-rose-400/80">
-                      Brute-force shield active · reset your password or wait
-                      for cooldown.
+                  {error.code === "PLAN_QUOTA_EXCEEDED" && (
+                    <div className="mt-1 font-mono text-[11px] text-neutral-300">
+                      SAML 2.0 &amp; SCIM 2.0 are exclusive to Citadel
+                      enterprise workspaces.
                     </div>
                   )}
                 </div>
@@ -322,7 +407,7 @@ export default function LoginPage() {
                     ? "Verifying..."
                     : step === "two_factor"
                       ? "Verify & Enter Console"
-                      : "Continue"}
+                      : "Sign in"}
                 </span>
                 <ArrowRight className="h-3.5 w-3.5" />
               </button>
@@ -344,59 +429,60 @@ export default function LoginPage() {
               )}
             </form>
 
+            {/* Subtle Collapsible Citadel Enterprise SSO Drawer */}
             {step === "credentials" && (
-              <>
-                <div className="my-6 flex items-center gap-3">
-                  <div className="h-px flex-1 bg-white/[0.08]" />
-                  <span className="font-mono text-[10px] uppercase tracking-widest text-neutral-500">
-                    Enterprise SSO
+              <div className="mt-5 border-t border-white/[0.07] pt-4">
+                <button
+                  type="button"
+                  onClick={() => setShowEnterpriseSso((v) => !v)}
+                  className="flex w-full items-center justify-between text-left text-xs text-neutral-400 transition hover:text-white"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <Building2 className="h-3.5 w-3.5 text-neutral-500" />
+                    <span>Enterprise SSO</span>
+                    <span className="rounded border border-white/10 bg-white/[0.03] px-1.5 py-0.5 font-mono text-[9px] uppercase text-neutral-400">
+                      Citadel Plan
+                    </span>
                   </span>
-                  <div className="h-px flex-1 bg-white/[0.08]" />
-                </div>
+                  {showEnterpriseSso ? (
+                    <ChevronUp className="h-3.5 w-3.5" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  )}
+                </button>
 
-                <div className="grid grid-cols-2 gap-2.5">
-                  <button
-                    type="button"
-                    onClick={handleOidcLogin}
-                    disabled={ssoLoading}
-                    className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/[0.12] bg-white/[0.03] px-3 py-2.5 text-xs font-medium text-neutral-200 transition hover:border-white/25 hover:bg-white/[0.07]"
-                  >
-                    <Globe className="h-3.5 w-3.5 text-neutral-300" />
-                    <span>{ssoLoading ? "Redirecting..." : "OIDC SSO"}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setShowSamlInput((v) => !v)}
-                    className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/[0.12] bg-white/[0.03] px-3 py-2.5 text-xs font-medium text-neutral-200 transition hover:border-white/25 hover:bg-white/[0.07]"
-                  >
-                    <Building2 className="h-3.5 w-3.5 text-neutral-300" />
-                    <span>SAML 2.0</span>
-                  </button>
-                </div>
-
-                {showSamlInput && (
-                  <form
-                    onSubmit={handleSamlRedirect}
-                    className="mt-3 flex gap-2 rounded-xl border border-white/10 bg-black/50 p-2.5"
-                  >
-                    <input
-                      type="text"
-                      required
-                      value={samlOrgId}
-                      onChange={(e) => setSamlOrgId(e.target.value)}
-                      placeholder="Organization UUID (from admin)"
-                      className="noir-input flex-1 rounded-lg px-3 py-1.5 font-mono text-xs"
-                    />
+                {showEnterpriseSso && (
+                  <div className="mt-3 space-y-2.5 rounded-xl border border-white/[0.08] bg-black/50 p-3">
+                    <form onSubmit={handleSamlLaunch} className="flex gap-2">
+                      <input
+                        type="text"
+                        required
+                        value={samlSlugOrId}
+                        onChange={(e) => setSamlSlugOrId(e.target.value)}
+                        placeholder="Workspace slug (e.g. kestrel-systems)"
+                        className="noir-input flex-1 rounded-lg px-3 py-1.5 font-mono text-xs"
+                      />
+                      <button
+                        type="submit"
+                        disabled={oauthBusy !== null}
+                        className="rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-neutral-950 transition hover:bg-neutral-200"
+                      >
+                        SAML 2.0 →
+                      </button>
+                    </form>
                     <button
-                      type="submit"
-                      className="rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-neutral-950 transition hover:bg-neutral-200"
+                      type="button"
+                      onClick={handleEnterpriseOidc}
+                      disabled={oauthBusy !== null}
+                      className="w-full rounded-lg border border-white/[0.1] bg-white/[0.03] py-1.5 font-mono text-[11px] text-neutral-300 transition hover:text-white"
                     >
-                      Launch IdP →
+                      {oauthBusy === "oidc"
+                        ? "Redirecting..."
+                        : "Sign in via Dedicated OIDC Federation"}
                     </button>
-                  </form>
+                  </div>
                 )}
-              </>
+              </div>
             )}
           </div>
 
