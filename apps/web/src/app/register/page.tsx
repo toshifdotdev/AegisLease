@@ -265,10 +265,10 @@ export default function RegisterPage() {
             <form onSubmit={handleSubmit} className="space-y-4">
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="block font-mono text-[11px] uppercase tracking-wider text-neutral-400">
+                  <label htmlFor="register-full-name" className="block font-mono text-[11px] uppercase tracking-wider text-neutral-400">
                     Full Name
                   </label>
-                  <input
+                  <input id="register-full-name"
                     type="text"
                     required
                     minLength={2}
@@ -280,10 +280,10 @@ export default function RegisterPage() {
                 </div>
 
                 <div>
-                  <label className="block font-mono text-[11px] uppercase tracking-wider text-neutral-400">
+                  <label htmlFor="register-workspace-name" className="block font-mono text-[11px] uppercase tracking-wider text-neutral-400">
                     Workspace Name
                   </label>
-                  <input
+                  <input id="register-workspace-name"
                     type="text"
                     value={organizationName}
                     onChange={(e) => setOrganizationName(e.target.value)}
@@ -294,10 +294,10 @@ export default function RegisterPage() {
               </div>
 
               <div>
-                <label className="block font-mono text-[11px] uppercase tracking-wider text-neutral-400">
+                <label htmlFor="register-work-email" className="block font-mono text-[11px] uppercase tracking-wider text-neutral-400">
                   Work Email
                 </label>
-                <input
+                <input id="register-work-email"
                   type="email"
                   required
                   autoComplete="email"
@@ -309,10 +309,10 @@ export default function RegisterPage() {
               </div>
 
               <div>
-                <label className="block font-mono text-[11px] uppercase tracking-wider text-neutral-400">
+                <label htmlFor="register-master-account-password" className="block font-mono text-[11px] uppercase tracking-wider text-neutral-400">
                   Master Account Password
                 </label>
-                <input
+                <input id="register-master-account-password"
                   type="password"
                   required
                   minLength={8}

@@ -24,7 +24,7 @@ const TIERS: Array<{
     features: [
       `${PLAN_QUOTAS.SPARK.maxProjects} encrypted projects (${PLAN_QUOTAS.SPARK.maxSecretsPerProject} secrets/project)`,
       `${PLAN_QUOTAS.SPARK.maxDbTargets} dynamic PostgreSQL target (up to 1h TTL)`,
-      "Google, GitHub & Microsoft OAuth + TOTP 2FA",
+      "Google and GitHub sign-in + TOTP 2FA",
       "RAM-only CLI + [REDACTED:AEGIS] stdout scrubbing",
       "Bot-safe Redis GETDEL burn-after-reading links",
       "Per-tenant SHA-256 hash-chained audit ledger",
@@ -45,7 +45,7 @@ const TIERS: Array<{
   {
     tier: "SHIELD",
     name: "Shield",
-    badge: "Most Popular",
+    badge: "For production teams",
     featured: true,
     features: [
       `${PLAN_QUOTAS.SHIELD.maxProjects} encrypted projects (${PLAN_QUOTAS.SHIELD.maxSecretsPerProject.toLocaleString()} secrets/project)`,
@@ -60,10 +60,10 @@ const TIERS: Array<{
     tier: "CITADEL",
     name: "Citadel",
     features: [
-      "Unlimited projects, secrets & PostgreSQL targets",
+      `${PLAN_QUOTAS.CITADEL.maxProjects.toLocaleString("en-US")} projects, ${PLAN_QUOTAS.CITADEL.maxSecretsPerProject.toLocaleString("en-US")} secrets/project and ${PLAN_QUOTAS.CITADEL.maxDbTargets.toLocaleString("en-US")} targets`,
       "Up to 7-day custom lease TTLs + Dead-Man's Switch",
-      "Enterprise W3C SAML 2.0 SSO & Custom OIDC PKCE",
-      "RFC 7644 SCIM 2.0 automated user provisioning",
+      "Enterprise SAML sign-in temporarily unavailable",
+      "SCIM provisioning temporarily unavailable",
       "Cloud KMS / Transit auto-unseal keyring",
       "Custom up to 10-year compliance audit retention",
     ],
@@ -82,28 +82,28 @@ const MATRIX_ROWS: Array<{
     spark: "1 seat",
     ward: "5 seats",
     shield: "15 seats",
-    citadel: "Unlimited",
+    citadel: `${PLAN_QUOTAS.CITADEL.maxSeats.toLocaleString("en-US")} seats`,
   },
   {
     feature: "Encrypted Projects",
     spark: "2",
     ward: "5",
     shield: "20",
-    citadel: "Unlimited",
+    citadel: `${PLAN_QUOTAS.CITADEL.maxProjects.toLocaleString("en-US")}`,
   },
   {
     feature: "Secrets per Project",
     spark: "25",
     ward: "150",
     shield: "1,000",
-    citadel: "Unlimited",
+    citadel: `${PLAN_QUOTAS.CITADEL.maxSecretsPerProject.toLocaleString("en-US")}`,
   },
   {
     feature: "Dynamic PostgreSQL Targets",
     spark: "1 target",
     ward: "3 targets",
     shield: "10 targets",
-    citadel: "Unlimited",
+    citadel: `${PLAN_QUOTAS.CITADEL.maxDbTargets.toLocaleString("en-US")} targets`,
   },
   {
     feature: "Maximum Ephemeral Lease TTL",
@@ -113,7 +113,7 @@ const MATRIX_ROWS: Array<{
     citadel: "7 days",
   },
   {
-    feature: "Google, GitHub & Microsoft OAuth + 2FA",
+    feature: "Google and GitHub sign-in + 2FA",
     spark: true,
     ward: true,
     shield: true,
@@ -162,18 +162,18 @@ const MATRIX_ROWS: Array<{
     citadel: true,
   },
   {
-    feature: "Enterprise SAML 2.0 & Custom OIDC Federation",
+    feature: "Workspace SAML sign-in",
     spark: false,
     ward: false,
     shield: false,
-    citadel: true,
+    citadel: "On hold",
   },
   {
     feature: "RFC 7644 SCIM 2.0 Directory Provisioning",
     spark: false,
     ward: false,
     shield: false,
-    citadel: true,
+    citadel: "On hold",
   },
 ];
 
@@ -222,7 +222,7 @@ const PROVIDER_PRICE_MATRIX = [
   },
   {
     dimension: "AI-Agent Proxy + Micro-USD Spend Firewall",
-    aegis: "Built-in (0.38ms Redis Lua)",
+    aegis: "Built-in request budget checks",
     secretManagers: false,
     dbBrokers: false,
     enterpriseVaults: false,
@@ -242,8 +242,8 @@ const FAQS = [
     a: "Per-seat pricing penalizes security adoption: teams avoid inviting contractors or junior engineers to save seat fees and fall back to sharing credentials over chat. Flat workspace allocations give your whole team RBAC, 2FA, and audit visibility at one predictable monthly number.",
   },
   {
-    q: "Are Google, GitHub, and Microsoft sign-in available on the free Spark tier?",
-    a: "Yes. Google OAuth, GitHub OAuth, Microsoft OAuth, email/password, and RFC 6238 TOTP two-factor authentication are included free on every tier, including Spark. Custom corporate SAML 2.0 Identity Providers, dedicated OIDC federation, and automated SCIM 2.0 lifecycle provisioning are gated to the Citadel plan.",
+    q: "Which sign-in methods can we use on Spark?",
+    a: "Email and password, Google, GitHub and TOTP two-factor authentication are available on Spark. Microsoft account linking requires an explicitly verified email claim. Workspace SAML sign-in and SCIM provisioning are temporarily unavailable. OIDC is configured by the deployment operator.",
   },
   {
     q: "Can we deploy AegisLease inside our own AWS, GCP, or Kubernetes VPC?",
@@ -251,7 +251,7 @@ const FAQS = [
   },
   {
     q: "How do micro-USD AI spend caps work without inspecting prompt contents?",
-    a: "Each scoped proxy lease stores an estimated cost-per-request and total budget in micro-USD inside Redis. A single-threaded Lua script checks and increments projected spend atomically in 0.38ms before forwarding the upstream call, blocking runaway agent loops with 429 SPEND_CAP_EXCEEDED.",
+    a: "Each scoped proxy lease stores an estimated cost-per-request and total budget in micro-USD inside Redis. A single-threaded Lua script checks and increments projected spend atomically before forwarding the upstream call, blocking runaway agent loops with 429 SPEND_CAP_EXCEEDED.",
   },
 ];
 
@@ -309,7 +309,7 @@ function InteractiveSavingsCalculator({ annual }: { annual: boolean }) {
     {
       label: "Combined Per-Seat Stack (Secret Vault + DB Broker)",
       cost: combinedStackMonthly,
-      sub: "2 separate vendors, still zero AI spend firewall",
+      sub: "Illustrative combined subscription cost",
       highlight: false,
     },
   ];
@@ -329,7 +329,7 @@ function InteractiveSavingsCalculator({ annual }: { annual: boolean }) {
             </h3>
             <p className="mt-1.5 text-xs leading-relaxed text-neutral-400">
               Slide your engineering headcount to compare AegisLease&apos;s
-              unified workspace rate against standard per-seat market pricing.
+              unified workspace rate against illustrative per-seat assumptions.
             </p>
           </div>
 

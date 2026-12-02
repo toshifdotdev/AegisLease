@@ -86,10 +86,10 @@ export default function ResetPasswordPage() {
               <form onSubmit={handleSubmit} className="mt-6 space-y-4">
                 {!token && (
                   <div>
-                    <label className="block font-mono text-[11px] uppercase tracking-wider text-neutral-400">
+                    <label htmlFor="reset-password-reset-token" className="block font-mono text-[11px] uppercase tracking-wider text-neutral-400">
                       Reset Token
                     </label>
-                    <input
+                    <input id="reset-password-reset-token"
                       type="text"
                       required
                       value={token}
@@ -101,10 +101,10 @@ export default function ResetPasswordPage() {
                 )}
 
                 <div>
-                  <label className="block font-mono text-[11px] uppercase tracking-wider text-neutral-400">
+                  <label htmlFor="reset-password-new-password" className="block font-mono text-[11px] uppercase tracking-wider text-neutral-400">
                     New Password
                   </label>
-                  <input
+                  <input id="reset-password-new-password"
                     type="password"
                     required
                     minLength={8}
@@ -116,10 +116,10 @@ export default function ResetPasswordPage() {
                 </div>
 
                 <div>
-                  <label className="block font-mono text-[11px] uppercase tracking-wider text-neutral-400">
+                  <label htmlFor="reset-password-confirm-new-password" className="block font-mono text-[11px] uppercase tracking-wider text-neutral-400">
                     Confirm New Password
                   </label>
-                  <input
+                  <input id="reset-password-confirm-new-password"
                     type="password"
                     required
                     minLength={8}

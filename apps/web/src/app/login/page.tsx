@@ -327,10 +327,10 @@ export default function LoginPage() {
               {step === "credentials" ? (
                 <>
                   <div>
-                    <label className="block font-mono text-[11px] uppercase tracking-wider text-neutral-400">
+                    <label htmlFor="login-work-email" className="block font-mono text-[11px] uppercase tracking-wider text-neutral-400">
                       Work Email
                     </label>
-                    <input
+                    <input id="login-work-email"
                       type="email"
                       required
                       autoComplete="email"
@@ -366,10 +366,10 @@ export default function LoginPage() {
                 </>
               ) : useRecoveryCode ? (
                 <div>
-                  <label className="block font-mono text-[11px] uppercase tracking-wider text-neutral-400">
+                  <label htmlFor="login-backup-recovery-code" className="block font-mono text-[11px] uppercase tracking-wider text-neutral-400">
                     Backup Recovery Code
                   </label>
-                  <input
+                  <input id="login-backup-recovery-code"
                     type="text"
                     required
                     autoFocus
@@ -381,10 +381,10 @@ export default function LoginPage() {
                 </div>
               ) : (
                 <div>
-                  <label className="block font-mono text-[11px] uppercase tracking-wider text-neutral-400">
+                  <label htmlFor="login-6-digit-authenticator-code" className="block font-mono text-[11px] uppercase tracking-wider text-neutral-400">
                     6-Digit Authenticator Code
                   </label>
-                  <input
+                  <input id="login-6-digit-authenticator-code"
                     type="text"
                     inputMode="numeric"
                     pattern="\d{6}"

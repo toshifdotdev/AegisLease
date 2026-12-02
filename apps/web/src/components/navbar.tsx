@@ -397,6 +397,7 @@ export function Navbar() {
             <button
               type="button"
               aria-label="Toggle navigation menu"
+                aria-expanded={menuOpen}
               onClick={() => setMenuOpen((v) => !v)}
               className="rounded-lg border border-white/[0.12] bg-white/[0.03] p-1.5 text-neutral-300 transition hover:border-white/25 hover:text-white sm:hidden"
             >

@@ -380,6 +380,7 @@ export default function DashboardPage() {
 
       {/* Left Sidebar */}
       <aside
+        id="console-navigation"
         className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col justify-between border-r border-white/[0.08] bg-[#060608] p-4 transition-transform lg:static lg:translate-x-0 ${
           mobileNavOpen ? "translate-x-0" : "-translate-x-full"
         }`}
@@ -401,7 +402,8 @@ export default function DashboardPage() {
             )}
             <button
               type="button"
-              onClick={() => setMobileNavOpen(false)}
+              aria-label="Close dashboard navigation"
+                onClick={() => setMobileNavOpen(false)}
               className="text-neutral-400 lg:hidden"
             >
               <X className="h-4 w-4" />
@@ -549,7 +551,10 @@ export default function DashboardPage() {
           <div className="flex items-center gap-3">
             <button
               type="button"
-              onClick={() => setMobileNavOpen(true)}
+              aria-label="Open dashboard navigation"
+                aria-expanded={mobileNavOpen}
+                aria-controls="console-navigation"
+                onClick={() => setMobileNavOpen(true)}
               className="rounded-lg border border-white/10 p-1.5 text-neutral-300 lg:hidden"
             >
               <Menu className="h-4 w-4" />
