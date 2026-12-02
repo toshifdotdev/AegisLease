@@ -179,7 +179,7 @@ async function fetchProfile(accessToken: string): Promise<OidcProfile> {
   return {
     sub: data.sub,
     email: data.email.trim().toLowerCase(),
-    emailVerified: data.email_verified !== false,
+    emailVerified: data.email_verified === true,
     name: data.name ?? data.email,
   };
 }

@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { asyncHandler } from "../../utils/async-handler";
 import * as authController from "./auth.controller";
-import { requireAuth } from "./auth.middleware";
+import { requireAuth, requireAuthOrServiceToken } from "./auth.middleware";
 
 export const authRouter = Router();
 
@@ -22,7 +22,7 @@ authRouter.post(
   requireAuth,
   asyncHandler(authController.handleResendVerification)
 );
-authRouter.get("/auth/me", requireAuth, asyncHandler(authController.handleGetCurrentUser));
+authRouter.get("/auth/me", requireAuthOrServiceToken, asyncHandler(authController.handleGetCurrentUser));
 
 // ── Two-factor authentication ────────────────────────────────────────────────
 authRouter.post(

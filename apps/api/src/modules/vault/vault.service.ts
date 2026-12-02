@@ -56,6 +56,7 @@ export async function listOrganizationProjects(
       take: limit,
       include: {
         environments: {
+          where: principal.scopedEnvironment ? { name: principal.scopedEnvironment } : undefined,
           include: {
             _count: { select: { secrets: true, leases: true } },
           },
@@ -513,7 +514,7 @@ export async function exportEnvironmentSecrets(
     throw new HttpError(404, "Project not found", "NOT_FOUND");
   }
 
-  const requiredRole = environmentName === "prod" ? "ADMIN" : "DEVELOPER";
+  const requiredRole = principal.authType === "SERVICE_TOKEN" ? "READER" : environmentName === "prod" ? "ADMIN" : "DEVELOPER";
   await assertOrgRole(principal, project.organizationId, requiredRole);
 
   const environment = project.environments.find(
@@ -1123,6 +1124,7 @@ export async function issueStaticEnvBundleLease(
       projectId: project.id,
       environmentId: environment.id,
       createdByUserId: principal.userId,
+      issuedByServiceTokenId: principal.serviceTokenId,
       type: "STATIC_ENV_BUNDLE",
       scope: "READ_ONLY",
       status: "ACTIVE",

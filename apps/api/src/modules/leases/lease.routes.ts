@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { asyncHandler } from "../../utils/async-handler";
-import { requireAuth } from "../auth/auth.middleware";
+import { requireAuth, requireAuthOrServiceToken } from "../auth/auth.middleware";
 import * as leaseController from "./lease.controller";
 
 export const leaseRouter = Router();
@@ -11,15 +11,15 @@ leaseRouter.post(
   requireAuth,
   asyncHandler(leaseController.handleRegisterDatabaseTarget)
 );
-leaseRouter.post("/leases", requireAuth, asyncHandler(leaseController.handleIssueDynamicLease));
+leaseRouter.post("/leases", requireAuthOrServiceToken, asyncHandler(leaseController.handleIssueDynamicLease));
 leaseRouter.post(
   "/leases/:leaseId/heartbeat",
-  requireAuth,
+  requireAuthOrServiceToken,
   asyncHandler(leaseController.handleRecordLeaseHeartbeat)
 );
 leaseRouter.post(
   "/leases/:leaseId/renew",
-  requireAuth,
+  requireAuthOrServiceToken,
   asyncHandler(leaseController.handleRenewLease)
 );
 leaseRouter.get(
@@ -29,7 +29,7 @@ leaseRouter.get(
 );
 leaseRouter.post(
   "/leases/:leaseId/revoke",
-  requireAuth,
+  requireAuthOrServiceToken,
   asyncHandler(leaseController.handleRevokeSingleLease)
 );
 leaseRouter.post(

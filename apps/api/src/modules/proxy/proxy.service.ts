@@ -223,6 +223,7 @@ export async function issueScopedProxyLease(
       projectId: project.id,
       environmentId: environment.id,
       createdByUserId: principal.userId,
+      issuedByServiceTokenId: principal.serviceTokenId,
       type: "SCOPED_PROXY",
       scope: "READ_ONLY",
       status: "ACTIVE",
@@ -497,6 +498,7 @@ export async function consumeAndForwardScopedProxy(params: {
     params.rawBody.length > 0;
 
   const upstreamResponse = await fetch(targetUrl, {
+    redirect: "error",
     method: methodUpper,
     headers: outboundHeaders,
     body: hasBody ? new Uint8Array(params.rawBody!) : undefined,

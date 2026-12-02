@@ -19,6 +19,7 @@ export interface AuthenticatedPrincipal {
   scopedProjectId?: string;
   scopedEnvironment?: EnvironmentName;
   allowDynamicDb?: boolean;
+  serviceTokenId?: string;
 }
 
 declare global {
@@ -65,10 +66,20 @@ async function enforcePrincipalQuota(
   next();
 }
 
-export async function requireAuth(
+// Router declarations opt in only after checking project and environment scope.
+export function requireAuth(req: Request, res: Response, next: NextFunction) {
+  return authenticate(req, res, next, false);
+}
+
+export function requireAuthOrServiceToken(req: Request, res: Response, next: NextFunction) {
+  return authenticate(req, res, next, true);
+}
+
+async function authenticate(
   req: Request,
   res: Response,
-  next: NextFunction
+  next: NextFunction,
+  allowServiceToken: boolean
 ): Promise<void> {
   try {
     const rawToken = extractRawToken(req);
@@ -78,6 +89,9 @@ export async function requireAuth(
 
     // 1. Environment-Scoped Machine Service Token (agl_st_...)
     if (rawToken.startsWith("agl_st_")) {
+      if (!allowServiceToken) {
+        throw new HttpError(403, "This operation is outside CI token scope", "FORBIDDEN_SERVICE_TOKEN_SCOPE");
+      }
       const tokenHash = sha256Hex(rawToken);
       if (await isApiTokenRevokedInRedis(tokenHash)) {
         throw new HttpError(401, "Service token has been revoked", "TOKEN_REVOKED");
@@ -85,9 +99,12 @@ export async function requireAuth(
 
       const st = await prisma.serviceToken.findUnique({
         where: { tokenHash },
+        include: { createdBy: { select: { deactivatedAt: true, memberships: { select: { organizationId: true } } } } },
       });
 
-      if (!st || st.revokedAt !== null || st.expiresAt.getTime() <= Date.now()) {
+      if (!st || st.revokedAt !== null || st.expiresAt.getTime() <= Date.now() ||
+          st.createdBy.deactivatedAt !== null ||
+          !st.createdBy.memberships.some((member) => member.organizationId === st.organizationId)) {
         throw new HttpError(
           401,
           "Invalid or expired CI/CD service token",
@@ -111,6 +128,7 @@ export async function requireAuth(
         scopedProjectId: st.projectId,
         scopedEnvironment: st.environmentName,
         allowDynamicDb: st.allowDynamicDb,
+        serviceTokenId: st.id,
       };
       await enforcePrincipalQuota(req, res, `st:${tokenHash}`, next);
       return;
@@ -262,6 +280,9 @@ export async function assertOrgRole(
 
   // Machine Service Tokens operate with read-only machine privileges on their locked env
   if (principal.authType === "SERVICE_TOKEN") {
+    if (principal.scopedOrgId !== organizationId || !hasMinimumOrgRole("READER", minimumRole)) {
+      throw new HttpError(403, "This operation exceeds the service token's authority", "FORBIDDEN_SERVICE_TOKEN_SCOPE");
+    }
     const organization = await prisma.organization.findUnique({
       where: { id: organizationId },
     });

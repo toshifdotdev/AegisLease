@@ -263,12 +263,13 @@ export async function completeSocialOAuthCallback(
     const profile = (await profileRes.json()) as {
       sub: string;
       email?: string;
+      email_verified?: boolean;
       name?: string;
     };
     sub = profile.sub;
     email = (profile.email ?? "").trim().toLowerCase();
-    // Microsoft OIDC v2 userinfo returns verified primary mailbox for work/personal accounts
-    emailVerified = Boolean(email);
+    // Account linking requires evidence of mailbox ownership.
+    emailVerified = profile.email_verified === true;
     name = profile.name?.trim() || email;
   } else {
     const tokenRes = await fetch(

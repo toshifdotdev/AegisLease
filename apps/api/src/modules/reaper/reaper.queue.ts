@@ -67,38 +67,18 @@ export interface LeaseReaperHandler {
 export async function reapMissedHeartbeatLeases(
   reapFn: LeaseReaperHandler
 ): Promise<number> {
-  const candidates = await prisma.lease.findMany({
-    where: {
-      status: "ACTIVE",
-      heartbeatIntervalSeconds: { not: null },
-      lastHeartbeatAt: { not: null },
-    },
-    select: {
-      id: true,
-      heartbeatIntervalSeconds: true,
-      lastHeartbeatAt: true,
-    },
-    take: 200,
-  });
-
-  const nowMs = Date.now();
-  let reapedCount = 0;
-
+  const candidates = await prisma.$queryRaw<Array<{ id: string }>>`
+    SELECT id FROM "Lease"
+    WHERE status = 'ACTIVE'
+      AND "heartbeatIntervalSeconds" IS NOT NULL
+      AND "lastHeartbeatAt" + "heartbeatIntervalSeconds" * INTERVAL '3 seconds' < (now() AT TIME ZONE 'UTC')
+    ORDER BY "lastHeartbeatAt" + "heartbeatIntervalSeconds" * INTERVAL '3 seconds', id
+    LIMIT 200
+  `;
   for (const lease of candidates) {
-    const graceMs = (lease.heartbeatIntervalSeconds ?? 30) * 3 * 1000;
-    const lastMs = lease.lastHeartbeatAt?.getTime() ?? nowMs;
-    if (nowMs - lastMs > graceMs) {
-      await reapFn(
-        lease.id,
-        "REVOKED",
-        "system:heartbeat-watchdog",
-        "heartbeat_missed_deadman_switch"
-      );
-      reapedCount++;
-    }
+    await reapFn(lease.id, "REVOKED", "system:heartbeat-watchdog", "heartbeat_missed_deadman_switch");
   }
-
-  return reapedCount;
+  return candidates.length;
 }
 
 /**

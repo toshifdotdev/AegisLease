@@ -1,5 +1,6 @@
 import {
   PLAN_QUOTAS,
+  type EnvironmentName,
   type CreateLeaseInput,
   type CreateProjectInput,
   type RegisterDatabaseTargetInput,
@@ -321,6 +322,7 @@ export async function issueDynamicPostgresLease(
       environmentId: environment.id,
       databaseTargetId: target.id,
       createdByUserId: principal.userId,
+      issuedByServiceTokenId: principal.serviceTokenId,
       type: "POSTGRES_DYNAMIC",
       scope: input.scope,
       status: "ACTIVE",
@@ -366,6 +368,25 @@ export async function issueDynamicPostgresLease(
   };
 }
 
+async function authorizeLeaseControl(
+  principal: AuthenticatedPrincipal,
+  lease: {
+    organizationId: string;
+    projectId: string;
+    createdByUserId: string | null;
+    issuedByServiceTokenId: string | null;
+    environment: { name: EnvironmentName };
+  }
+) {
+  if (principal.authType === "SERVICE_TOKEN") {
+    assertServiceTokenScope(principal, lease.projectId, lease.environment.name);
+    if (!principal.serviceTokenId || lease.issuedByServiceTokenId !== principal.serviceTokenId) {
+      throw new HttpError(403, "The service token does not own this lease", "FORBIDDEN_SERVICE_TOKEN_SCOPE");
+    }
+  }
+  await assertOrgRole(principal, lease.organizationId, lease.createdByUserId === principal.userId ? "READER" : "ADMIN");
+}
+
 /**
  * Records a live client heartbeat for Dead-Man's Switch leases.
  */
@@ -373,7 +394,7 @@ export async function recordLeaseHeartbeat(
   principal: AuthenticatedPrincipal,
   leaseId: string
 ) {
-  const lease = await prisma.lease.findUnique({ where: { id: leaseId } });
+  const lease = await prisma.lease.findUnique({ where: { id: leaseId }, include: { environment: { select: { name: true } } } });
   if (!lease) {
     throw new HttpError(404, "Lease not found", "NOT_FOUND");
   }
@@ -381,9 +402,7 @@ export async function recordLeaseHeartbeat(
     throw new HttpError(409, `Lease is already ${lease.status}`, "LEASE_INACTIVE");
   }
 
-  if (lease.createdByUserId !== principal.userId) {
-    await assertOrgRole(principal, lease.organizationId, "ADMIN");
-  }
+  await authorizeLeaseControl(principal, lease);
 
   const now = new Date();
   await prisma.lease.update({
@@ -423,11 +442,7 @@ export async function renewActiveLease(
     throw new HttpError(409, "Cannot renew an expired or revoked lease", "LEASE_INACTIVE");
   }
 
-  if (lease.createdByUserId !== principal.userId) {
-    await assertOrgRole(principal, lease.organizationId, "ADMIN");
-  } else {
-    await assertOrgRole(principal, lease.organizationId, "READER");
-  }
+  await authorizeLeaseControl(principal, lease);
 
   const planQuota = PLAN_QUOTAS[lease.organization.planTier];
   const maxAllowedWindowSec = Math.min(
@@ -514,6 +529,10 @@ export async function reapOrRevokeLease(
     return { id: leaseId, alreadyInactive: true };
   }
 
+  if (finalStatus === "EXPIRED" && lease.expiresAt.getTime() > Date.now()) {
+    return { id: leaseId, stillActive: true };
+  }
+
   await markLeaseRevokedInRedis(lease.id);
 
   let pgRevokeResult = { dropped: false, terminatedSessions: 0 };
@@ -588,16 +607,12 @@ export async function revokeSingleLeaseByUser(
   leaseId: string,
   reason = "manual_revoke"
 ) {
-  const lease = await prisma.lease.findUnique({ where: { id: leaseId } });
+  const lease = await prisma.lease.findUnique({ where: { id: leaseId }, include: { environment: { select: { name: true } } } });
   if (!lease) {
     throw new HttpError(404, "Lease not found", "NOT_FOUND");
   }
 
-  if (lease.createdByUserId === principal.userId) {
-    await assertOrgRole(principal, lease.organizationId, "READER");
-  } else {
-    await assertOrgRole(principal, lease.organizationId, "ADMIN");
-  }
+  await authorizeLeaseControl(principal, lease);
 
   return reapOrRevokeLease(lease.id, "REVOKED", principal.email, reason);
 }

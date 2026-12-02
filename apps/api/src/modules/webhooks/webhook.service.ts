@@ -249,6 +249,7 @@ export async function performWebhookDelivery(
     );
 
     const res = await fetch(hook.url, {
+      redirect: "error",
       method: "POST",
       headers: {
         "content-type": "application/json",

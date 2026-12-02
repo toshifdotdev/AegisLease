@@ -402,6 +402,7 @@ export async function getCurrentUserProfile(principal: AuthenticatedPrincipal) {
     where: { id: principal.userId },
     include: {
       memberships: {
+        where: principal.scopedOrgId ? { organizationId: principal.scopedOrgId } : undefined,
         include: { organization: true },
       },
     },
@@ -426,7 +427,7 @@ export async function getCurrentUserProfile(principal: AuthenticatedPrincipal) {
       name: m.organization.name,
       slug: m.organization.slug,
       planTier: m.organization.planTier,
-      role: m.role,
+      role: principal.authType === "SERVICE_TOKEN" ? "READER" : m.role,
       quotas: PLAN_QUOTAS[m.organization.planTier],
     })),
   };
