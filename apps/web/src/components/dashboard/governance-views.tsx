@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import { motion } from "framer-motion";
+import { AnimatedPrice } from "@/components/motion-primitives";
 import {
   CheckCircle2,
   XCircle,
@@ -1382,28 +1384,42 @@ export function BillingAndQuotasView({
           </p>
         </div>
 
-        <div className="inline-flex items-center rounded-full border border-white/15 bg-[#09090b] p-1">
+        <div className="relative inline-flex items-center rounded-xl border border-white/[0.14] bg-[#09090b] p-1">
           <button
             type="button"
             onClick={() => setIntervalState("monthly")}
-            className={`rounded-full px-3.5 py-1 text-xs font-semibold transition ${
+            className={`relative z-10 rounded-lg px-3.5 py-1 text-xs font-semibold transition-colors ${
               interval === "monthly"
-                ? "bg-white text-neutral-950"
+                ? "text-neutral-950"
                 : "text-neutral-400 hover:text-white"
             }`}
           >
+            {interval === "monthly" && (
+              <motion.span
+                layoutId="console-billing-pill"
+                transition={{ type: "spring", stiffness: 440, damping: 32 }}
+                className="absolute inset-0 -z-10 rounded-lg bg-white"
+              />
+            )}
             Monthly
           </button>
           <button
             type="button"
             onClick={() => setIntervalState("annual")}
-            className={`rounded-full px-3.5 py-1 text-xs font-semibold transition ${
+            className={`relative z-10 rounded-lg px-3.5 py-1 text-xs font-semibold transition-colors ${
               interval === "annual"
-                ? "bg-white text-neutral-950"
+                ? "text-neutral-950"
                 : "text-neutral-400 hover:text-white"
             }`}
           >
-            Annual (-18%)
+            {interval === "annual" && (
+              <motion.span
+                layoutId="console-billing-pill"
+                transition={{ type: "spring", stiffness: 440, damping: 32 }}
+                className="absolute inset-0 -z-10 rounded-lg bg-white"
+              />
+            )}
+            Annual (-20%)
           </button>
         </div>
       </div>
@@ -1442,12 +1458,12 @@ export function BillingAndQuotasView({
                 </div>
                 <p className="mt-1 text-xs text-neutral-400">{p.tagline}</p>
 
-                <div className="mt-4 border-b border-white/[0.08] pb-4 tabular-nums">
-                  <span className="text-3xl font-bold text-white">
-                    ${price}
-                  </span>
+                <div className="mt-4 flex items-baseline gap-1 border-b border-white/[0.08] pb-4 tabular-nums">
+                  <AnimatedPrice
+                    value={price}
+                    className="text-3xl font-bold text-white"
+                  />
                   <span className="text-xs text-neutral-400">
-                    {" "}
                     / workspace / mo
                   </span>
                 </div>

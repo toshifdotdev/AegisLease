@@ -10,8 +10,8 @@ void main() {
 `;
 
 /**
- * GPU GLSL Fragment Shader: Brushed Titanium Overhead Light Curtain
- * + Cursor-Tracked Specular Spotlight with anti-banding micro-dither.
+ * GPU GLSL Fragment Shader: Anchored Overhead Brushed-Titanium Light Curtain
+ * + Smooth Cursor Spotlight Illumination (zero screen sway, zero ripple rings).
  */
 const FRAGMENT_SHADER_SRC = `
 precision mediump float;
@@ -58,26 +58,26 @@ void main() {
   vec2 centered = vec2((st.x - 0.5) * aspect, st.y);
   vec2 ptr = vec2((u_pointer.x - 0.5) * aspect, u_pointer.y);
 
-  float t = u_time * 0.15;
-  float warp = fbm(vec2(centered.x * 2.3 + t * 0.4, st.y * 1.5 - t * 0.3));
-  float curtain = fbm(vec2(centered.x * 4.8 - warp * 1.1 + ptr.x * 0.22, st.y * 0.9 - t * 0.22));
+  // Anchored, calm ambient light curtain (does not shift or sway with mouse)
+  float t = u_time * 0.08;
+  float warp = fbm(vec2(centered.x * 2.2 + t * 0.25, st.y * 1.4 - t * 0.2));
+  float curtain = fbm(vec2(centered.x * 4.8 - warp * 1.05, st.y * 0.9 - t * 0.16));
 
-  float coneSpread = 0.24 + st.y * 0.92;
-  float axial = exp(-pow((centered.x - ptr.x * 0.16) / coneSpread, 2.0) * 2.1);
+  float coneSpread = 0.25 + st.y * 0.92;
+  float axial = exp(-pow(centered.x / coneSpread, 2.0) * 2.1);
   float verticalFalloff = pow(clamp(1.0 - st.y * 1.05, 0.0, 1.0), 1.8);
   float shafts = smoothstep(0.30, 0.86, curtain) * axial * verticalFalloff;
 
-  // Interactive cursor lens illumination
+  // Clean soft spotlight glow around cursor (no concentric ripples)
   float distToPtr = length(centered - ptr);
-  float cursorGlow = exp(-distToPtr * 4.2) * 0.16 * u_pointer_active;
-  float cursorRing = exp(-pow((distToPtr - 0.14) * 12.0, 2.0)) * 0.045 * u_pointer_active;
+  float cursorGlow = exp(-distToPtr * 4.6) * 0.13 * u_pointer_active;
 
-  vec3 silver = vec3(0.96, 0.96, 0.98);
-  vec3 titanium = vec3(0.85, 0.84, 0.82);
-  float luma = axial * verticalFalloff * 0.14 + shafts * 0.12 + cursorGlow + cursorRing;
+  vec3 platinum = vec3(0.97, 0.97, 0.99);
+  vec3 warmSilver = vec3(0.86, 0.85, 0.83);
+  float luma = axial * verticalFalloff * 0.13 + shafts * 0.115 + cursorGlow;
 
-  vec3 col = mix(titanium, silver, clamp(curtain * 1.2, 0.0, 1.0)) * luma;
-  float grain = (hash(gl_FragCoord.xy + fract(u_time) * 100.0) - 0.5) * (1.5 / 255.0);
+  vec3 col = mix(warmSilver, platinum, clamp(curtain * 1.2, 0.0, 1.0)) * luma;
+  float grain = (hash(gl_FragCoord.xy + fract(u_time) * 100.0) - 0.5) * (1.4 / 255.0);
   col = max(col + grain, 0.0);
 
   gl_FragColor = vec4(col, clamp(luma * 2.4, 0.0, 0.96));
@@ -101,7 +101,7 @@ function compileShader(
 }
 
 /**
- * Ambient GPU GLSL Volumetric Light Curtain + Cursor Lens Shader
+ * Ambient GPU GLSL Volumetric Light Curtain + Soft Cursor Torch
  */
 export function NoirBeamCanvas({ className = "" }: { className?: string }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -115,8 +115,8 @@ export function NoirBeamCanvas({ className = "" }: { className?: string }) {
       y: 0.24,
       targetX: 0.5,
       targetY: 0.24,
-      active: 0.35,
-      targetActive: 0.35,
+      active: 0.0,
+      targetActive: 0.0,
     };
 
     const onPointerMove = (e: PointerEvent) => {
@@ -124,12 +124,12 @@ export function NoirBeamCanvas({ className = "" }: { className?: string }) {
       if (rect.width <= 0 || rect.height <= 0) return;
       const nx = (e.clientX - rect.left) / rect.width;
       const ny = (e.clientY - rect.top) / rect.height;
-      if (nx >= -0.05 && nx <= 1.05 && ny >= -0.05 && ny <= 1.05) {
-        pointer.targetX = Math.max(0, Math.min(1, nx));
-        pointer.targetY = Math.max(0, Math.min(1, ny));
+      if (nx >= 0.0 && nx <= 1.0 && ny >= 0.0 && ny <= 1.0) {
+        pointer.targetX = nx;
+        pointer.targetY = ny;
         pointer.targetActive = 1.0;
       } else {
-        pointer.targetActive = 0.25;
+        pointer.targetActive = 0.0;
       }
     };
     window.addEventListener("pointermove", onPointerMove, { passive: true });
@@ -187,9 +187,9 @@ export function NoirBeamCanvas({ className = "" }: { className?: string }) {
           const start = performance.now();
 
           const renderGl = (now: number) => {
-            pointer.x += (pointer.targetX - pointer.x) * 0.08;
-            pointer.y += (pointer.targetY - pointer.y) * 0.08;
-            pointer.active += (pointer.targetActive - pointer.active) * 0.06;
+            pointer.x += (pointer.targetX - pointer.x) * 0.14;
+            pointer.y += (pointer.targetY - pointer.y) * 0.14;
+            pointer.active += (pointer.targetActive - pointer.active) * 0.08;
 
             gl.useProgram(program);
             gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
@@ -235,10 +235,10 @@ export function NoirBeamCanvas({ className = "" }: { className?: string }) {
 }
 
 /**
- * Interactive Cursor-Reactive Cryptographic Lattice & Crosshair Torch Field.
- * Moving the cursor across the Hero illuminates architectural `+` grid
- * intersections, gently deflects sub-pixel titanium nodes, and draws fine
- * monochrome vector filaments near the pointer.
+ * Rock-Steady Architectural Spotlight Torch & Fixed Fiducial Grid.
+ * - Zero background sway, zero grid warping, and zero cursor ripples.
+ * - Moving the cursor acts strictly as a precision spotlight over a completely
+ *   stationary 56px machined coordinate grid (`+` crosshairs & fine hairlines).
  */
 export function InteractiveHeroField() {
   const overlayRef = useRef<HTMLCanvasElement | null>(null);
@@ -254,27 +254,6 @@ export function InteractiveHeroField() {
     let height = 1;
     let dpr = 1;
 
-    interface LatticeNode {
-      x: number;
-      y: number;
-      vx: number;
-      vy: number;
-      size: number;
-    }
-
-    let nodes: LatticeNode[] = [];
-
-    const initNodes = (w: number, h: number) => {
-      const count = Math.min(64, Math.max(28, Math.floor((w * h) / 18000)));
-      nodes = Array.from({ length: count }, () => ({
-        x: Math.random() * w,
-        y: Math.random() * h,
-        vx: (Math.random() - 0.5) * 0.28,
-        vy: (Math.random() - 0.5) * 0.28,
-        size: Math.random() * 1.2 + 0.7,
-      }));
-    };
-
     const syncSize = () => {
       dpr = Math.min(window.devicePixelRatio || 1, 2);
       width = Math.max(1, canvas.offsetWidth);
@@ -282,9 +261,6 @@ export function InteractiveHeroField() {
       canvas.width = Math.floor(width * dpr);
       canvas.height = Math.floor(height * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      if (nodes.length === 0) {
-        initNodes(width, height);
-      }
     };
 
     syncSize();
@@ -315,64 +291,106 @@ export function InteractiveHeroField() {
     window.addEventListener("pointermove", onMove, { passive: true });
 
     const GRID = 56;
-    const LENS_RADIUS = 280;
-    const LINK_RADIUS = 155;
+    const TORCH_RADIUS = 270;
 
     const render = () => {
-      mouse.x += (mouse.tx - mouse.x) * 0.12;
-      mouse.y += (mouse.ty - mouse.y) * 0.12;
-      mouse.strength += ((mouse.inside ? 1 : 0) - mouse.strength) * 0.08;
+      mouse.x += (mouse.tx - mouse.x) * 0.16;
+      mouse.y += (mouse.ty - mouse.y) * 0.16;
+      mouse.strength += ((mouse.inside ? 1 : 0) - mouse.strength) * 0.09;
 
       ctx.clearRect(0, 0, width, height);
 
-      // 1. Cursor-illuminated architectural coordinate crosshairs (`+`)
-      if (mouse.strength > 0.01) {
-        const startCol = Math.max(
-          0,
-          Math.floor((mouse.x - LENS_RADIUS) / GRID)
-        );
-        const endCol = Math.min(
-          Math.ceil(width / GRID),
-          Math.ceil((mouse.x + LENS_RADIUS) / GRID)
-        );
-        const startRow = Math.max(
-          0,
-          Math.floor((mouse.y - LENS_RADIUS) / GRID)
-        );
-        const endRow = Math.min(
-          Math.ceil(height / GRID),
-          Math.ceil((mouse.y + LENS_RADIUS) / GRID)
-        );
-
-        // Soft cursor halo
+      if (mouse.strength > 0.008) {
+        // 1. Subtle radial spotlight reveal over the stationary grid
         const halo = ctx.createRadialGradient(
           mouse.x,
           mouse.y,
           0,
           mouse.x,
           mouse.y,
-          LENS_RADIUS
+          TORCH_RADIUS
         );
-        halo.addColorStop(0, `rgba(255, 255, 255, ${0.075 * mouse.strength})`);
-        halo.addColorStop(
-          0.45,
-          `rgba(255, 255, 255, ${0.024 * mouse.strength})`
-        );
+        halo.addColorStop(0, `rgba(255, 255, 255, ${0.065 * mouse.strength})`);
+        halo.addColorStop(0.45, `rgba(255, 255, 255, ${0.022 * mouse.strength})`);
         halo.addColorStop(1, "rgba(255, 255, 255, 0)");
         ctx.fillStyle = halo;
         ctx.fillRect(0, 0, width, height);
 
+        const startCol = Math.max(
+          0,
+          Math.floor((mouse.x - TORCH_RADIUS) / GRID)
+        );
+        const endCol = Math.min(
+          Math.ceil(width / GRID),
+          Math.ceil((mouse.x + TORCH_RADIUS) / GRID)
+        );
+        const startRow = Math.max(
+          0,
+          Math.floor((mouse.y - TORCH_RADIUS) / GRID)
+        );
+        const endRow = Math.min(
+          Math.ceil(height / GRID),
+          Math.ceil((mouse.y + TORCH_RADIUS) / GRID)
+        );
+
         ctx.lineWidth = 1;
+
+        // 2. Stationary illuminated grid hairlines inside spotlight radius
+        for (let c = startCol; c <= endCol; c++) {
+          const gx = c * GRID;
+          const colDist = Math.abs(gx - mouse.x);
+          if (colDist < TORCH_RADIUS) {
+            const colFactor = 1 - colDist / TORCH_RADIUS;
+            const segGrad = ctx.createLinearGradient(
+              gx,
+              mouse.y - TORCH_RADIUS,
+              gx,
+              mouse.y + TORCH_RADIUS
+            );
+            const peak = colFactor * colFactor * 0.085 * mouse.strength;
+            segGrad.addColorStop(0, "rgba(255, 255, 255, 0)");
+            segGrad.addColorStop(0.5, `rgba(255, 255, 255, ${peak})`);
+            segGrad.addColorStop(1, "rgba(255, 255, 255, 0)");
+            ctx.strokeStyle = segGrad;
+            ctx.beginPath();
+            ctx.moveTo(gx, Math.max(0, mouse.y - TORCH_RADIUS));
+            ctx.lineTo(gx, Math.min(height, mouse.y + TORCH_RADIUS));
+            ctx.stroke();
+          }
+        }
+
+        for (let r = startRow; r <= endRow; r++) {
+          const gy = r * GRID;
+          const rowDist = Math.abs(gy - mouse.y);
+          if (rowDist < TORCH_RADIUS) {
+            const rowFactor = 1 - rowDist / TORCH_RADIUS;
+            const segGrad = ctx.createLinearGradient(
+              mouse.x - TORCH_RADIUS,
+              gy,
+              mouse.x + TORCH_RADIUS,
+              gy
+            );
+            const peak = rowFactor * rowFactor * 0.085 * mouse.strength;
+            segGrad.addColorStop(0, "rgba(255, 255, 255, 0)");
+            segGrad.addColorStop(0.5, `rgba(255, 255, 255, ${peak})`);
+            segGrad.addColorStop(1, "rgba(255, 255, 255, 0)");
+            ctx.strokeStyle = segGrad;
+            ctx.beginPath();
+            ctx.moveTo(Math.max(0, mouse.x - TORCH_RADIUS), gy);
+            ctx.lineTo(Math.min(width, mouse.x + TORCH_RADIUS), gy);
+            ctx.stroke();
+          }
+        }
+
+        // 3. Stationary precision `+` fiducial markers at exact intersections
         for (let c = startCol; c <= endCol; c++) {
           for (let r = startRow; r <= endRow; r++) {
             const gx = c * GRID;
             const gy = r * GRID;
-            const dx = gx - mouse.x;
-            const dy = gy - mouse.y;
-            const dist = Math.hypot(dx, dy);
-            if (dist < LENS_RADIUS) {
-              const falloff = Math.pow(1 - dist / LENS_RADIUS, 1.75);
-              const alpha = falloff * 0.36 * mouse.strength;
+            const dist = Math.hypot(gx - mouse.x, gy - mouse.y);
+            if (dist < TORCH_RADIUS) {
+              const falloff = Math.pow(1 - dist / TORCH_RADIUS, 1.85);
+              const alpha = falloff * 0.42 * mouse.strength;
               ctx.strokeStyle = `rgba(255, 255, 255, ${alpha})`;
               ctx.beginPath();
               ctx.moveTo(gx - 3.5, gy);
@@ -383,64 +401,6 @@ export function InteractiveHeroField() {
             }
           }
         }
-      }
-
-      // 2. Sub-pixel cryptographic nodes + cursor vector links
-      for (let i = 0; i < nodes.length; i++) {
-        const n = nodes[i]!;
-        n.x += n.vx;
-        n.y += n.vy;
-
-        if (n.x < 0) n.x = width;
-        if (n.x > width) n.x = 0;
-        if (n.y < 0) n.y = height;
-        if (n.y > height) n.y = 0;
-
-        const dx = n.x - mouse.x;
-        const dy = n.y - mouse.y;
-        const dist = Math.hypot(dx, dy);
-
-        let nodeAlpha = 0.14;
-        if (mouse.strength > 0.01 && dist < LINK_RADIUS) {
-          const proximity = 1 - dist / LINK_RADIUS;
-          nodeAlpha = 0.16 + proximity * 0.65 * mouse.strength;
-
-          // Subtle gentle magnetic push away from exact pointer center
-          if (dist > 1) {
-            n.x += (dx / dist) * proximity * 0.35 * mouse.strength;
-            n.y += (dy / dist) * proximity * 0.35 * mouse.strength;
-          }
-
-          // Hairline vector to cursor
-          ctx.strokeStyle = `rgba(255, 255, 255, ${
-            proximity * 0.18 * mouse.strength
-          })`;
-          ctx.lineWidth = 0.75;
-          ctx.beginPath();
-          ctx.moveTo(mouse.x, mouse.y);
-          ctx.lineTo(n.x, n.y);
-          ctx.stroke();
-
-          // Neighboring constellation links inside cursor lens
-          for (let j = i + 1; j < nodes.length; j++) {
-            const m = nodes[j]!;
-            const nd = Math.hypot(n.x - m.x, n.y - m.y);
-            if (nd < 110) {
-              const linkAlpha =
-                (1 - nd / 110) * proximity * 0.16 * mouse.strength;
-              ctx.strokeStyle = `rgba(255, 255, 255, ${linkAlpha})`;
-              ctx.beginPath();
-              ctx.moveTo(n.x, n.y);
-              ctx.lineTo(m.x, m.y);
-              ctx.stroke();
-            }
-          }
-        }
-
-        ctx.fillStyle = `rgba(255, 255, 255, ${nodeAlpha})`;
-        ctx.beginPath();
-        ctx.arc(n.x, n.y, n.size, 0, Math.PI * 2);
-        ctx.fill();
       }
 
       animId = requestAnimationFrame(render);

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   KeyRound,
   Database,
@@ -255,7 +256,7 @@ export function NoirArchitectureBento() {
       >
         <div className="flex h-full flex-col justify-between">
           <div>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-1.5">
               {[
                 { id: "mcp", label: "Model Context Protocol", icon: Cpu },
                 { id: "cli", label: "RAM CLI + Scrubbing", icon: Terminal },
@@ -270,154 +271,204 @@ export function NoirArchitectureBento() {
                     onClick={() =>
                       setSubTab(t.id as "mcp" | "cli" | "canary" | "sso")
                     }
-                    className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 font-mono text-[11px] font-semibold transition ${
+                    className={`relative z-10 inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-mono text-[11px] font-semibold transition-colors duration-200 ${
                       active
-                        ? "bg-white text-neutral-950"
+                        ? "text-neutral-950"
                         : "border border-white/10 bg-white/[0.03] text-neutral-400 hover:text-white"
                     }`}
                   >
+                    {active && (
+                      <motion.span
+                        layoutId="bento-subtab-pill"
+                        transition={{
+                          type: "spring",
+                          stiffness: 440,
+                          damping: 32,
+                        }}
+                        className="absolute inset-0 -z-10 rounded-lg bg-white"
+                      />
+                    )}
                     <t.icon className="h-3 w-3" />
-                    {t.label}
+                    <span>{t.label}</span>
                   </button>
                 );
               })}
             </div>
 
-            {subTab === "mcp" && (
-              <div className="mt-5">
-                <h3 className="text-xl font-semibold tracking-tight text-white">
-                  Zero-secret tool execution over Model Context Protocol.
-                </h3>
-                <p className="mt-2 text-xs leading-relaxed text-neutral-400 sm:text-sm">
-                  Both local stdio{" "}
-                  <code className="font-mono text-neutral-200">
-                    @aegislease/mcp-server
-                  </code>{" "}
-                  and hosted{" "}
-                  <code className="font-mono text-neutral-200">POST /api/mcp</code>{" "}
-                  expose{" "}
-                  <code className="font-mono text-white">aegis_proxy_call</code>, so
-                  AI agents invoke authenticated APIs and ephemeral SQL roles
-                  without secret values ever entering model context windows.
-                </p>
-              </div>
-            )}
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.div
+                key={`bento-copy-${subTab}`}
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+              >
+                {subTab === "mcp" && (
+                  <div className="mt-5">
+                    <h3 className="text-xl font-semibold tracking-tight text-white">
+                      Zero-secret tool execution over Model Context Protocol.
+                    </h3>
+                    <p className="mt-2 text-xs leading-relaxed text-neutral-400 sm:text-sm">
+                      Both local stdio{" "}
+                      <code className="font-mono text-neutral-200">
+                        @aegislease/mcp-server
+                      </code>{" "}
+                      and hosted{" "}
+                      <code className="font-mono text-neutral-200">
+                        POST /api/mcp
+                      </code>{" "}
+                      expose{" "}
+                      <code className="font-mono text-white">
+                        aegis_proxy_call
+                      </code>
+                      , so AI agents invoke authenticated APIs and ephemeral SQL
+                      roles without secret values ever entering model context
+                      windows.
+                    </p>
+                  </div>
+                )}
 
-            {subTab === "cli" && (
-              <div className="mt-5">
-                <h3 className="text-xl font-semibold tracking-tight text-white">
-                  Zero <code className="font-mono text-white">.env</code> files on
-                  disk, plus live stdout secret redaction.
-                </h3>
-                <p className="mt-2 text-xs leading-relaxed text-neutral-400 sm:text-sm">
-                  <code className="font-mono text-neutral-200">
-                    npx aegislease run
-                  </code>{" "}
-                  injects decrypted bundles and dynamic PostgreSQL credentials into
-                  child RAM, scrubs accidental{" "}
-                  <code className="font-mono text-white">[REDACTED:AEGIS]</code>{" "}
-                  leaks from stdout/stderr, and drops SQL roles on{" "}
-                  <code className="font-mono">Ctrl+C</code>.
-                </p>
-              </div>
-            )}
+                {subTab === "cli" && (
+                  <div className="mt-5">
+                    <h3 className="text-xl font-semibold tracking-tight text-white">
+                      Zero <code className="font-mono text-white">.env</code>{" "}
+                      files on disk, plus live stdout secret redaction.
+                    </h3>
+                    <p className="mt-2 text-xs leading-relaxed text-neutral-400 sm:text-sm">
+                      <code className="font-mono text-neutral-200">
+                        npx aegislease run
+                      </code>{" "}
+                      injects decrypted bundles and dynamic PostgreSQL
+                      credentials into child RAM, scrubs accidental{" "}
+                      <code className="font-mono text-white">
+                        [REDACTED:AEGIS]
+                      </code>{" "}
+                      leaks from stdout/stderr, and drops SQL roles on{" "}
+                      <code className="font-mono">Ctrl+C</code>.
+                    </p>
+                  </div>
+                )}
 
-            {subTab === "canary" && (
-              <div className="mt-5">
-                <h3 className="text-xl font-semibold tracking-tight text-white">
-                  Decoy credentials &amp; honey-burn links that sever attackers in
-                  15ms.
-                </h3>
-                <p className="mt-2 text-xs leading-relaxed text-neutral-400 sm:text-sm">
-                  Plant <code className="font-mono text-neutral-200">cny_</code>{" "}
-                  honey-URLs in prod or share Honey-Burn links. If exfiltrated and
-                  probed, AegisLease returns a realistic IAM{" "}
-                  <code className="font-mono text-neutral-200">
-                    403 AccessDenied
-                  </code>{" "}
-                  decoy while firing CRITICAL alerts and triggering the Project
-                  Kill Switch automatically.
-                </p>
-              </div>
-            )}
+                {subTab === "canary" && (
+                  <div className="mt-5">
+                    <h3 className="text-xl font-semibold tracking-tight text-white">
+                      Decoy credentials &amp; honey-burn links that sever
+                      attackers in 15ms.
+                    </h3>
+                    <p className="mt-2 text-xs leading-relaxed text-neutral-400 sm:text-sm">
+                      Plant <code className="font-mono text-neutral-200">cny_</code>{" "}
+                      honey-URLs in prod or share Honey-Burn links. If
+                      exfiltrated and probed, AegisLease returns a realistic IAM{" "}
+                      <code className="font-mono text-neutral-200">
+                        403 AccessDenied
+                      </code>{" "}
+                      decoy while firing CRITICAL alerts and triggering the
+                      Project Kill Switch automatically.
+                    </p>
+                  </div>
+                )}
 
-            {subTab === "sso" && (
-              <div className="mt-5">
-                <h3 className="text-xl font-semibold tracking-tight text-white">
-                  Citadel Enterprise W3C SAML 2.0, OIDC PKCE &amp; SCIM 2.0.
-                </h3>
-                <p className="mt-2 text-xs leading-relaxed text-neutral-400 sm:text-sm">
-                  Connect any corporate SAML 2.0 or OIDC identity provider with
-                  replay-guarded assertions and RFC 7644{" "}
-                  <code className="font-mono text-neutral-200">/scim/v2/Users</code>{" "}
-                  provisioning. Suspending a user in your directory revokes every
-                  active session and CLI PAT in O(1) Redis time.
-                </p>
-              </div>
-            )}
+                {subTab === "sso" && (
+                  <div className="mt-5">
+                    <h3 className="text-xl font-semibold tracking-tight text-white">
+                      Citadel Enterprise W3C SAML 2.0, OIDC PKCE &amp; SCIM 2.0.
+                    </h3>
+                    <p className="mt-2 text-xs leading-relaxed text-neutral-400 sm:text-sm">
+                      Connect any corporate SAML 2.0 or OIDC identity provider
+                      with replay-guarded assertions and RFC 7644{" "}
+                      <code className="font-mono text-neutral-200">
+                        /scim/v2/Users
+                      </code>{" "}
+                      provisioning. Suspending a user in your directory revokes
+                      every active session and CLI PAT in O(1) Redis time.
+                    </p>
+                  </div>
+                )}
+              </motion.div>
+            </AnimatePresence>
           </div>
 
-          <div className="mt-6 rounded-xl border border-white/[0.09] bg-[#040406] p-4 font-mono text-xs">
-            {subTab === "mcp" && (
-              <div className="space-y-2 text-[11px]">
-                <div className="text-neutral-400">
-                  {`// mcp.json: AI agent never sees raw API key or root DB password`}
-                </div>
-                <div className="text-neutral-200">
-                  {`tool: "aegis_proxy_call" -> lease: "lse_pxy_8k2a" -> 200 OK (0 secrets in prompt)`}
-                </div>
-              </div>
-            )}
-
-            {subTab === "cli" && (
-              <div className="space-y-2 text-[11px]">
-                <div className="text-neutral-300">
-                  $ npx aegislease run --project api --env staging --db -- node server.js
-                </div>
-                <div className="flex flex-wrap items-center gap-2 pt-1">
-                  <span className="rounded border border-white/15 bg-white/[0.06] px-2.5 py-1 text-white">
-                    ✓ 14 secrets → child RAM
-                  </span>
-                  <span className="rounded border border-white/15 bg-white/[0.06] px-2.5 py-1 text-neutral-200">
-                    ✓ stdout [REDACTED:AEGIS]
-                  </span>
-                  <span className="rounded border border-white/10 bg-white/[0.02] px-2.5 py-1 text-neutral-400">
-                    0 bytes on SSD
-                  </span>
-                </div>
-              </div>
-            )}
-
-            {subTab === "canary" && (
-              <div className="grid gap-2.5 text-[11px] sm:grid-cols-2">
-                <div className="rounded-lg border border-white/10 bg-white/[0.02] p-3">
-                  <div className="text-neutral-500">1. Attacker Probes Leaked Key</div>
-                  <div className="mt-1 font-semibold text-neutral-200">
-                    GET /api/canary/cny_4f9a → 403 IAM Decoy
+          <div className="mt-6 overflow-hidden rounded-xl border border-white/[0.09] bg-[#040406] p-4 font-mono text-xs">
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.div
+                key={`bento-code-${subTab}`}
+                initial={{ opacity: 0, y: 5 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -5 }}
+                transition={{ duration: 0.16 }}
+              >
+                {subTab === "mcp" && (
+                  <div className="space-y-2 text-[11px]">
+                    <div className="text-neutral-400">
+                      {`// mcp.json: AI agent never sees raw API key or root DB password`}
+                    </div>
+                    <div className="text-neutral-200">
+                      {`tool: "aegis_proxy_call" -> lease: "lse_pxy_8k2a" -> 200 OK (0 secrets in prompt)`}
+                    </div>
                   </div>
-                </div>
-                <div className="rounded-lg border border-white/25 bg-white/[0.07] p-3">
-                  <div className="text-neutral-400">2. Autonomous Defense</div>
-                  <div className="mt-1 font-semibold text-white">
-                    All Project DB Roles &amp; Proxies Severed
-                  </div>
-                </div>
-              </div>
-            )}
+                )}
 
-            {subTab === "sso" && (
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                <div className="rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2">
-                  <div className="text-neutral-500">Directory Offboarding</div>
-                  <div className="text-neutral-200">PATCH /scim/v2/Users active=false</div>
-                </div>
-                <span className="text-neutral-600">──▶</span>
-                <div className="rounded-lg border border-white/30 bg-white/[0.08] px-3 py-2">
-                  <div className="text-white">Instant Lockout</div>
-                  <div className="text-neutral-300">JWT + Refresh + PATs Purged</div>
-                </div>
-              </div>
-            )}
+                {subTab === "cli" && (
+                  <div className="space-y-2 text-[11px]">
+                    <div className="text-neutral-300">
+                      $ npx aegislease run --project api --env staging --db -- node server.js
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <span className="rounded border border-white/15 bg-white/[0.06] px-2.5 py-1 text-white">
+                        ✓ 14 secrets → child RAM
+                      </span>
+                      <span className="rounded border border-white/15 bg-white/[0.06] px-2.5 py-1 text-neutral-200">
+                        ✓ stdout [REDACTED:AEGIS]
+                      </span>
+                      <span className="rounded border border-white/10 bg-white/[0.02] px-2.5 py-1 text-neutral-400">
+                        0 bytes on SSD
+                      </span>
+                    </div>
+                  </div>
+                )}
+
+                {subTab === "canary" && (
+                  <div className="grid gap-2.5 text-[11px] sm:grid-cols-2">
+                    <div className="rounded-lg border border-white/10 bg-white/[0.02] p-3">
+                      <div className="text-neutral-500">
+                        1. Attacker Probes Leaked Key
+                      </div>
+                      <div className="mt-1 font-semibold text-neutral-200">
+                        GET /api/canary/cny_4f9a → 403 IAM Decoy
+                      </div>
+                    </div>
+                    <div className="rounded-lg border border-white/25 bg-white/[0.07] p-3">
+                      <div className="text-neutral-400">
+                        2. Autonomous Defense
+                      </div>
+                      <div className="mt-1 font-semibold text-white">
+                        All Project DB Roles &amp; Proxies Severed
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {subTab === "sso" && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <div className="rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2">
+                      <div className="text-neutral-500">
+                        Directory Offboarding
+                      </div>
+                      <div className="text-neutral-200">
+                        PATCH /scim/v2/Users active=false
+                      </div>
+                    </div>
+                    <span className="text-neutral-600">──▶</span>
+                    <div className="rounded-lg border border-white/30 bg-white/[0.08] px-3 py-2">
+                      <div className="text-white">Instant Lockout</div>
+                      <div className="text-neutral-300">
+                        JWT + Refresh + PATs Purged
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </motion.div>
+            </AnimatePresence>
           </div>
         </div>
       </SpotlightCard>

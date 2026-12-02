@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { motion } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   Check,
   Copy,
@@ -19,6 +19,7 @@ import { Navbar } from "@/components/navbar";
 import { SiteFooter } from "@/components/site-footer";
 import { LiveSqlSandbox } from "@/components/live-sql-sandbox";
 import { InteractiveHeroField, SpotlightCard } from "@/components/visual-effects";
+import { AnimatedPrice } from "@/components/motion-primitives";
 import { NoirArchitectureBento } from "@/components/noir-bento";
 import { getStoredSession } from "@/lib/api";
 
@@ -161,12 +162,19 @@ function HeroCommandWorkbench() {
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveId(tab.id)}
-                className={`rounded-lg px-3 py-1 font-mono text-[11px] font-medium transition ${
+                className={`relative z-10 rounded-lg px-3 py-1 font-mono text-[11px] font-medium transition-colors duration-200 ${
                   isSelected
-                    ? "bg-white text-neutral-950"
-                    : "text-neutral-400 hover:bg-white/[0.06] hover:text-white"
+                    ? "text-neutral-950"
+                    : "text-neutral-400 hover:text-white"
                 }`}
               >
+                {isSelected && (
+                  <motion.span
+                    layoutId="hero-cmd-pill"
+                    transition={{ type: "spring", stiffness: 440, damping: 32 }}
+                    className="absolute inset-0 -z-10 rounded-lg bg-white"
+                  />
+                )}
                 {tab.label}
               </button>
             );
@@ -195,20 +203,33 @@ function HeroCommandWorkbench() {
       <div className="overflow-x-auto px-5 py-4 font-mono text-xs sm:text-[13px]">
         <div className="flex items-center gap-3 whitespace-nowrap">
           <span className="select-none text-neutral-500">$</span>
-          <motion.span
-            key={active.id}
-            initial={{ opacity: 0, y: 4 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.2 }}
-            className="text-neutral-100"
-          >
-            {active.cmd}
-          </motion.span>
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.span
+              key={active.id}
+              initial={{ opacity: 0, y: 5 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -5 }}
+              transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+              className="text-neutral-100"
+            >
+              {active.cmd}
+            </motion.span>
+          </AnimatePresence>
         </div>
       </div>
 
-      <div className="border-t border-white/[0.06] bg-black/45 px-5 py-2.5 text-xs text-neutral-400">
-        {active.note}
+      <div className="overflow-hidden border-t border-white/[0.06] bg-black/45 px-5 py-2.5 text-xs text-neutral-400">
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={`${active.id}-note`}
+            initial={{ opacity: 0, y: 4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            transition={{ duration: 0.16 }}
+          >
+            {active.note}
+          </motion.div>
+        </AnimatePresence>
       </div>
     </div>
   );
@@ -269,6 +290,7 @@ function AnimatedLeasePipeline() {
 
 export default function LandingPage() {
   const [loggedIn, setLoggedIn] = useState(false);
+  const [homeAnnual, setHomeAnnual] = useState(true);
 
   useEffect(() => {
     setLoggedIn(Boolean(getStoredSession()));
@@ -534,7 +556,13 @@ export default function LandingPage() {
       {/* ====================================================================
           04 / WORKSPACE TIERS PREVIEW & FINAL CTA
          ==================================================================== */}
-      <section className="py-20 sm:py-24">
+      <motion.section
+        initial={{ opacity: 0, y: 24 }}
+        whileInView={{ opacity: 1, y: 0 }}
+        viewport={{ once: true, margin: "-80px" }}
+        transition={{ duration: 0.5 }}
+        className="py-20 sm:py-24"
+      >
         <div className="mx-auto max-w-6xl px-4 sm:px-6">
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
@@ -548,18 +576,70 @@ export default function LandingPage() {
                 </span>
               </h2>
             </div>
-            <Link
-              href="/pricing"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-white px-5 py-2.5 text-xs font-semibold text-neutral-950 transition hover:bg-neutral-200"
-            >
-              <span>Compare All Plans &amp; Self-Hosted</span>
-              <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="relative inline-flex items-center rounded-xl border border-white/[0.12] bg-[#08080b] p-1">
+                <button
+                  type="button"
+                  onClick={() => setHomeAnnual(false)}
+                  className={`relative z-10 rounded-lg px-3 py-1 text-xs font-semibold transition-colors ${
+                    !homeAnnual
+                      ? "text-neutral-950"
+                      : "text-neutral-400 hover:text-white"
+                  }`}
+                >
+                  {!homeAnnual && (
+                    <motion.span
+                      layoutId="home-billing-pill"
+                      transition={{
+                        type: "spring",
+                        stiffness: 440,
+                        damping: 32,
+                      }}
+                      className="absolute inset-0 -z-10 rounded-lg bg-white"
+                    />
+                  )}
+                  Monthly
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setHomeAnnual(true)}
+                  className={`relative z-10 rounded-lg px-3 py-1 text-xs font-semibold transition-colors ${
+                    homeAnnual
+                      ? "text-neutral-950"
+                      : "text-neutral-400 hover:text-white"
+                  }`}
+                >
+                  {homeAnnual && (
+                    <motion.span
+                      layoutId="home-billing-pill"
+                      transition={{
+                        type: "spring",
+                        stiffness: 440,
+                        damping: 32,
+                      }}
+                      className="absolute inset-0 -z-10 rounded-lg bg-white"
+                    />
+                  )}
+                  Annual -20%
+                </button>
+              </div>
+
+              <Link
+                href="/pricing"
+                className="group inline-flex items-center gap-1.5 rounded-xl bg-white px-5 py-2.5 text-xs font-semibold text-neutral-950 transition hover:bg-neutral-200"
+              >
+                <span>Compare All Plans &amp; Self-Hosted</span>
+                <ArrowRight className="h-3.5 w-3.5 transition-transform duration-200 group-hover:translate-x-0.5" />
+              </Link>
+            </div>
           </div>
 
           <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {HOME_TIER_PREVIEW.map((item) => {
-              const price = PLAN_PRICING[item.tier].annualMonthlyEquivalentUsd;
+              const price = homeAnnual
+                ? PLAN_PRICING[item.tier].annualMonthlyEquivalentUsd
+                : PLAN_PRICING[item.tier].monthlyUsd;
               return (
                 <Link
                   key={item.tier}
@@ -574,9 +654,9 @@ export default function LandingPage() {
                     <span className="text-sm font-semibold text-white">
                       {item.name}
                     </span>
-                    <span className="font-mono text-lg font-bold text-white tabular-nums">
-                      ${price}
-                      <span className="text-[11px] font-normal text-neutral-400">
+                    <span className="inline-flex items-baseline font-mono text-lg font-bold text-white tabular-nums">
+                      <AnimatedPrice value={price} />
+                      <span className="ml-0.5 text-[11px] font-normal text-neutral-400">
                         {price === 0 ? "" : "/mo"}
                       </span>
                     </span>
@@ -589,7 +669,7 @@ export default function LandingPage() {
             })}
           </div>
         </div>
-      </section>
+      </motion.section>
 
       <SiteFooter />
     </div>
