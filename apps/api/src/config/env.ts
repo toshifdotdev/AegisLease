@@ -99,9 +99,8 @@ export function assertProductionSecretSafety(
   if (nodeEnv !== "production") {
     return;
   }
-  // KMS envelope mode: the KEK arrives via unwrap at boot, not via env.
-  const kmsMode = Boolean(process.env.AEGIS_MASTER_KEK_ENVELOPE);
-  if (!kmsMode && values.AEGIS_MASTER_KEK === DEV_DEFAULT_MASTER_KEK) {
+  // Bootstrap resolves any KMS envelope before loading this module.
+  if (values.AEGIS_MASTER_KEK.toLowerCase() === DEV_DEFAULT_MASTER_KEK) {
     throw new Error(
       "Refusing to start: AEGIS_MASTER_KEK is the public development default. " +
         "Generate a real 256-bit KEK: node -e \"console.log(require('node:crypto').randomBytes(32).toString('hex'))\" " +
@@ -117,6 +116,9 @@ export function assertProductionSecretSafety(
 }
 
 assertProductionSecretSafety(env, process.env.NODE_ENV);
+if (process.env.NODE_ENV === "production" && !env.RESEND_API_KEY.trim()) {
+  throw new Error("Configure RESEND_API_KEY before serving production account email.");
+}
 
 if (process.env.NODE_ENV === "production" && !process.env.AEGIS_KEK_ARCHIVE) {
   console.warn(

@@ -19,7 +19,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: aegis_vault
-      POSTGRES_PASSWORD: ${VAULT_DB_PASSWORD:-aegis_vault_dev}
+      POSTGRES_PASSWORD: ${VAULT_DB_PASSWORD:?set VAULT_DB_PASSWORD}
       POSTGRES_DB: aegislease_vault
     volumes:
       - aegis_vault_pgdata:/var/lib/postgresql/data
@@ -34,7 +34,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: aegis_admin
-      POSTGRES_PASSWORD: ${SANDBOX_DB_PASSWORD:-aegis_admin_dev}
+      POSTGRES_PASSWORD: ${SANDBOX_DB_PASSWORD:?set SANDBOX_DB_PASSWORD}
       POSTGRES_DB: aegislease_sandbox
     volumes:
       - aegis_sandbox_pgdata:/var/lib/postgresql/data
@@ -63,7 +63,7 @@ services:
       target: build
     command: sh -c "npx --workspace=@aegislease/api prisma db push --skip-generate"
     environment:
-      DATABASE_URL: postgresql://aegis_vault:${VAULT_DB_PASSWORD:-aegis_vault_dev}@aegis-vault-db:5432/aegislease_vault?schema=public
+      DATABASE_URL: postgresql://aegis_vault:${VAULT_DB_PASSWORD:?set VAULT_DB_PASSWORD}@aegis-vault-db:5432/aegislease_vault?schema=public
     depends_on:
       aegis-vault-db:
         condition: service_healthy
@@ -75,16 +75,37 @@ services:
       dockerfile: apps/api/Dockerfile
     environment:
       NODE_ENV: production
-      DATABASE_URL: postgresql://aegis_vault:${VAULT_DB_PASSWORD:-aegis_vault_dev}@aegis-vault-db:5432/aegislease_vault?schema=public
-      SANDBOX_TARGET_DATABASE_URL: postgresql://aegis_admin:${SANDBOX_DB_PASSWORD:-aegis_admin_dev}@aegis-sandbox-db:5432/aegislease_sandbox
+      DATABASE_URL: postgresql://aegis_vault:${VAULT_DB_PASSWORD:?set VAULT_DB_PASSWORD}@aegis-vault-db:5432/aegislease_vault?schema=public
+      SANDBOX_TARGET_DATABASE_URL: postgresql://aegis_admin:${SANDBOX_DB_PASSWORD:?set SANDBOX_DB_PASSWORD}@aegis-sandbox-db:5432/aegislease_sandbox
       REDIS_URL: redis://aegis-redis:6379
       AEGIS_MASTER_KEK: ${AEGIS_MASTER_KEK:?set AEGIS_MASTER_KEK in your .env (64 hex chars)}
       AEGIS_KEK_VERSION: ${AEGIS_KEK_VERSION:-1}
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in your .env}
-      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:?set RESEND_API_KEY}
       AEGIS_RATE_LIMIT_FAIL_MODE: ${AEGIS_RATE_LIMIT_FAIL_MODE:-open}
       EMAIL_FROM: ${EMAIL_FROM:-AegisLease <onboarding@resend.dev>}
       APP_BASE_URL: ${APP_BASE_URL:-http://localhost:3000}
+      AEGIS_KEK_ARCHIVE: ${AEGIS_KEK_ARCHIVE:-}
+      DODO_PAYMENTS_API_KEY: ${DODO_PAYMENTS_API_KEY:-}
+      DODO_PAYMENTS_WEBHOOK_KEY: ${DODO_PAYMENTS_WEBHOOK_KEY:-}
+      DODO_PRODUCT_WARD_MONTHLY: ${DODO_PRODUCT_WARD_MONTHLY:-}
+      DODO_PRODUCT_WARD_ANNUAL: ${DODO_PRODUCT_WARD_ANNUAL:-}
+      DODO_PRODUCT_SHIELD_MONTHLY: ${DODO_PRODUCT_SHIELD_MONTHLY:-}
+      DODO_PRODUCT_SHIELD_ANNUAL: ${DODO_PRODUCT_SHIELD_ANNUAL:-}
+      DODO_PRODUCT_CITADEL_MONTHLY: ${DODO_PRODUCT_CITADEL_MONTHLY:-}
+      DODO_PRODUCT_CITADEL_ANNUAL: ${DODO_PRODUCT_CITADEL_ANNUAL:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+      MICROSOFT_CLIENT_ID: ${MICROSOFT_CLIENT_ID:-}
+      MICROSOFT_CLIENT_SECRET: ${MICROSOFT_CLIENT_SECRET:-}
+      OIDC_ISSUER: ${OIDC_ISSUER:-}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
+      OIDC_REDIRECT_URI: ${OIDC_REDIRECT_URI:-}
+      DODO_PAYMENTS_ENVIRONMENT: ${DODO_PAYMENTS_ENVIRONMENT:-test_mode}
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:4000}
       API_PORT: "4000"
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3000}
     ports:

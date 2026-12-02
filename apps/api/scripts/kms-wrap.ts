@@ -1,7 +1,5 @@
-import crypto from "node:crypto";
 import {
   readKmsConfig,
-  resolveMasterKekFromEnv,
   wrapMasterKek,
 } from "../src/modules/crypto/kms";
 
@@ -30,7 +28,7 @@ import {
  */
 
 async function main(): Promise<void> {
-  const cfg = readKmsConfig();
+  const cfg = readKmsConfig(process.env, "wrap");
   if (!cfg) {
     throw new Error(
       "Set AEGIS_KMS_PROVIDER (aws|vault) and the provider-specific env vars first"
