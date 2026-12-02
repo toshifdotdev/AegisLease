@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import type { EnvironmentName, LeaseScope } from "@aegislease/shared";
 import { API_BASE_URL, apiFetch } from "@/lib/api";
+import { NoirSelect } from "@/components/noir-select";
 import type {
   AccessRequestRecord,
   CanaryRecord,
@@ -174,51 +175,43 @@ export function JitBreakGlassView({
         </div>
 
         <div className="grid gap-3 sm:grid-cols-12">
-          <select
-            value={leaseType}
-            onChange={(e) =>
-              setLeaseType(
-                e.target.value as "POSTGRES_DYNAMIC" | "STATIC_ENV_BUNDLE"
-              )
-            }
-            className="noir-input rounded-lg px-3 py-2 text-xs sm:col-span-3"
-          >
-            <option value="POSTGRES_DYNAMIC" className="bg-black">
-              Dynamic PostgreSQL
-            </option>
-            <option value="STATIC_ENV_BUNDLE" className="bg-black">
-              Env Secret Bundle
-            </option>
-          </select>
+          <div className="sm:col-span-3">
+            <NoirSelect
+              value={leaseType}
+              onChange={(v) =>
+                setLeaseType(v as "POSTGRES_DYNAMIC" | "STATIC_ENV_BUNDLE")
+              }
+              options={[
+                { value: "POSTGRES_DYNAMIC", label: "Dynamic PostgreSQL" },
+                { value: "STATIC_ENV_BUNDLE", label: "Env Secret Bundle" },
+              ]}
+            />
+          </div>
 
-          <select
-            value={scope}
-            onChange={(e) => setScope(e.target.value as LeaseScope)}
-            className="noir-input rounded-lg px-3 py-2 text-xs sm:col-span-2"
-          >
-            <option value="READ_ONLY" className="bg-black">
-              READ_ONLY
-            </option>
-            <option value="READ_WRITE" className="bg-black">
-              READ_WRITE
-            </option>
-          </select>
+          <div className="sm:col-span-2">
+            <NoirSelect
+              mono
+              value={scope}
+              onChange={(v) => setScope(v as LeaseScope)}
+              options={[
+                { value: "READ_ONLY", label: "READ_ONLY" },
+                { value: "READ_WRITE", label: "READ_WRITE" },
+              ]}
+            />
+          </div>
 
-          <select
-            value={ttl}
-            onChange={(e) => setTtl(Number(e.target.value))}
-            className="noir-input rounded-lg px-3 py-2 text-xs sm:col-span-2"
-          >
-            <option value={900} className="bg-black">
-              15m TTL
-            </option>
-            <option value={1800} className="bg-black">
-              30m TTL
-            </option>
-            <option value={3600} className="bg-black">
-              1h TTL
-            </option>
-          </select>
+          <div className="sm:col-span-2">
+            <NoirSelect
+              mono
+              value={String(ttl)}
+              onChange={(v) => setTtl(Number(v))}
+              options={[
+                { value: "900", label: "15m TTL" },
+                { value: "1800", label: "30m TTL" },
+                { value: "3600", label: "1h TTL" },
+              ]}
+            />
+          </div>
 
           <input
             required

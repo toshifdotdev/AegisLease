@@ -13,6 +13,7 @@ import {
 import { Navbar } from "@/components/navbar";
 import { SiteFooter } from "@/components/site-footer";
 import { NoirBeamCanvas } from "@/components/visual-effects";
+import { NoirSelect } from "@/components/noir-select";
 import { apiFetch, getStoredSession } from "@/lib/api";
 
 interface CreatedBurnLink {
@@ -246,24 +247,18 @@ export default function CreateBurnLinkPage() {
                   {honeyEnabled && (
                     <div className="mt-4 grid gap-3 border-t border-white/[0.07] pt-4 sm:grid-cols-2">
                       <div>
-                        <label className="block font-mono text-[10px] uppercase tracking-wider text-neutral-400">
+                        <label className="mb-1 block font-mono text-[10px] uppercase tracking-wider text-neutral-400">
                           Protected Project
                         </label>
-                        <select
+                        <NoirSelect
+                          mono
                           value={honeyProjectId}
-                          onChange={(e) => setHoneyProjectId(e.target.value)}
-                          className="noir-input mt-1 w-full rounded-lg px-3 py-2 text-xs"
-                        >
-                          {projects.map((p) => (
-                            <option
-                              key={p.id}
-                              value={p.id}
-                              className="bg-black"
-                            >
-                              {p.name}
-                            </option>
-                          ))}
-                        </select>
+                          onChange={(val) => setHoneyProjectId(val)}
+                          options={projects.map((p) => ({
+                            value: p.id,
+                            label: p.name,
+                          }))}
+                        />
                       </div>
 
                       <label className="flex cursor-pointer items-center gap-2.5 self-end rounded-lg border border-white/10 bg-white/[0.02] px-3 py-2 text-xs text-neutral-200">

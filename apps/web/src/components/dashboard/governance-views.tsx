@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { AnimatedPrice } from "@/components/motion-primitives";
+import { NoirSelect } from "@/components/noir-select";
 import {
   CheckCircle2,
   XCircle,
@@ -493,21 +494,18 @@ export function TeamAndTokensView({
               placeholder="teammate@company.com"
               className="noir-input min-w-[180px] flex-1 rounded-lg px-3 py-2 text-xs"
             />
-            <select
-              value={inviteRole}
-              onChange={(e) => setInviteRole(e.target.value as OrgRole)}
-              className="noir-input rounded-lg px-3 py-2 text-xs"
-            >
-              <option value="ADMIN" className="bg-black">
-                ADMIN
-              </option>
-              <option value="DEVELOPER" className="bg-black">
-                DEVELOPER
-              </option>
-              <option value="READER" className="bg-black">
-                READER
-              </option>
-            </select>
+            <div className="w-36">
+              <NoirSelect
+                mono
+                value={inviteRole}
+                onChange={(v) => setInviteRole(v as OrgRole)}
+                options={[
+                  { value: "ADMIN", label: "ADMIN" },
+                  { value: "DEVELOPER", label: "DEVELOPER" },
+                  { value: "READER", label: "READER" },
+                ]}
+              />
+            </div>
             <button
               type="submit"
               className="inline-flex items-center gap-1.5 rounded-lg bg-white px-4 py-2 text-xs font-semibold text-neutral-950"
@@ -530,26 +528,20 @@ export function TeamAndTokensView({
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
-                  <select
-                    value={m.role}
-                    onChange={(e) =>
-                      handleChangeRole(m.userId, e.target.value as OrgRole)
-                    }
-                    className="noir-input rounded px-2 py-1 font-mono text-[11px]"
-                  >
-                    <option value="OWNER" className="bg-black">
-                      OWNER
-                    </option>
-                    <option value="ADMIN" className="bg-black">
-                      ADMIN
-                    </option>
-                    <option value="DEVELOPER" className="bg-black">
-                      DEVELOPER
-                    </option>
-                    <option value="READER" className="bg-black">
-                      READER
-                    </option>
-                  </select>
+                  <div className="w-32">
+                    <NoirSelect
+                      size="sm"
+                      mono
+                      value={m.role}
+                      onChange={(v) => handleChangeRole(m.userId, v as OrgRole)}
+                      options={[
+                        { value: "OWNER", label: "OWNER" },
+                        { value: "ADMIN", label: "ADMIN" },
+                        { value: "DEVELOPER", label: "DEVELOPER" },
+                        { value: "READER", label: "READER" },
+                      ]}
+                    />
+                  </div>
                   {m.role !== "OWNER" && (
                     <button
                       type="button"

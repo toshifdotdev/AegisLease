@@ -8,6 +8,7 @@
    platinum & warm titanium highlights — zero generic AI neon-mint eyebrows.
    ========================================================================== */
 :root {
+  color-scheme: dark;
   --bg-canvas: #000000;
   --bg-surface: #09090b;
   --bg-elevated: #111114;
@@ -118,6 +119,11 @@ body {
   border: 1px solid rgba(255, 255, 255, 0.11);
   color: #f4f4f6;
   transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
+}
+
+.noir-input option {
+  background-color: #0b0b0f;
+  color: #f4f4f6;
 }
 
 .noir-input::placeholder {

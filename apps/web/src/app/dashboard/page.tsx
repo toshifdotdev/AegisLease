@@ -31,6 +31,7 @@ import type {
 } from "@aegislease/shared";
 import { apiFetch, clearStoredSession, getStoredSession } from "@/lib/api";
 import { AegisLogoMark } from "@/components/aegis-logos";
+import { NoirSelect } from "@/components/noir-select";
 import { ConsoleCommandPalette } from "@/components/dashboard/command-palette";
 import {
   DriftMatrixView,
@@ -410,7 +411,7 @@ export default function DashboardPage() {
           {/* Workspace & Project Switchers */}
           <div className="space-y-2.5 rounded-xl border border-white/[0.08] bg-black/50 p-3">
             <div>
-              <div className="flex items-center justify-between font-mono text-[10px] uppercase text-neutral-500">
+              <div className="mb-1 flex items-center justify-between font-mono text-[10px] uppercase text-neutral-500">
                 <span>Workspace</span>
                 <button
                   type="button"
@@ -420,21 +421,26 @@ export default function DashboardPage() {
                   + New
                 </button>
               </div>
-              <select
+              <NoirSelect
+                size="sm"
+                ariaLabel="Select workspace"
                 value={selectedOrgId}
-                onChange={(e) => setSelectedOrgId(e.target.value)}
-                className="noir-input mt-1 w-full rounded-lg px-2.5 py-1.5 text-xs font-medium"
-              >
-                {profile.organizations.map((o) => (
-                  <option key={o.id} value={o.id} className="bg-black">
-                    {o.name} ({o.role})
-                  </option>
-                ))}
-              </select>
+                onChange={(nextId) => setSelectedOrgId(nextId)}
+                options={profile.organizations.map((o) => ({
+                  value: o.id,
+                  label: o.name,
+                  badge: o.role,
+                  sublabel: `${o.planTier} tier`,
+                }))}
+                footerAction={{
+                  label: "Create New Workspace",
+                  onClick: () => setNewOrgModal(true),
+                }}
+              />
             </div>
 
             <div>
-              <div className="flex items-center justify-between font-mono text-[10px] uppercase text-neutral-500">
+              <div className="mb-1 flex items-center justify-between font-mono text-[10px] uppercase text-neutral-500">
                 <span>Project</span>
                 <button
                   type="button"
@@ -445,17 +451,22 @@ export default function DashboardPage() {
                 </button>
               </div>
               {projects.length > 0 ? (
-                <select
+                <NoirSelect
+                  size="sm"
+                  mono
+                  ariaLabel="Select project"
                   value={selectedProjectId}
-                  onChange={(e) => setSelectedProjectId(e.target.value)}
-                  className="noir-input mt-1 w-full rounded-lg px-2.5 py-1.5 font-mono text-xs"
-                >
-                  {projects.map((p) => (
-                    <option key={p.id} value={p.id} className="bg-black">
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(nextId) => setSelectedProjectId(nextId)}
+                  options={projects.map((p) => ({
+                    value: p.id,
+                    label: p.name,
+                    sublabel: p.description || undefined,
+                  }))}
+                  footerAction={{
+                    label: "Create New Project",
+                    onClick: () => setNewProjectModal(true),
+                  }}
+                />
               ) : (
                 <button
                   type="button"

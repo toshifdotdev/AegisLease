@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import type { EnvironmentName, LeaseScope } from "@aegislease/shared";
 import { API_BASE_URL, apiFetch } from "@/lib/api";
+import { NoirSelect } from "@/components/noir-select";
 import type {
   AgentIdentityRecord,
   AgentUsageReport,
@@ -362,65 +363,53 @@ export function LeasesAndTargetsView({
 
             <div className="mt-4 grid gap-3 sm:grid-cols-2">
               <div>
-                <label className="block font-mono text-[10px] uppercase text-neutral-400">
+                <label className="mb-1 block font-mono text-[10px] uppercase text-neutral-400">
                   Privilege Scope
                 </label>
-                <select
+                <NoirSelect
+                  mono
                   value={scope}
-                  onChange={(e) => setScope(e.target.value as LeaseScope)}
-                  className="noir-input mt-1 w-full rounded-lg px-3 py-2 text-xs"
-                >
-                  <option value="READ_ONLY" className="bg-black">
-                    READ_ONLY (SELECT)
-                  </option>
-                  <option value="READ_WRITE" className="bg-black">
-                    READ_WRITE (DML)
-                  </option>
-                </select>
+                  onChange={(v) => setScope(v as LeaseScope)}
+                  options={[
+                    { value: "READ_ONLY", label: "READ_ONLY (SELECT)" },
+                    { value: "READ_WRITE", label: "READ_WRITE (DML)" },
+                  ]}
+                />
               </div>
 
               <div>
-                <label className="block font-mono text-[10px] uppercase text-neutral-400">
+                <label className="mb-1 block font-mono text-[10px] uppercase text-neutral-400">
                   Lease TTL
                 </label>
-                <select
-                  value={ttlSeconds}
-                  onChange={(e) => setTtlSeconds(Number(e.target.value))}
-                  className="noir-input mt-1 w-full rounded-lg px-3 py-2 text-xs"
-                >
-                  <option value={300} className="bg-black">
-                    5 Minutes
-                  </option>
-                  <option value={1800} className="bg-black">
-                    30 Minutes
-                  </option>
-                  <option value={3600} className="bg-black">
-                    1 Hour
-                  </option>
-                  <option value={14400} className="bg-black">
-                    4 Hours
-                  </option>
-                </select>
+                <NoirSelect
+                  value={String(ttlSeconds)}
+                  onChange={(v) => setTtlSeconds(Number(v))}
+                  options={[
+                    { value: "300", label: "5 Minutes" },
+                    { value: "1800", label: "30 Minutes" },
+                    { value: "3600", label: "1 Hour" },
+                    { value: "14400", label: "4 Hours" },
+                  ]}
+                />
               </div>
 
               <div>
-                <label className="block font-mono text-[10px] uppercase text-neutral-400">
+                <label className="mb-1 block font-mono text-[10px] uppercase text-neutral-400">
                   Database Target
                 </label>
-                <select
+                <NoirSelect
+                  mono
                   value={selectedTargetId}
-                  onChange={(e) => setSelectedTargetId(e.target.value)}
-                  className="noir-input mt-1 w-full rounded-lg px-3 py-2 text-xs"
-                >
-                  <option value="" className="bg-black">
-                    Default Sandbox / Primary
-                  </option>
-                  {targets.map((t) => (
-                    <option key={t.id} value={t.id} className="bg-black">
-                      {t.name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(v) => setSelectedTargetId(v)}
+                  options={[
+                    { value: "", label: "Default Sandbox / Primary" },
+                    ...targets.map((t) => ({
+                      value: t.id,
+                      label: t.name,
+                      badge: t.defaultSchema,
+                    })),
+                  ]}
+                />
               </div>
 
               <div>
@@ -799,25 +788,23 @@ export function AiProxyAndAgentsView({
             </div>
 
             <div>
-              <label className="block font-mono text-[10px] uppercase text-neutral-400">
+              <label className="mb-1 block font-mono text-[10px] uppercase text-neutral-400">
                 Bind to Agent Identity
               </label>
-              <select
+              <NoirSelect
+                mono
                 value={selectedAgentId}
-                onChange={(e) => setSelectedAgentId(e.target.value)}
-                className="noir-input mt-1 w-full rounded-lg px-3 py-2 text-xs"
-              >
-                <option value="" className="bg-black">
-                  Unbound / Ad-hoc
-                </option>
-                {agents
-                  .filter((a) => !a.revokedAt)
-                  .map((a) => (
-                    <option key={a.id} value={a.id} className="bg-black">
-                      {a.name}
-                    </option>
-                  ))}
-              </select>
+                onChange={(v) => setSelectedAgentId(v)}
+                options={[
+                  { value: "", label: "Unbound / Ad-hoc" },
+                  ...agents
+                    .filter((a) => !a.revokedAt)
+                    .map((a) => ({
+                      value: a.id,
+                      label: a.name,
+                    })),
+                ]}
+              />
             </div>
 
             <div className="grid grid-cols-2 gap-2">
