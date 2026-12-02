@@ -187,7 +187,7 @@ export function NoirSelect({
                   width: coords.width,
                   zIndex: 9999,
                 }}
-                className="overflow-hidden rounded-xl border border-white/[0.16] bg-[#0a0a0e]/98 shadow-[0_20px_50px_rgba(0,0,0,0.92),inset_0_1px_0_rgba(255,255,255,0.12)] backdrop-blur-2xl"
+                className="overflow-hidden rounded-xl border border-white/[0.16] bg-[#0a0a0e] shadow-[0_20px_50px_rgba(0,0,0,0.95),inset_0_1px_0_rgba(255,255,255,0.12)]"
               >
                 <div className="max-h-60 overflow-y-auto p-1">
                   {options.length === 0 ? (

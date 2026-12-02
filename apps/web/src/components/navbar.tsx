@@ -206,10 +206,10 @@ export function Navbar() {
           setHorizonX(null);
           setHoveredKey(null);
         }}
-        className={`sticky top-0 z-40 transition-colors duration-300 ${
+        className={`sticky top-0 z-50 transition-colors duration-300 ${
           scrolled
-            ? "bg-[#030305]/88 backdrop-blur-2xl"
-            : "bg-[#020204]/70 backdrop-blur-xl"
+            ? "bg-[#030305]/90 backdrop-blur-2xl"
+            : "bg-[#020204]/75 backdrop-blur-xl"
         }`}
       >
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
@@ -271,9 +271,9 @@ export function Navbar() {
                     transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
                     onMouseEnter={openPlatform}
                     onMouseLeave={scheduleClosePlatform}
-                    className="absolute left-1/2 top-full w-[520px] -translate-x-1/2 pt-2.5"
+                    className="absolute left-1/2 top-full z-50 w-[520px] -translate-x-1/2 pt-2.5"
                   >
-                    <div className="overflow-hidden rounded-2xl border border-white/[0.14] bg-[#08080c]/98 shadow-[0_28px_70px_rgba(0,0,0,0.92),inset_0_1px_0_rgba(255,255,255,0.14)] backdrop-blur-2xl">
+                    <div className="overflow-hidden rounded-2xl border border-white/[0.14] bg-[#08080c] shadow-[0_28px_70px_rgba(0,0,0,0.95),inset_0_1px_0_rgba(255,255,255,0.14)]">
                       <div className="grid grid-cols-2 gap-1.5 p-2.5">
                         {PLATFORM_ITEMS.map((item) => (
                           <Link
@@ -430,7 +430,7 @@ export function Navbar() {
               animate={{ height: "auto", opacity: 1 }}
               exit={{ height: 0, opacity: 0 }}
               transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-              className="overflow-hidden border-b border-white/[0.08] bg-[#060609]/98 backdrop-blur-2xl sm:hidden"
+              className="overflow-hidden border-b border-white/[0.08] bg-[#060609] sm:hidden"
             >
               <nav className="flex flex-col gap-1 px-4 py-3 text-xs">
                 <Link
