@@ -387,6 +387,7 @@ model Lease {
   environmentId            String
   databaseTargetId         String?
   createdByUserId          String?
+  issuedByServiceTokenId   String?
   type                     LeaseType
   scope                    LeaseScope  @default(READ_ONLY)
   status                   LeaseStatus @default(ACTIVE)
