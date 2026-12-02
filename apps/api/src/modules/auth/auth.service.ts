@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import type { Prisma } from "@prisma/client";
 import {
   PLAN_QUOTAS,
   type AcceptOrgInviteInput,
@@ -481,21 +482,27 @@ export async function createOrganization(
   });
 }
 
+async function assertSeatAvailable(tx: Prisma.TransactionClient, organizationId: string) {
+  const [organization] = await tx.$queryRaw<{ planTier: keyof typeof PLAN_QUOTAS }[]>
+    `SELECT "planTier" FROM "Organization" WHERE id = ${organizationId} FOR UPDATE`;
+  if (!organization) {
+    throw new HttpError(404, "Organization not found", "NOT_FOUND");
+  }
+  const quota = PLAN_QUOTAS[organization.planTier];
+  const seats = await tx.orgMember.count({ where: { organizationId } });
+  if (seats >= quota.maxSeats) {
+    throw new HttpError(403, `Seat limit reached for ${organization.planTier} (${quota.maxSeats} seats).`, "PLAN_QUOTA_EXCEEDED");
+  }
+}
+
 export async function addOrganizationMember(
   principal: AuthenticatedPrincipal,
   organizationId: string,
   input: AddOrgMemberInput
 ) {
-  const { organization } = await assertOrgRole(principal, organizationId, "ADMIN");
-  const quota = PLAN_QUOTAS[organization.planTier];
-
-  const seatCount = await prisma.orgMember.count({ where: { organizationId } });
-  if (seatCount >= quota.maxSeats) {
-    throw new HttpError(
-      403,
-      `Seat limit reached for ${organization.planTier} tier (${quota.maxSeats} seats max). Upgrade plan to invite more teammates.`,
-      "PLAN_QUOTA_EXCEEDED"
-    );
+  const { membership } = await assertOrgRole(principal, organizationId, "ADMIN");
+  if (input.role === "OWNER" && membership.role !== "OWNER") {
+    throw new HttpError(403, "Only an OWNER can grant OWNER access", "INSUFFICIENT_ROLE");
   }
 
   const targetUser = await prisma.user.findUnique({
@@ -522,6 +529,7 @@ export async function addOrganizationMember(
   }
 
   return prisma.$transaction(async (tx) => {
+    await assertSeatAvailable(tx, organizationId);
     const member = await tx.orgMember.create({
       data: {
         organizationId,
@@ -1230,11 +1238,8 @@ export async function removeOrgMember(
       await assertNotLastOwner(tx, organizationId);
     }
     await tx.orgMember.delete({ where: { id: target.id } });
-    // Kill every active session so removed members cannot keep operating.
-    await tx.refreshSession.updateMany({
-      where: { userId: target.userId, revokedAt: null },
-      data: { revokedAt: new Date(), revokedReason: "member-removed" },
-    });
+    // Human sessions can belong to multiple workspaces. The removed
+    // membership blocks future requests to this workspace at authorization.
     await tx.apiToken.updateMany({
       where: { id: { in: orgTokens.map((t) => t.id) }, revokedAt: null },
       data: { revokedAt: new Date() },
@@ -1248,7 +1253,6 @@ export async function removeOrgMember(
         metadata: {
           memberEmail: target.user.email,
           role: target.role,
-          revokedSessions: "all",
           revokedApiTokens: orgTokens.length,
         },
       },
@@ -1562,16 +1566,21 @@ export async function acceptOrgInvite(
   }
 
   const member = await prisma.$transaction(async (tx) => {
+    await assertSeatAvailable(tx, invite.organizationId);
+    const now = new Date();
+    const claimed = await tx.orgInvite.updateMany({
+      where: { id: invite.id, tokenHash: sha256Hex(input.token), acceptedAt: null, revokedAt: null, expiresAt: { gt: now } },
+      data: { acceptedAt: now },
+    });
+    if (claimed.count !== 1) {
+      throw new HttpError(400, "This invite is invalid, expired, or already used", "INVALID_INVITE");
+    }
     const created = await tx.orgMember.create({
       data: {
         organizationId: invite.organizationId,
         userId: principal.userId,
         role: invite.role,
       },
-    });
-    await tx.orgInvite.update({
-      where: { id: invite.id },
-      data: { acceptedAt: new Date() },
     });
     await recordAuditEvent(
       {

@@ -1,11 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { assertOrgRole, type AuthenticatedPrincipal } from "../src/modules/auth/auth.middleware";
+import { addOrganizationMember, acceptOrgInvite } from "../src/modules/auth/auth.service";
 import { recordLeaseHeartbeat } from "../src/modules/leases/lease.service";
 import { requireIsolatedDirectoryTest } from "../src/modules/auth/enterprise-directory";
 import { scimAuthenticate } from "../src/modules/scim/scim.service";
 import { assertProductionSecretSafety } from "../src/config/env";
 
 const db = vi.hoisted(() => ({
+  orgMember: { findUnique: vi.fn(), count: vi.fn(), create: vi.fn() },
+  orgInvite: { findUnique: vi.fn(), updateMany: vi.fn() },
+  $queryRaw: vi.fn(),
+  $transaction: vi.fn(),
   organization: { findUnique: vi.fn() },
   lease: { findUnique: vi.fn(), update: vi.fn() },
   scimToken: { findUnique: vi.fn(), update: vi.fn() },
@@ -38,6 +43,28 @@ describe("Machine authority and release safeguards", () => {
       await expect(assertOrgRole(machine, "workspace-a", role)).rejects.toMatchObject({ statusCode: 403 });
     }
     await expect(assertOrgRole(machine, "workspace-b", "READER")).rejects.toMatchObject({ statusCode: 403 });
+  });
+
+  it("requires an owner to add another owner directly", async () => {
+    const principal = { userId: "admin", email: "admin@example.test", name: "Admin", authType: "JWT" as const };
+    db.orgMember.findUnique.mockResolvedValue({ role: "ADMIN", organization: { id: "workspace-a" } });
+    await expect(addOrganizationMember(principal, "workspace-a", { email: "peer@example.test", role: "OWNER" }))
+      .rejects.toMatchObject({ code: "INSUFFICIENT_ROLE" });
+    expect(db.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("rechecks the current seat ceiling when an outstanding invite is accepted", async () => {
+    const principal = { userId: "invited", email: "invited@example.test", name: "Invited", authType: "JWT" as const };
+    db.orgInvite.findUnique.mockResolvedValue({
+      id: "invite", organizationId: "workspace-a", email: principal.email, expiresAt: new Date(Date.now() + 60_000),
+    });
+    db.orgMember.findUnique.mockResolvedValue(null);
+    db.$transaction.mockImplementation(async (fn) => fn(db));
+    db.$queryRaw.mockResolvedValue([{ planTier: "SPARK" }]);
+    db.orgMember.count.mockResolvedValue(1);
+    await expect(acceptOrgInvite(principal, { token: "synthetic-invite" })).rejects.toMatchObject({ code: "PLAN_QUOTA_EXCEEDED" });
+    expect(db.orgInvite.updateMany).not.toHaveBeenCalled();
+    expect(db.orgMember.create).not.toHaveBeenCalled();
   });
 
   it("accepts a heartbeat from the issuing machine", async () => {

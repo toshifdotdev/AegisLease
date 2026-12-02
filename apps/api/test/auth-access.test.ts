@@ -229,7 +229,7 @@ describe("Account & access integrity — verification, reset, 2FA, sessions, mem
       .expect(400);
   });
 
-  it("removes members, revokes their sessions and org PATs, and blocks removing yourself or the last owner", async () => {
+  it("removes workspace access and org PATs while preserving the independent account session", async () => {
     // mint a PAT for the member so we can prove revocation on removal
     const patRes = await request(app)
       .post(`/api/orgs/${orgId}/tokens`)
@@ -278,13 +278,16 @@ describe("Account & access integrity — verification, reset, 2FA, sessions, mem
       .expect(200);
     expect(removeRes.body.removed).toBe(true);
 
-    // Removed member's refresh session is dead…
-    await request(app)
+    const refreshed = await request(app)
       .post("/api/auth/refresh")
       .send({ refreshToken: memberRefresh })
-      .expect(401);
+      .expect(200);
+    await request(app)
+      .get(`/api/orgs/${orgId}/members`)
+      .set("Authorization", `Bearer ${refreshed.body.accessToken}`)
+      .expect(403);
 
-    // …and their org PAT is revoked (revocation list is O(1) in Redis).
+    // The workspace PAT is revoked.
     const patWho = await request(app)
       .get("/api/auth/me")
       .set("x-api-key", memberPat)
