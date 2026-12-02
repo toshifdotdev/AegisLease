@@ -134,14 +134,14 @@ export default function CreateBurnLinkPage() {
 
         <main className="relative z-10 mx-auto max-w-3xl px-4 py-14 sm:px-6 sm:py-20">
           <div className="mb-8">
-            <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/[0.04] px-3.5 py-1 font-mono text-[11px] text-neutral-300">
+            <div className="inline-flex items-center gap-2 rounded-md border border-white/[0.14] bg-white/[0.03] px-3 py-1.5 font-mono text-[11px] text-neutral-300">
               <Flame className="h-3.5 w-3.5 text-white" />
               <span>Atomic Redis GETDEL · Unfurl-Bot Safe</span>
             </div>
             <h1 className="mt-4 text-3xl font-semibold tracking-tight text-white sm:text-4xl">
               Send a secret{" "}
               <span className="font-display-serif font-normal italic">once</span>
-              —never leave it in chat logs.
+              , never in chat logs.
             </h1>
             <p className="mt-2 max-w-2xl text-xs leading-relaxed text-neutral-400 sm:text-sm">
               Payloads are envelope-encrypted in Redis RAM with{" "}

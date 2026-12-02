@@ -82,7 +82,9 @@ describe("Dodo Payments SaaS Billing & Signed Webhook Reconciliation", () => {
     expect(res.body.subscriptionStatus).toBe("free");
     expect(res.body.quotas.maxSeats).toBe(1);
     expect(res.body.allQuotas.WARD.maxSeats).toBe(5);
-    expect(res.body.pricing.SHIELD.monthlyUsd).toBe(79);
+    expect(res.body.pricing.WARD.annualMonthlyEquivalentUsd).toBe(19);
+    expect(res.body.pricing.SHIELD.monthlyUsd).toBe(69);
+    expect(res.body.pricing.SHIELD.annualMonthlyEquivalentUsd).toBe(59);
     expect(res.body.usage.seatsUsed).toBe(1);
     expect(res.body.hasCustomerPortal).toBe(false);
   });

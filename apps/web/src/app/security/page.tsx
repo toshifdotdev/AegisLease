@@ -14,7 +14,7 @@ import { Navbar } from "@/components/navbar";
 import { SiteFooter } from "@/components/site-footer";
 
 export const metadata: Metadata = {
-  title: "Security & Cryptographic Architecture — AegisLease",
+  title: "Security & Cryptographic Architecture | AegisLease",
   description:
     "Deep technical overview of AegisLease's per-tenant AES-256-GCM envelope vault, pg_advisory_lock dynamic PostgreSQL provisioning, Redis Lua firewall, and SHA-256 audit chain.",
 };
@@ -23,7 +23,7 @@ const PILLARS = [
   {
     icon: KeyRound,
     title: "1. Per-Tenant Two-Layer AES-256-GCM Envelope Hierarchy",
-    body: "Every organization workspace mints an isolated 256-bit Tenant Key Encryption Key (KEK), wrapped by the deployment Master KEK (or unwrapped in RAM at boot via cloud KMS / Transit auto-unseal). Each individual secret version mints a fresh 256-bit Data Encryption Key (DEK) and 96-bit IV. Rotating a tenant KEK re-wraps only the 32-byte DEK envelopes at 19,700 ops/sec—secret ciphertexts are never decrypted during rotation.",
+    body: "Every organization workspace mints an isolated 256-bit Tenant Key Encryption Key (KEK), wrapped by the deployment Master KEK (or unwrapped in RAM at boot via cloud KMS / Transit auto-unseal). Each individual secret version mints a fresh 256-bit Data Encryption Key (DEK) and 96-bit IV. Rotating a tenant KEK re-wraps only the 32-byte DEK envelopes at 19,700 ops/sec, so secret ciphertexts are never decrypted during rotation.",
     code: `Ciphertext = AES-256-GCM(DEK_vN, IV_data, Plaintext)
 WrappedDEK = AES-256-GCM(TenantKEK_org, IV_dek, DEK_vN)
 WrappedTenantKEK = AES-256-GCM(MasterKEK_root, IV_org, TenantKEK_org)`,
@@ -51,7 +51,7 @@ redis.call("INCRBY", spendKey, costPerRequestMicroUsd)`,
   {
     icon: ShieldAlert,
     title: "4. Canary Honey-Secrets, Honey-Burn Links & Session Reuse Lockout",
-    body: "Decoy cny_ URLs planted in vault bundles and armed Honey-Burn links act as zero-false-positive intrusion tripwires: any external probe receives a realistic 403 AccessDeniedException decoy while AegisLease dispatches CRITICAL alerts and triggers the Project Emergency Kill Switch. Refresh tokens enforce strict rotation family tracking—replaying a rotated token revokes every session for that user.",
+    body: "Decoy cny_ URLs planted in vault bundles and armed Honey-Burn links act as zero-false-positive intrusion tripwires: any external probe receives a realistic 403 AccessDeniedException decoy while AegisLease dispatches CRITICAL alerts and triggers the Project Emergency Kill Switch. Refresh tokens enforce strict rotation family tracking; replaying a rotated token revokes every session for that user.",
     code: `Replay Detected on Rotated RefreshSession ->
   UPDATE "RefreshSession" SET "revokedAt" = NOW(), "revokedReason" = 'token-reuse-detected'
   RECORD CRITICAL SHA-256 AUDIT EVENT ("REFRESH_TOKEN_REUSE")`,
@@ -73,7 +73,7 @@ export default function SecurityArchitecturePage() {
 
       <main className="mx-auto max-w-5xl px-4 py-16 sm:px-6 sm:py-24">
         <div className="max-w-3xl">
-          <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/[0.04] px-3.5 py-1 font-mono text-[11px] text-neutral-300">
+          <div className="inline-flex items-center gap-2 rounded-md border border-white/[0.14] bg-white/[0.03] px-3 py-1.5 font-mono text-[11px] text-neutral-300">
             <Lock className="h-3.5 w-3.5 text-white" />
             <span>ZERO-TRUST ARCHITECTURE SPECIFICATION</span>
           </div>

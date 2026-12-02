@@ -374,7 +374,7 @@ export function LiveSqlSandbox() {
                   }
                 >
                   {queryResult.allowed
-                    ? `✓ 200 OK — ${queryResult.rowCount ?? 0} ROWS RETURNED`
+                    ? `✓ 200 OK · ${queryResult.rowCount ?? 0} ROWS RETURNED`
                     : `✕ POSTGRES WIRE REJECTED [SQLSTATE ${queryResult.pgErrorCode}]`}
                 </span>
                 <span className="rounded bg-white/5 px-2 py-0.5 text-neutral-400">

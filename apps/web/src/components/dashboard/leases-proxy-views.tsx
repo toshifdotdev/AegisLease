@@ -160,7 +160,7 @@ export function LeasesAndTargetsView({
         }),
       });
       setIssuedBanner({
-        title: `Dynamic PostgreSQL Role (${res.credentials.username}) — Shown Once`,
+        title: `Dynamic PostgreSQL Role (${res.credentials.username}) · Shown Once`,
         value: res.credentials.connectionUrl,
       });
       await loadLeases();
@@ -189,7 +189,7 @@ export function LeasesAndTargetsView({
         .map(([k, v]) => `${k}=${JSON.stringify(v)}`)
         .join("\n");
       setIssuedBanner({
-        title: `Interpolated ${selectedEnv.toUpperCase()} Bundle Lease — Shown Once`,
+        title: `Interpolated ${selectedEnv.toUpperCase()} Bundle Lease · Shown Once`,
         value: formatted || "# Empty bundle",
       });
       await loadLeases();
@@ -520,7 +520,7 @@ export function LeasesAndTargetsView({
                     <td className="px-5 py-3 text-neutral-200">
                       {l.status === "ACTIVE"
                         ? formatRemaining(l.expiresAt, nowMs)
-                        : l.revocationReason ?? "—"}
+                        : l.revocationReason ?? "expired"}
                     </td>
                     <td className="px-5 py-3 text-right">
                       {l.status === "ACTIVE" && (

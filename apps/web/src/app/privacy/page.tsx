@@ -4,7 +4,7 @@ import { Navbar } from "@/components/navbar";
 import { SiteFooter } from "@/components/site-footer";
 
 export const metadata: Metadata = {
-  title: "Privacy Policy — AegisLease",
+  title: "Privacy Policy | AegisLease",
   description:
     "How AegisLease protects customer metadata, enforces per-tenant AES-256-GCM encryption, and handles authentication and billing data.",
 };
@@ -57,7 +57,7 @@ export default function PrivacyPolicyPage() {
             <p className="text-neutral-400">
               When screening passwords against known breach corpora, only the
               first 5 hexadecimal characters of the SHA-1 digest leave the
-              server—your plaintext password and full hash are never transmitted
+              server. Your plaintext password and full hash are never transmitted
               to any external service.
             </p>
           </section>
@@ -69,7 +69,7 @@ export default function PrivacyPolicyPage() {
             <p className="text-neutral-400">
               Payment card details and tax invoices are processed directly by
               Dodo Payments as Merchant of Record. AegisLease stores only your
-              workspace&apos;s customer and subscription identifiers—never raw
+              workspace&apos;s customer and subscription identifiers, never raw
               card numbers or bank credentials.
             </p>
           </section>

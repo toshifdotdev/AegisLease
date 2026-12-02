@@ -6,11 +6,11 @@ import { useRouter } from "next/navigation";
 import { ArrowRight, Check, Mail, Sparkles } from "lucide-react";
 import { ApiError, apiFetch, saveStoredSession } from "@/lib/api";
 import { AegisLogoMark } from "@/components/aegis-logos";
-import { NoirBeamCanvas } from "@/components/visual-effects";
+import { InteractiveHeroField } from "@/components/visual-effects";
 
 function GoogleMonochromeIcon() {
   return (
-    <svg viewBox="0 0 24 24" className="h-4 w-4 fill-current" aria-hidden="true">
+    <svg viewBox="0 0 24 24" className="h-3.5 w-3.5 fill-current" aria-hidden="true">
       <path d="M21.35 11.1H12v2.92h5.35c-.24 1.4-.98 2.55-2.1 3.31v2.73h3.4c1.99-1.83 3.13-4.53 3.13-7.76 0-.55-.05-1.08-.15-1.6zM12 22c2.84 0 5.23-.94 6.97-2.55l-3.4-2.73c-.94.64-2.15 1.02-3.57 1.02-2.74 0-5.07-1.85-5.9-4.35H2.58v2.82A10.49 10.49 0 0 0 12 22zM6.1 13.39A6.32 6.32 0 0 1 5.77 12c0-.49.09-.96.33-1.39V7.79H2.58A10.49 10.49 0 0 0 1.5 12c0 1.69.4 3.29 1.08 4.21l3.52-2.82zM12 6.26c1.55 0 2.94.53 4.04 1.58l3.02-3.02C17.22 3.1 14.84 2 12 2A10.49 10.49 0 0 0 2.58 7.79l3.52 2.82c.83-2.5 3.16-4.35 5.9-4.35z" />
     </svg>
   );
@@ -18,8 +18,16 @@ function GoogleMonochromeIcon() {
 
 function GitHubMonochromeIcon() {
   return (
-    <svg viewBox="0 0 24 24" className="h-4 w-4 fill-current" aria-hidden="true">
+    <svg viewBox="0 0 24 24" className="h-3.5 w-3.5 fill-current" aria-hidden="true">
       <path d="M12 1.75a10.25 10.25 0 0 0-3.24 19.97c.51.1.7-.22.7-.49v-1.73c-2.85.62-3.45-1.37-3.45-1.37-.46-1.18-1.14-1.49-1.14-1.49-.93-.64.07-.63.07-.63 1.03.07 1.57 1.06 1.57 1.06.92 1.57 2.41 1.12 3 .85.09-.66.36-1.12.65-1.38-2.28-.26-4.68-1.14-4.68-5.07 0-1.12.4-2.03 1.06-2.75-.11-.26-.46-1.3.1-2.71 0 0 .86-.28 2.82 1.05a9.8 9.8 0 0 1 5.14 0c1.96-1.33 2.82-1.05 2.82-1.05.56 1.41.21 2.45.1 2.71.66.72 1.06 1.63 1.06 2.75 0 3.94-2.4 4.8-4.69 5.06.37.32.7.94.7 1.9v2.82c0 .27.18.59.71.49A10.25 10.25 0 0 0 12 1.75z" />
+    </svg>
+  );
+}
+
+function MicrosoftMonochromeIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-3.5 w-3.5 fill-current" aria-hidden="true">
+      <path d="M2.5 2.5h9v9h-9v-9zm10 0h9v9h-9v-9zm-10 10h9v9h-9v-9zm10 0h9v9h-9v-9z" />
     </svg>
   );
 }
@@ -59,7 +67,9 @@ export default function RegisterPage() {
     return score;
   }, [password]);
 
-  const handleSocialOAuth = async (provider: "google" | "github") => {
+  const handleSocialOAuth = async (
+    provider: "google" | "github" | "microsoft"
+  ) => {
     setOauthBusy(provider);
     setError(null);
     try {
@@ -127,12 +137,12 @@ export default function RegisterPage() {
       {/* Left Noir Specification Panel */}
       <div className="relative hidden flex-col justify-between overflow-hidden border-r border-white/[0.08] bg-[#040406] p-10 lg:col-span-5 lg:flex">
         <div className="architectural-grid pointer-events-none absolute inset-0" />
-        <NoirBeamCanvas />
+        <InteractiveHeroField />
 
         <div className="relative z-10">
           <Link href="/" className="inline-flex items-center gap-2.5">
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-white/[0.04]">
-              <AegisLogoMark className="h-5 w-5" />
+            <span className="flex h-7 w-7 items-center justify-center rounded-md border border-white/15 bg-white/[0.04]">
+              <AegisLogoMark className="h-4 w-4" />
             </span>
             <span className="text-sm font-semibold tracking-tight text-white">
               AegisLease
@@ -176,8 +186,8 @@ export default function RegisterPage() {
             href="/"
             className="mb-8 inline-flex items-center gap-2.5 lg:hidden"
           >
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-white/[0.04]">
-              <AegisLogoMark className="h-5 w-5" />
+            <span className="flex h-7 w-7 items-center justify-center rounded-md border border-white/15 bg-white/[0.04]">
+              <AegisLogoMark className="h-4 w-4" />
             </span>
             <span className="text-sm font-semibold text-white">AegisLease</span>
           </Link>
@@ -187,7 +197,7 @@ export default function RegisterPage() {
               <div className="mb-5 flex items-center gap-2 rounded-xl border border-white/20 bg-white/[0.05] px-3.5 py-2.5 text-xs text-neutral-200">
                 <Mail className="h-4 w-4 shrink-0 text-white" />
                 <span>
-                  Workspace invitation detected — you&apos;ll join automatically
+                  Workspace invitation detected. You will join automatically
                   upon registration.
                 </span>
               </div>
@@ -198,7 +208,7 @@ export default function RegisterPage() {
                 <Sparkles className="h-4 w-4 shrink-0 text-white" />
                 <span>
                   Creating workspace for <strong>{selectedPlan}</strong> (
-                  {selectedInterval}) — checkout opens right after signup.
+                  {selectedInterval}). Checkout opens right after signup.
                 </span>
               </div>
             )}
@@ -212,29 +222,35 @@ export default function RegisterPage() {
             </p>
 
             {/* Quick OAuth Signup */}
-            <div className="mt-5 grid grid-cols-2 gap-2.5">
+            <div className="mt-5 grid grid-cols-3 gap-2">
               <button
                 type="button"
                 disabled={oauthBusy !== null}
                 onClick={() => handleSocialOAuth("google")}
-                className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/[0.12] bg-white/[0.04] px-3 py-2.5 text-xs font-medium text-white transition hover:border-white/25 hover:bg-white/[0.08] disabled:opacity-50"
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/[0.12] bg-white/[0.04] px-2.5 py-2.5 text-xs font-medium text-white transition hover:border-white/25 hover:bg-white/[0.08] disabled:opacity-50"
               >
                 <GoogleMonochromeIcon />
-                <span>
-                  {oauthBusy === "google" ? "Connecting..." : "Google"}
-                </span>
+                <span>Google</span>
               </button>
 
               <button
                 type="button"
                 disabled={oauthBusy !== null}
                 onClick={() => handleSocialOAuth("github")}
-                className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/[0.12] bg-white/[0.04] px-3 py-2.5 text-xs font-medium text-white transition hover:border-white/25 hover:bg-white/[0.08] disabled:opacity-50"
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/[0.12] bg-white/[0.04] px-2.5 py-2.5 text-xs font-medium text-white transition hover:border-white/25 hover:bg-white/[0.08] disabled:opacity-50"
               >
                 <GitHubMonochromeIcon />
-                <span>
-                  {oauthBusy === "github" ? "Connecting..." : "GitHub"}
-                </span>
+                <span>GitHub</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={oauthBusy !== null}
+                onClick={() => handleSocialOAuth("microsoft")}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/[0.12] bg-white/[0.04] px-2.5 py-2.5 text-xs font-medium text-white transition hover:border-white/25 hover:bg-white/[0.08] disabled:opacity-50"
+              >
+                <MicrosoftMonochromeIcon />
+                <span>Microsoft</span>
               </button>
             </div>
 

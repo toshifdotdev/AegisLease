@@ -221,7 +221,7 @@ export function AuditAndSiemView({
                 <XCircle className="h-4 w-4 text-rose-400" />
               )}
               {report.valid
-                ? `MATHEMATICALLY VERIFIED — ${report.totalEntries} HASH-CHAINED BLOCKS`
+                ? `MATHEMATICALLY VERIFIED · ${report.totalEntries} HASH-CHAINED BLOCKS`
                 : `INTEGRITY FAILURE AT SEQUENCE #${report.brokenAtSequence} (${report.reason})`}
             </span>
             <span className="text-[11px] opacity-80">
@@ -349,7 +349,7 @@ export function TeamAndTokensView({
         body: JSON.stringify({ token: acceptToken.trim() }),
       });
       setAcceptToken("");
-      notify("ok", "Invitation accepted — reload console to switch workspace");
+      notify("ok", "Invitation accepted. Reload console to switch workspace.");
     } catch (err) {
       notify("err", (err as Error).message);
     }
@@ -459,7 +459,7 @@ export function TeamAndTokensView({
         <div className="specular-card rounded-2xl border border-white/30 bg-[#08080b] p-5">
           <div className="flex items-center justify-between">
             <span className="font-mono text-xs font-semibold text-white">
-              {mintedRawToken.label} — Copy Now (Never Stored in Plaintext)
+              {mintedRawToken.label} · Copy Now (Never Stored in Plaintext)
             </span>
             <button
               type="button"
@@ -1286,7 +1286,7 @@ export function BillingAndQuotasView({
             <div className="flex items-center gap-2.5">
               <CreditCard className="h-4 w-4 text-white" />
               <h3 className="text-base font-semibold text-white">
-                {summary.organizationName} — {summary.planTier} Plan
+                {summary.organizationName} · {summary.planTier} Plan
               </h3>
               <span className="rounded-full border border-white/15 bg-white/[0.06] px-2.5 py-0.5 font-mono text-[10px] uppercase text-neutral-200">
                 {summary.subscriptionStatus}
@@ -1472,7 +1472,7 @@ export function BillingAndQuotasView({
                     <Check className="h-3.5 w-3.5 text-white" />
                     <span>
                       AI Proxy Firewall &amp; MCP:{" "}
-                      {q.allowScopedProxy ? "Included" : "—"}
+                      {q.allowScopedProxy ? "Included" : "None"}
                     </span>
                   </li>
                   <li className="flex items-center gap-2">

@@ -446,7 +446,7 @@ export function VaultExplorerView({
               <code className="font-mono text-neutral-200">
                 npx aegislease run
               </code>{" "}
-              bundles—never mutating shared team values.
+              bundles without mutating shared team values.
             </p>
           </div>
 

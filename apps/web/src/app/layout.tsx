@@ -27,9 +27,9 @@ const instrumentSerif = Instrument_Serif({
 });
 
 export const metadata: Metadata = {
-  title: "AegisLease — Ephemeral Database & Secret Lease Infrastructure",
+  title: "AegisLease | Ephemeral Database & Secret Lease Broker",
   description:
-    "Two-layer AES-256-GCM envelope encryption, dynamic short-lived PostgreSQL roles, and RAM-only secret injection.",
+    "Per-tenant AES-256-GCM secret vault, dynamic short-lived PostgreSQL roles, spend-capped AI API proxy, and RAM-only CLI injection.",
 };
 
 export default function RootLayout({

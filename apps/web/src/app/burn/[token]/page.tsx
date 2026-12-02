@@ -190,14 +190,14 @@ export default function ConsumeBurnLinkPage() {
 
               <p className="font-mono text-[11px] text-neutral-500">
                 Save this payload before closing the tab. Reloading this URL
-                returns HTTP 410 Gone—zero copies remain on server storage.
+                returns HTTP 410 Gone, and zero copies remain on server storage.
               </p>
             </div>
           ) : goneError ? (
             <div className="space-y-4 py-4 text-center">
               <AlertTriangle className="mx-auto h-8 w-8 text-neutral-300" />
               <h2 className="text-xl font-semibold text-white">
-                410 Gone — Ciphertext Shredded
+                410 Gone · Ciphertext Shredded
               </h2>
               <p className="mx-auto max-w-md text-xs leading-relaxed text-neutral-400">
                 {goneError}

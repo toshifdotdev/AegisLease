@@ -211,7 +211,7 @@ export default function DashboardPage() {
     if (checkout === "return") {
       notify(
         "ok",
-        "Returned from Dodo Checkout — subscription activates upon signed webhook delivery"
+        "Returned from Dodo Checkout. Subscription activates upon signed webhook delivery."
       );
     }
   }, [notify]);
@@ -326,7 +326,7 @@ export default function DashboardPage() {
       setKillSwitchModal(false);
       notify(
         "ok",
-        `Emergency Kill Switch executed — severed ${res.revokedCount} active leases & proxy tokens`
+        `Emergency Kill Switch executed: severed ${res.revokedCount} active leases & proxy tokens`
       );
     } catch (err) {
       notify("err", (err as Error).message);

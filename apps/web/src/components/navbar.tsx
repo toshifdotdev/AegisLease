@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { Menu, X } from "lucide-react";
 import { getStoredSession } from "@/lib/api";
 import { AegisLogoMark } from "@/components/aegis-logos";
 
@@ -14,31 +15,36 @@ const NAV_LINKS = [
   { href: "/pricing", label: "Pricing" },
 ] as const;
 
+/**
+ * Full-bleed architectural 1px hairline header (zero floating capsule tube)
+ * with responsive navigation visible across split-pane & mobile viewports.
+ */
 export function Navbar() {
   const pathname = usePathname();
   const [loggedIn, setLoggedIn] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   useEffect(() => {
     setLoggedIn(Boolean(getStoredSession()));
   }, []);
 
   return (
-    <div className="sticky top-4 z-40 px-4 sm:px-6">
-      <header className="mx-auto flex h-14 max-w-6xl items-center justify-between rounded-full border border-white/[0.11] bg-[#050507]/82 px-4 shadow-[0_16px_40px_rgba(0,0,0,0.84),inset_0_1px_0_rgba(255,255,255,0.14)] backdrop-blur-xl sm:px-5">
+    <header className="sticky top-0 z-40 border-b border-white/[0.08] bg-black/80 backdrop-blur-xl">
+      <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4 sm:px-6">
         <div className="flex items-center gap-6">
           <Link
             href="/"
             className="group flex items-center gap-2.5 focus:outline-none"
           >
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-white/[0.04] shadow-inner transition group-hover:border-white/30 group-hover:bg-white/[0.08]">
-              <AegisLogoMark className="h-5 w-5" />
+            <span className="flex h-7 w-7 items-center justify-center rounded-md border border-white/15 bg-white/[0.04] transition group-hover:border-white/30 group-hover:bg-white/[0.08]">
+              <AegisLogoMark className="h-4 w-4" />
             </span>
             <span className="text-sm font-semibold tracking-tight text-white">
               AegisLease
             </span>
           </Link>
 
-          <nav className="hidden items-center gap-1 text-xs md:flex">
+          <nav className="hidden items-center gap-0.5 text-xs sm:flex">
             {NAV_LINKS.map((item) => {
               const active =
                 item.href !== "/#sandbox" && pathname === item.href;
@@ -46,10 +52,10 @@ export function Navbar() {
                 <Link
                   key={item.href}
                   href={item.href}
-                  className={`rounded-full px-3.5 py-1.5 transition ${
+                  className={`rounded-md px-3 py-1.5 transition ${
                     active
-                      ? "bg-white/[0.09] font-medium text-white"
-                      : "text-neutral-400 hover:bg-white/[0.06] hover:text-white"
+                      ? "bg-white/[0.08] font-medium text-white"
+                      : "text-neutral-400 hover:bg-white/[0.04] hover:text-white"
                   }`}
                 >
                   {item.label}
@@ -63,28 +69,54 @@ export function Navbar() {
           {loggedIn ? (
             <Link
               href="/dashboard"
-              className="rounded-full bg-white px-4 py-1.5 text-xs font-semibold text-neutral-950 shadow-[0_0_20px_rgba(255,255,255,0.16)] transition hover:bg-neutral-200"
+              className="rounded-lg bg-white px-3.5 py-1.5 text-xs font-semibold text-neutral-950 transition hover:bg-neutral-200"
             >
-              Open Console →
+              Console →
             </Link>
           ) : (
             <>
               <Link
                 href="/login"
-                className="rounded-full px-3.5 py-1.5 text-xs font-medium text-neutral-300 transition hover:bg-white/[0.06] hover:text-white"
+                className="rounded-lg px-3 py-1.5 text-xs font-medium text-neutral-300 transition hover:bg-white/[0.05] hover:text-white"
               >
                 Sign in
               </Link>
               <Link
                 href="/register"
-                className="rounded-full bg-white px-4 py-1.5 text-xs font-semibold text-neutral-950 shadow-[0_0_24px_rgba(255,255,255,0.18)] transition hover:bg-neutral-200"
+                className="rounded-lg bg-white px-3.5 py-1.5 text-xs font-semibold text-neutral-950 transition hover:bg-neutral-200"
               >
-                Get started →
+                Get started
               </Link>
             </>
           )}
+
+          <button
+            type="button"
+            aria-label="Toggle navigation menu"
+            onClick={() => setMenuOpen((v) => !v)}
+            className="rounded-lg border border-white/10 p-1.5 text-neutral-300 transition hover:text-white sm:hidden"
+          >
+            {menuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+          </button>
         </div>
-      </header>
-    </div>
+      </div>
+
+      {menuOpen && (
+        <div className="border-t border-white/[0.07] bg-[#050507] px-4 py-3 sm:hidden">
+          <nav className="flex flex-col space-y-1 text-xs">
+            {NAV_LINKS.map((item) => (
+              <Link
+                key={item.href}
+                href={item.href}
+                onClick={() => setMenuOpen(false)}
+                className="rounded-lg px-3 py-2 text-neutral-300 transition hover:bg-white/[0.06] hover:text-white"
+              >
+                {item.label}
+              </Link>
+            ))}
+          </nav>
+        </div>
+      )}
+    </header>
   );
 }

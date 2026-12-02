@@ -48,11 +48,13 @@ const EnvSchema = z.object({
   OIDC_CLIENT_ID: z.string().default(""),
   OIDC_CLIENT_SECRET: z.string().default(""),
   OIDC_REDIRECT_URI: z.string().default(""),
-  // ── Social OAuth 2.0 Sign-In (Google & GitHub, all tiers) ─────────────────
+  // ── Social OAuth 2.0 Sign-In (Google, GitHub & Microsoft, all tiers) ──────
   GOOGLE_CLIENT_ID: z.string().default(""),
   GOOGLE_CLIENT_SECRET: z.string().default(""),
   GITHUB_CLIENT_ID: z.string().default(""),
   GITHUB_CLIENT_SECRET: z.string().default(""),
+  MICROSOFT_CLIENT_ID: z.string().default(""),
+  MICROSOFT_CLIENT_SECRET: z.string().default(""),
   // ── KMS-wrapped Master KEK (optional "auto-unseal") ───────────────────────
   // AEGIS_KMS_PROVIDER: "" (env-var mode) | "aws" | "vault".
   // When set, AEGIS_MASTER_KEK is unwrapped at boot from

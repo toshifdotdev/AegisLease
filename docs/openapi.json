@@ -721,6 +721,70 @@
         }
       }
     },
+    "/api/auth/oauth/{provider}": {
+      "get": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Initiate PKCE S256 OAuth 2.0 sign-in (Google, GitHub, Microsoft)",
+        "security": [],
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "google",
+                "github",
+                "microsoft"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Redirects to identity provider authorization endpoint"
+          },
+          "503": {
+            "description": "OAUTH_NOT_CONFIGURED"
+          }
+        }
+      }
+    },
+    "/api/auth/oauth/{provider}/callback": {
+      "get": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Complete PKCE OAuth 2.0 authorization code callback",
+        "security": [],
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "google",
+                "github",
+                "microsoft"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Redirects to /oidc-complete#ticket=<one_time_ticket>"
+          },
+          "401": {
+            "description": "Invalid or replayed OAuth state"
+          }
+        }
+      }
+    },
     "/api/orgs/{orgId}/members": {
       "post": {
         "tags": [

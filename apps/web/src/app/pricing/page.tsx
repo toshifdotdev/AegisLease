@@ -2,11 +2,11 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { Check, Minus, ChevronDown, ChevronUp } from "lucide-react";
+import { Check, Minus, ChevronDown, ChevronUp, Server } from "lucide-react";
 import { PLAN_PRICING, PLAN_QUOTAS, type PlanTier } from "@aegislease/shared";
 import { Navbar } from "@/components/navbar";
 import { SiteFooter } from "@/components/site-footer";
-import { NoirBeamCanvas } from "@/components/visual-effects";
+import { InteractiveHeroField } from "@/components/visual-effects";
 import { getStoredSession } from "@/lib/api";
 
 const TIERS: Array<{
@@ -22,7 +22,7 @@ const TIERS: Array<{
     features: [
       `${PLAN_QUOTAS.SPARK.maxProjects} encrypted projects (${PLAN_QUOTAS.SPARK.maxSecretsPerProject} secrets/project)`,
       `${PLAN_QUOTAS.SPARK.maxDbTargets} dynamic PostgreSQL target (up to 1h TTL)`,
-      "Google & GitHub OAuth + TOTP 2FA",
+      "Google, GitHub & Microsoft OAuth + TOTP 2FA",
       "RAM-only CLI + [REDACTED:AEGIS] stdout scrubbing",
       "Bot-safe Redis GETDEL burn-after-reading links",
       "Per-tenant SHA-256 hash-chained audit ledger",
@@ -111,7 +111,7 @@ const MATRIX_ROWS: Array<{
     citadel: "7 days",
   },
   {
-    feature: "Google & GitHub OAuth + TOTP 2FA",
+    feature: "Google, GitHub & Microsoft OAuth + 2FA",
     spark: true,
     ward: true,
     shield: true,
@@ -208,8 +208,8 @@ const CATEGORY_COMPARISON = [
   },
   {
     capability: "15-Engineer Team Cost (Dynamic DB + KEK)",
-    aegis: "$79 / mo flat",
-    staticVaults: "$270–$320+ / mo",
+    aegis: "$59 / mo (annual)",
+    staticVaults: "$270 to $320+ / mo",
     pamGateways: "$1,050+ / mo",
   },
 ] as const;
@@ -217,19 +217,19 @@ const CATEGORY_COMPARISON = [
 const FAQS = [
   {
     q: "Why does AegisLease charge flat workspace tiers instead of per-seat pricing?",
-    a: "Per-seat pricing penalizes security adoption—teams avoid inviting contractors or junior engineers to save seat fees and fall back to sharing credentials over chat. Flat workspace allocations give your whole team RBAC, 2FA, and audit visibility at one predictable monthly number.",
+    a: "Per-seat pricing penalizes security adoption: teams avoid inviting contractors or junior engineers to save seat fees and fall back to sharing credentials over chat. Flat workspace allocations give your whole team RBAC, 2FA, and audit visibility at one predictable monthly number.",
   },
   {
-    q: "Are Google & GitHub sign-in available on the free Spark tier, or only Enterprise SSO?",
-    a: "Google OAuth, GitHub OAuth, email/password, and RFC 6238 TOTP two-factor authentication are included free on every tier, including Spark. Custom corporate SAML 2.0 Identity Providers, dedicated OIDC federation, and automated SCIM 2.0 lifecycle provisioning are gated to the Citadel enterprise plan.",
+    q: "Are Google, GitHub, and Microsoft sign-in available on the free Spark tier?",
+    a: "Yes. Google OAuth, GitHub OAuth, Microsoft OAuth, email/password, and RFC 6238 TOTP two-factor authentication are included free on every tier, including Spark. Custom corporate SAML 2.0 Identity Providers, dedicated OIDC federation, and automated SCIM 2.0 lifecycle provisioning are gated to the Citadel plan.",
   },
   {
-    q: "What happens to running applications if I cancel or downgrade my subscription?",
-    a: "Subscriptions are processed through Dodo Payments (Merchant of Record). If a renewal fails, your workspace enters a past-due retry grace period without dropping active production leases. Only upon final cancellation or expiration does the workspace revert to Spark quotas.",
+    q: "Can we deploy AegisLease inside our own AWS, GCP, or Kubernetes VPC?",
+    a: "Yes. Our Sovereign Self-Hosted deployment option ships with a production Kubernetes Helm chart (StatefulSets, PodDisruptionBudget, rolling zero-downtime migrations), hardened non-root Docker Compose images, and BYO Cloud KMS or Transit auto-unseal.",
   },
   {
     q: "How do micro-USD AI spend caps work without inspecting prompt contents?",
-    a: "Each scoped proxy lease stores an estimated cost-per-request and total budget in micro-USD inside Redis. A single-threaded Lua script checks and increments projected spend atomically in 0.38ms before forwarding the upstream call—blocking runaway agent loops with 429 SPEND_CAP_EXCEEDED.",
+    a: "Each scoped proxy lease stores an estimated cost-per-request and total budget in micro-USD inside Redis. A single-threaded Lua script checks and increments projected spend atomically in 0.38ms before forwarding the upstream call, blocking runaway agent loops with 429 SPEND_CAP_EXCEEDED.",
   },
 ];
 
@@ -248,7 +248,7 @@ export default function PricingPage() {
 
       <section className="relative overflow-hidden border-b border-line pb-20 pt-16 sm:pb-24 sm:pt-20">
         <div className="architectural-grid pointer-events-none absolute inset-0" />
-        <NoirBeamCanvas />
+        <InteractiveHeroField />
 
         <div className="relative mx-auto max-w-6xl px-4 sm:px-6">
           <div className="flex flex-wrap items-end justify-between gap-6">
@@ -264,16 +264,16 @@ export default function PricingPage() {
               </h1>
               <p className="mt-3 text-sm leading-relaxed text-neutral-400">
                 Every tier includes dynamic PostgreSQL role provisioning,
-                Google &amp; GitHub OAuth, RAM-only CLI injection, and
-                per-tenant SHA-256 audit chains.
+                Google, GitHub &amp; Microsoft OAuth, RAM-only CLI injection,
+                and per-tenant SHA-256 audit chains.
               </p>
             </div>
 
-            <div className="inline-flex items-center rounded-full border border-white/15 bg-[#09090b] p-1">
+            <div className="inline-flex items-center rounded-xl border border-white/15 bg-[#09090b] p-1">
               <button
                 type="button"
                 onClick={() => setAnnual(false)}
-                className={`rounded-full px-4 py-1.5 text-xs font-semibold transition ${
+                className={`rounded-lg px-4 py-1.5 text-xs font-semibold transition ${
                   !annual
                     ? "bg-white text-neutral-950"
                     : "text-neutral-400 hover:text-white"
@@ -284,7 +284,7 @@ export default function PricingPage() {
               <button
                 type="button"
                 onClick={() => setAnnual(true)}
-                className={`flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold transition ${
+                className={`flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-xs font-semibold transition ${
                   annual
                     ? "bg-white text-neutral-950"
                     : "text-neutral-400 hover:text-white"
@@ -292,19 +292,19 @@ export default function PricingPage() {
               >
                 <span>Annual</span>
                 <span
-                  className={`rounded-full px-1.5 py-0.5 font-mono text-[9px] font-bold ${
+                  className={`rounded px-1.5 py-0.5 font-mono text-[9px] font-bold ${
                     annual
                       ? "bg-neutral-950 text-white"
                       : "bg-white/15 text-neutral-200"
                   }`}
                 >
-                  Save 18%
+                  -20%
                 </span>
               </button>
             </div>
           </div>
 
-          {/* 4 Tier Cards */}
+          {/* 4 Cloud SaaS Tier Cards */}
           <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
             {TIERS.map((t) => {
               const pricing = PLAN_PRICING[t.tier];
@@ -336,7 +336,7 @@ export default function PricingPage() {
                         {t.name}
                       </span>
                       {t.badge && (
-                        <span className="rounded-full bg-white px-2.5 py-0.5 font-mono text-[10px] font-bold text-neutral-950">
+                        <span className="rounded-md bg-white px-2 py-0.5 font-mono text-[10px] font-bold text-neutral-950">
                           {t.badge}
                         </span>
                       )}
@@ -389,6 +389,33 @@ export default function PricingPage() {
                 </div>
               );
             })}
+          </div>
+
+          {/* 5th Plan: Sovereign Self-Hosted VPC / Kubernetes Cluster */}
+          <div className="specular-card mt-6 flex flex-col justify-between gap-6 rounded-2xl border border-white/[0.14] bg-[#07070a] p-6 sm:flex-row sm:items-center sm:p-8">
+            <div className="space-y-2">
+              <div className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-wider text-neutral-300">
+                <Server className="h-3.5 w-3.5 text-white" />
+                <span>Sovereign Self-Hosted &amp; Dedicated VPC</span>
+              </div>
+              <h2 className="text-xl font-semibold text-white">
+                Run AegisLease inside your own Kubernetes cluster or air-gapped VPC
+              </h2>
+              <p className="max-w-2xl text-xs leading-relaxed text-neutral-400 sm:text-sm">
+                Deploy with our official Helm chart (<code className="font-mono text-neutral-200">charts/aegislease</code>)
+                or hardened multi-stage Docker images, bring your own root KMS
+                key, and keep 100% of vault ciphertexts and database network
+                routes inside your private perimeter.
+              </p>
+            </div>
+            <div className="flex shrink-0 flex-wrap gap-3">
+              <Link
+                href="/docs"
+                className="rounded-xl border border-white/15 bg-white/[0.05] px-5 py-2.5 text-xs font-semibold text-white transition hover:bg-white hover:text-black"
+              >
+                Self-Host Deployment Docs →
+              </Link>
+            </div>
           </div>
         </div>
       </section>

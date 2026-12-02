@@ -7,7 +7,7 @@ import { SiteFooter } from "@/components/site-footer";
 import { API_BASE_URL } from "@/lib/api";
 
 export const metadata: Metadata = {
-  title: "Developer Documentation — CLI, SDK & MCP Server | AegisLease",
+  title: "Developer Documentation: CLI, SDK & MCP Server | AegisLease",
   description:
     "Quickstart guide and technical reference for @aegislease/cli, @aegislease/sdk, @aegislease/mcp-server, CI/CD service tokens, and the OpenAPI 3.1 REST API.",
 };
@@ -185,7 +185,7 @@ await aegis.revokeLease(lease.lease.id);`}
               <p className="text-xs leading-relaxed text-neutral-400 sm:text-sm">
                 Expose <code className="font-mono text-white">aegis_lease_database</code>,{" "}
                 <code className="font-mono text-white">aegis_list_secret_keys</code>{" "}
-                (metadata only—never plaintext values), and{" "}
+                (metadata only, never plaintext values), and{" "}
                 <code className="font-mono text-white">aegis_proxy_call</code> over
                 stdio or hosted <code className="font-mono">POST /api/mcp</code>:
               </p>
@@ -216,7 +216,7 @@ await aegis.revokeLease(lease.lease.id);`}
               <p className="text-xs leading-relaxed text-neutral-400 sm:text-sm">
                 Mint <code className="font-mono text-neutral-200">agl_st_...</code>{" "}
                 machine tokens locked strictly to one project, one environment,
-                and read-only privileges—so a compromised build runner in{" "}
+                and read-only privileges, so a compromised build runner in{" "}
                 <code className="font-mono">staging</code> can never read{" "}
                 <code className="font-mono">prod</code> or mutate vault secrets.
               </p>

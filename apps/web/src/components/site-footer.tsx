@@ -9,8 +9,8 @@ export function SiteFooter() {
         <div className="grid gap-10 pb-10 sm:grid-cols-2 lg:grid-cols-5">
           <div className="lg:col-span-2">
             <Link href="/" className="inline-flex items-center gap-2.5">
-              <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-white/[0.04]">
-                <AegisLogoMark className="h-5 w-5" />
+              <span className="flex h-7 w-7 items-center justify-center rounded-md border border-white/15 bg-white/[0.04]">
+                <AegisLogoMark className="h-4 w-4" />
               </span>
               <span className="text-sm font-semibold tracking-tight text-white">
                 AegisLease
@@ -18,12 +18,8 @@ export function SiteFooter() {
             </Link>
             <p className="mt-3 max-w-sm text-xs leading-relaxed text-neutral-400">
               Zero-trust secret vault, dynamic PostgreSQL role broker, and
-              spend-capped AI API firewall engineered around ephemeral leases.
+              spend-capped AI API proxy built around short-lived credentials.
             </p>
-            <div className="mt-4 inline-flex items-center gap-2 rounded-full border border-white/[0.09] bg-white/[0.02] px-3 py-1 font-mono text-[11px] text-neutral-400">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-              <span>All cryptographic subsystems nominal</span>
-            </div>
           </div>
 
           <div>
@@ -106,7 +102,15 @@ export function SiteFooter() {
 
         <div className="flex flex-wrap items-center justify-between gap-4 border-t border-white/[0.07] pt-6 font-mono text-[11px] text-neutral-500">
           <span>© {new Date().getFullYear()} AegisLease. All rights reserved.</span>
-          <span>AES-256-GCM · SHA-256 Ledger · Zero Standing Privileges</span>
+          <div className="flex items-center gap-4">
+            <Link href="/docs#openapi" className="transition hover:text-neutral-300">
+              OpenAPI 3.1
+            </Link>
+            <span>·</span>
+            <Link href="/security" className="transition hover:text-neutral-300">
+              AES-256-GCM Vault
+            </Link>
+          </div>
         </div>
       </div>
     </footer>

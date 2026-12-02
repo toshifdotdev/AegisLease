@@ -4,7 +4,7 @@ import { Navbar } from "@/components/navbar";
 import { SiteFooter } from "@/components/site-footer";
 
 export const metadata: Metadata = {
-  title: "Terms of Service — AegisLease",
+  title: "Terms of Service | AegisLease",
   description:
     "Terms of Service governing use of the AegisLease secret vault, dynamic database broker, API proxy, and SaaS workspaces.",
 };

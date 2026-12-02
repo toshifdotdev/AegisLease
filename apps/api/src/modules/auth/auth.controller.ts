@@ -317,7 +317,9 @@ export async function handleOidcCallbackPost(req: Request, res: Response) {
 }
 
 export async function handleSocialOAuthAuthorize(req: Request, res: Response) {
-  const provider = z.enum(["google", "github"]).parse(req.params.provider);
+  const provider = z
+    .enum(["google", "github", "microsoft"])
+    .parse(req.params.provider);
   const { format } = z
     .object({ format: z.enum(["redirect", "json"]).default("redirect") })
     .parse(req.query);
@@ -330,7 +332,9 @@ export async function handleSocialOAuthAuthorize(req: Request, res: Response) {
 }
 
 export async function handleSocialOAuthCallback(req: Request, res: Response) {
-  const provider = z.enum(["google", "github"]).parse(req.params.provider);
+  const provider = z
+    .enum(["google", "github", "microsoft"])
+    .parse(req.params.provider);
   const query = z
     .object({
       code: z.string().min(1).optional(),

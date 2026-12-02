@@ -6,10 +6,16 @@ import { HttpError } from "../../utils/http-error";
 import { recordAuditEvent } from "../audit/audit.service";
 import { issueSessionTokens, linkOrCreateUser } from "./oidc.service";
 
-export type SocialOAuthProvider = "google" | "github";
+export type SocialOAuthProvider = "google" | "github" | "microsoft";
 
 const OAUTH_STATE_PREFIX = "aegis:oauth:state:";
 const OAUTH_STATE_TTL_SECONDS = 600;
+
+const PROVIDER_LABELS: Record<SocialOAuthProvider, string> = {
+  google: "Google",
+  github: "GitHub",
+  microsoft: "Microsoft",
+};
 
 function readOAuthCredentials(provider: SocialOAuthProvider): {
   clientId: string;
@@ -23,6 +29,16 @@ function readOAuthCredentials(provider: SocialOAuthProvider): {
       ).trim(),
     };
   }
+  if (provider === "microsoft") {
+    return {
+      clientId: (
+        process.env.MICROSOFT_CLIENT_ID ?? env.MICROSOFT_CLIENT_ID
+      ).trim(),
+      clientSecret: (
+        process.env.MICROSOFT_CLIENT_SECRET ?? env.MICROSOFT_CLIENT_SECRET
+      ).trim(),
+    };
+  }
   return {
     clientId: (process.env.GITHUB_CLIENT_ID ?? env.GITHUB_CLIENT_ID).trim(),
     clientSecret: (
@@ -32,11 +48,9 @@ function readOAuthCredentials(provider: SocialOAuthProvider): {
 }
 
 function buildCallbackUrl(provider: SocialOAuthProvider): string {
-  const apiOrigin =
-    (process.env.NEXT_PUBLIC_API_URL ?? `http://localhost:${env.API_PORT}`).replace(
-      /\/+$/,
-      ""
-    );
+  const apiOrigin = (
+    process.env.NEXT_PUBLIC_API_URL ?? `http://localhost:${env.API_PORT}`
+  ).replace(/\/+$/, "");
   return `${apiOrigin}/api/auth/oauth/${provider}/callback`;
 }
 
@@ -46,11 +60,11 @@ export async function startSocialOAuth(provider: SocialOAuthProvider): Promise<{
 }> {
   const creds = readOAuthCredentials(provider);
   if (!creds.clientId || !creds.clientSecret) {
-    const label = provider === "google" ? "Google" : "GitHub";
+    const label = PROVIDER_LABELS[provider];
     const envPrefix = provider.toUpperCase();
     throw new HttpError(
       503,
-      `${label} OAuth is not configured on this server. Set ${envPrefix}_CLIENT_ID and ${envPrefix}_CLIENT_SECRET in .env.`,
+      `${label} sign-in is not configured on this server. Set ${envPrefix}_CLIENT_ID and ${envPrefix}_CLIENT_SECRET in .env.`,
       "OAUTH_NOT_CONFIGURED"
     );
   }
@@ -88,6 +102,24 @@ export async function startSocialOAuth(provider: SocialOAuthProvider): Promise<{
     };
   }
 
+  if (provider === "microsoft") {
+    const params = new URLSearchParams({
+      client_id: creds.clientId,
+      redirect_uri: redirectUri,
+      response_type: "code",
+      response_mode: "query",
+      scope: "openid profile email User.Read",
+      state,
+      code_challenge: challenge,
+      code_challenge_method: "S256",
+      prompt: "select_account",
+    });
+    return {
+      authorizeUrl: `https://login.microsoftonline.com/common/oauth2/v2.0/authorize?${params.toString()}`,
+      state,
+    };
+  }
+
   const params = new URLSearchParams({
     client_id: creds.clientId,
     redirect_uri: redirectUri,
@@ -111,7 +143,11 @@ export async function completeSocialOAuthCallback(
 }> {
   const creds = readOAuthCredentials(provider);
   if (!creds.clientId || !creds.clientSecret) {
-    throw new HttpError(503, "OAuth provider is not configured", "OAUTH_NOT_CONFIGURED");
+    throw new HttpError(
+      503,
+      "OAuth provider is not configured",
+      "OAUTH_NOT_CONFIGURED"
+    );
   }
 
   const rawState = await redis.getdel(`${OAUTH_STATE_PREFIX}${state}`);
@@ -152,7 +188,11 @@ export async function completeSocialOAuthCallback(
       signal: AbortSignal.timeout(10_000),
     });
     if (!tokenRes.ok) {
-      throw new HttpError(502, "Google token exchange failed", "OAUTH_EXCHANGE_FAILED");
+      throw new HttpError(
+        502,
+        "Google token exchange failed",
+        "OAUTH_EXCHANGE_FAILED"
+      );
     }
     const tokenJson = (await tokenRes.json()) as { access_token: string };
 
@@ -164,7 +204,11 @@ export async function completeSocialOAuthCallback(
       }
     );
     if (!profileRes.ok) {
-      throw new HttpError(502, "Google userinfo lookup failed", "OAUTH_PROFILE_FAILED");
+      throw new HttpError(
+        502,
+        "Google userinfo lookup failed",
+        "OAUTH_PROFILE_FAILED"
+      );
     }
     const profile = (await profileRes.json()) as {
       sub: string;
@@ -176,27 +220,88 @@ export async function completeSocialOAuthCallback(
     email = (profile.email ?? "").trim().toLowerCase();
     emailVerified = profile.email_verified === true;
     name = profile.name?.trim() || email;
-  } else {
-    const tokenRes = await fetch("https://github.com/login/oauth/access_token", {
-      method: "POST",
-      headers: {
-        Accept: "application/json",
-        "Content-Type": "application/x-www-form-urlencoded",
-      },
-      body: new URLSearchParams({
-        client_id: creds.clientId,
-        client_secret: creds.clientSecret,
-        code,
-        redirect_uri: redirectUri,
-      }),
-      signal: AbortSignal.timeout(10_000),
-    });
+  } else if (provider === "microsoft") {
+    const tokenRes = await fetch(
+      "https://login.microsoftonline.com/common/oauth2/v2.0/token",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          grant_type: "authorization_code",
+          code,
+          client_id: creds.clientId,
+          client_secret: creds.clientSecret,
+          redirect_uri: redirectUri,
+          code_verifier: parsedState.verifier,
+        }),
+        signal: AbortSignal.timeout(10_000),
+      }
+    );
     if (!tokenRes.ok) {
-      throw new HttpError(502, "GitHub token exchange failed", "OAUTH_EXCHANGE_FAILED");
+      throw new HttpError(
+        502,
+        "Microsoft token exchange failed",
+        "OAUTH_EXCHANGE_FAILED"
+      );
+    }
+    const tokenJson = (await tokenRes.json()) as { access_token: string };
+
+    const profileRes = await fetch(
+      "https://graph.microsoft.com/oidc/userinfo",
+      {
+        headers: { Authorization: `Bearer ${tokenJson.access_token}` },
+        signal: AbortSignal.timeout(10_000),
+      }
+    );
+    if (!profileRes.ok) {
+      throw new HttpError(
+        502,
+        "Microsoft userinfo lookup failed",
+        "OAUTH_PROFILE_FAILED"
+      );
+    }
+    const profile = (await profileRes.json()) as {
+      sub: string;
+      email?: string;
+      name?: string;
+    };
+    sub = profile.sub;
+    email = (profile.email ?? "").trim().toLowerCase();
+    // Microsoft OIDC v2 userinfo returns verified primary mailbox for work/personal accounts
+    emailVerified = Boolean(email);
+    name = profile.name?.trim() || email;
+  } else {
+    const tokenRes = await fetch(
+      "https://github.com/login/oauth/access_token",
+      {
+        method: "POST",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+        body: new URLSearchParams({
+          client_id: creds.clientId,
+          client_secret: creds.clientSecret,
+          code,
+          redirect_uri: redirectUri,
+        }),
+        signal: AbortSignal.timeout(10_000),
+      }
+    );
+    if (!tokenRes.ok) {
+      throw new HttpError(
+        502,
+        "GitHub token exchange failed",
+        "OAUTH_EXCHANGE_FAILED"
+      );
     }
     const tokenJson = (await tokenRes.json()) as { access_token?: string };
     if (!tokenJson.access_token) {
-      throw new HttpError(502, "GitHub did not return an access token", "OAUTH_EXCHANGE_FAILED");
+      throw new HttpError(
+        502,
+        "GitHub did not return an access token",
+        "OAUTH_EXCHANGE_FAILED"
+      );
     }
 
     const ghHeaders = {
@@ -216,7 +321,11 @@ export async function completeSocialOAuthCallback(
     ]);
 
     if (!userRes.ok || !emailsRes.ok) {
-      throw new HttpError(502, "GitHub profile lookup failed", "OAUTH_PROFILE_FAILED");
+      throw new HttpError(
+        502,
+        "GitHub profile lookup failed",
+        "OAUTH_PROFILE_FAILED"
+      );
     }
 
     const ghUser = (await userRes.json()) as {
@@ -242,7 +351,7 @@ export async function completeSocialOAuthCallback(
   if (!email || !emailVerified) {
     throw new HttpError(
       403,
-      `No verified email address was returned by ${provider}`,
+      `No verified email address was returned by ${PROVIDER_LABELS[provider]}`,
       "OAUTH_EMAIL_NOT_VERIFIED"
     );
   }

@@ -393,7 +393,7 @@ export function CanariesAndTrapsView({
         <div className="specular-card rounded-2xl border border-white/25 bg-[#08080b] p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-mono text-xs font-semibold text-white">
-              Decoy Tripwire Planted — Simulate Intrusion Probe:
+              Decoy Tripwire Planted · Simulate Intrusion Probe:
             </span>
             <button
               type="button"
@@ -629,7 +629,7 @@ export function SignedWebhooksView({
         <div className="specular-card rounded-2xl border border-white/30 bg-[#08080b] p-5">
           <div className="flex items-center justify-between">
             <span className="font-mono text-xs font-semibold text-white">
-              HMAC-SHA256 Webhook Signing Secret (X-Aegis-Signature) — Shown Once
+              HMAC-SHA256 Webhook Signing Secret (X-Aegis-Signature) · Shown Once
             </span>
             <button
               type="button"

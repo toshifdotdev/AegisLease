@@ -97,25 +97,25 @@ export const PLAN_PRICING: Record<PlanTier, PlanPricing> = {
     monthlyUsd: 0,
     annualMonthlyEquivalentUsd: 0,
     annualTotalUsd: 0,
-    tagline: "Solo developers & ephemeral local sandboxes",
+    tagline: "Solo developers and local sandboxes",
   },
   WARD: {
-    monthlyUsd: 29,
-    annualMonthlyEquivalentUsd: 24,
-    annualTotalUsd: 288,
-    tagline: "Indie teams & seed startups up to 5 engineers",
+    monthlyUsd: 24,
+    annualMonthlyEquivalentUsd: 19,
+    annualTotalUsd: 228,
+    tagline: "Early teams and startups up to 5 engineers",
   },
   SHIELD: {
-    monthlyUsd: 79,
-    annualMonthlyEquivalentUsd: 65,
-    annualTotalUsd: 780,
-    tagline: "Production engineering, KEK rotation & AI agent fleets",
+    monthlyUsd: 69,
+    annualMonthlyEquivalentUsd: 59,
+    annualTotalUsd: 708,
+    tagline: "Production engineering, KEK rotation and AI agent fleets",
   },
   CITADEL: {
     monthlyUsd: 249,
     annualMonthlyEquivalentUsd: 199,
     annualTotalUsd: 2388,
-    tagline: "Enterprise Zero-Trust, SAML 2.0, SCIM 2.0 & SIEM scale",
+    tagline: "Enterprise zero-trust, SAML 2.0, SCIM 2.0 and SIEM scale",
   },
 };
 
@@ -635,7 +635,7 @@ export const CreateBurnLinkSchema = z.object({
   ttlSeconds: z.number().int().min(30).max(86400).default(900),
   label: z.string().trim().max(120).optional(),
   organizationId: z.string().uuid().optional(),
-  // Honey-burn link: the consume endpoint doubles as a canary tripwire —
+  // Honey-burn link: the consume endpoint doubles as a canary tripwire;
   // the payload is revealed normally, but the reveal raises a CRITICAL
   // CANARY_TRIGGERED event and (optionally) fires the project kill switch.
   honey: z

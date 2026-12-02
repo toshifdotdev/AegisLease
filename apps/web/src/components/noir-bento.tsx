@@ -15,7 +15,7 @@ import {
 import { SpotlightCard } from "@/components/visual-effects";
 
 /**
- * Studio Monochrome Noir Architecture Bento — Pure First-Party Brand Copy.
+ * Studio Monochrome Noir Architecture Bento · Pure First-Party Brand Copy.
  */
 export function NoirArchitectureBento() {
   const [kekVersion, setKekVersion] = useState(3);
@@ -59,7 +59,7 @@ export function NoirArchitectureBento() {
         <div className="flex h-full flex-col justify-between">
           <div>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/[0.04] px-3 py-1 font-mono text-[11px] text-neutral-300">
+              <span className="inline-flex items-center gap-2 rounded-md border border-white/[0.14] bg-white/[0.03] px-2.5 py-1 font-mono text-[11px] text-neutral-300">
                 <KeyRound className="h-3 w-3 text-white" />
                 Per-Tenant Envelope Vault
               </span>
@@ -77,7 +77,7 @@ export function NoirArchitectureBento() {
               organization&apos;s own isolated{" "}
               <strong className="text-neutral-200">Tenant KEK</strong> (with
               optional cloud KMS auto-unseal). Rotating keys re-wraps only the
-              32-byte DEKs—secret ciphertexts never enter RAM.
+              32-byte DEKs, so secret ciphertexts never enter RAM.
             </p>
           </div>
 
@@ -143,7 +143,7 @@ export function NoirArchitectureBento() {
       >
         <div className="flex h-full flex-col justify-between">
           <div>
-            <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/[0.04] px-3 py-1 font-mono text-[11px] text-neutral-300">
+            <span className="inline-flex items-center gap-2 rounded-md border border-white/[0.14] bg-white/[0.03] px-2.5 py-1 font-mono text-[11px] text-neutral-300">
               <Database className="h-3 w-3 text-white" />
               Dynamic PostgreSQL Broker
             </span>
@@ -195,7 +195,7 @@ export function NoirArchitectureBento() {
       >
         <div className="flex h-full flex-col justify-between">
           <div>
-            <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/[0.04] px-3 py-1 font-mono text-[11px] text-neutral-300">
+            <span className="inline-flex items-center gap-2 rounded-md border border-white/[0.14] bg-white/[0.03] px-2.5 py-1 font-mono text-[11px] text-neutral-300">
               <Gauge className="h-3 w-3 text-white" />
               AI-Agent Proxy Firewall
             </span>
@@ -207,7 +207,7 @@ export function NoirArchitectureBento() {
               Issue autonomous agents an{" "}
               <code className="font-mono text-neutral-200">lse_pxy_</code> handle
               locked by HTTP verb, URL prefix, RPM, and dollar budget in atomic
-              Redis Lua—while real upstream API keys never leave vault RAM.
+              Redis Lua while real upstream API keys remain sealed in vault RAM.
             </p>
           </div>
 
@@ -296,7 +296,7 @@ export function NoirArchitectureBento() {
                   and hosted{" "}
                   <code className="font-mono text-neutral-200">POST /api/mcp</code>{" "}
                   expose{" "}
-                  <code className="font-mono text-white">aegis_proxy_call</code>—so
+                  <code className="font-mono text-white">aegis_proxy_call</code>, so
                   AI agents invoke authenticated APIs and ephemeral SQL roles
                   without secret values ever entering model context windows.
                 </p>
@@ -350,7 +350,7 @@ export function NoirArchitectureBento() {
                   Connect any corporate SAML 2.0 or OIDC identity provider with
                   replay-guarded assertions and RFC 7644{" "}
                   <code className="font-mono text-neutral-200">/scim/v2/Users</code>{" "}
-                  provisioning—suspending a user in your directory revokes every
+                  provisioning. Suspending a user in your directory revokes every
                   active session and CLI PAT in O(1) Redis time.
                 </p>
               </div>
@@ -361,7 +361,7 @@ export function NoirArchitectureBento() {
             {subTab === "mcp" && (
               <div className="space-y-2 text-[11px]">
                 <div className="text-neutral-400">
-                  {`// mcp.json — AI agent never sees raw API key or root DB password`}
+                  {`// mcp.json: AI agent never sees raw API key or root DB password`}
                 </div>
                 <div className="text-neutral-200">
                   {`tool: "aegis_proxy_call" -> lease: "lse_pxy_8k2a" -> 200 OK (0 secrets in prompt)`}
