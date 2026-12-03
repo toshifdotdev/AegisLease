@@ -191,6 +191,31 @@ export default function DashboardPage() {
     [notify]
   );
 
+  const navigateSection = (next: ConsoleSection) => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("tab") !== next || url.searchParams.has("upgrade") || url.searchParams.has("checkout")) {
+      url.searchParams.set("tab", next);
+      url.searchParams.delete("upgrade");
+      url.searchParams.delete("checkout");
+      url.searchParams.delete("interval");
+      window.history.pushState(null, "", url);
+    }
+    setSection(next);
+  };
+
+  useEffect(() => {
+    const restoreSection = () => {
+      const params = new URLSearchParams(window.location.search);
+      const tab = params.get("tab") as ConsoleSection | null;
+      const upgrade = params.get("upgrade")?.toUpperCase();
+      setSection(upgrade && ["WARD", "SHIELD", "CITADEL"].includes(upgrade) ? "billing" :
+        tab && Object.prototype.hasOwnProperty.call(SECTION_TITLES, tab) ? tab : "vault");
+      setMobileNavOpen(false);
+    };
+    window.addEventListener("popstate", restoreSection);
+    return () => window.removeEventListener("popstate", restoreSection);
+  }, []);
+
   // Parse URL query params on mount (?tab=billing&upgrade=SHIELD&interval=annual)
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -199,7 +224,7 @@ export default function DashboardPage() {
     const intv = params.get("interval");
     const checkout = params.get("checkout");
 
-    if (tab && tab in SECTION_TITLES) {
+    if (tab && Object.prototype.hasOwnProperty.call(SECTION_TITLES, tab)) {
       setSection(tab);
     }
     if (upg && ["WARD", "SHIELD", "CITADEL"].includes(upg.toUpperCase())) {
@@ -370,11 +395,11 @@ export default function DashboardPage() {
       <ConsoleCommandPalette
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}
-        onNavigate={(s) => setSection(s)}
+        onNavigate={navigateSection}
         onSwitchEnv={(envName) => setSelectedEnv(envName)}
         onOpenNewProject={() => setNewProjectModal(true)}
         onOpenKillSwitch={() => setKillSwitchModal(true)}
-        onVerifyAudit={() => setSection("audit")}
+        onVerifyAudit={() => navigateSection("audit")}
         onSignOut={handleSignOut}
       />
 
@@ -497,7 +522,7 @@ export default function DashboardPage() {
                         key={item.id}
                         type="button"
                         onClick={() => {
-                          setSection(item.id);
+                          navigateSection(item.id);
                           setMobileNavOpen(false);
                         }}
                         className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium transition ${
@@ -656,7 +681,7 @@ export default function DashboardPage() {
               notify={notify}
               onJumpToVaultEnv={(envName) => {
                 setSelectedEnv(envName);
-                setSection("vault");
+                navigateSection("vault");
               }}
             />
           )}
@@ -729,7 +754,7 @@ export default function DashboardPage() {
               onProfileRefresh={loadProfile}
               onJumpToUpgrade={() => {
                 setUpgradeTier("CITADEL");
-                setSection("billing");
+                navigateSection("billing");
               }}
               notify={notify}
               copyText={copyText}

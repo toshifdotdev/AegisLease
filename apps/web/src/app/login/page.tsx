@@ -343,7 +343,7 @@ export default function LoginPage() {
 
                   <div>
                     <div className="flex items-center justify-between">
-                      <label className="block font-mono text-[11px] uppercase tracking-wider text-neutral-400">
+                      <label htmlFor="login-password" className="block font-mono text-[11px] uppercase tracking-wider text-neutral-400">
                         Password
                       </label>
                       <Link
@@ -353,7 +353,7 @@ export default function LoginPage() {
                         Forgot password?
                       </Link>
                     </div>
-                    <input
+                    <input id="login-password"
                       type="password"
                       required
                       autoComplete="current-password"
