@@ -82,10 +82,11 @@ jobs:
           npm --workspace=@aegislease/cli run build
 
       - name: Deploy migrations to a fresh database and verify schema parity
+        working-directory: apps/api
         run: |
-          npx --workspace=@aegislease/api prisma migrate deploy
-          npx --workspace=@aegislease/api prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel apps/api/prisma/schema.prisma --exit-code
-          npm --workspace=@aegislease/api run db:generate
+          npx --no-install prisma migrate deploy
+          npx --no-install prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel prisma/schema.prisma --exit-code
+          npm run db:generate
 
       - name: Typecheck all workspaces
         run: npm run typecheck
