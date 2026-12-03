@@ -120,10 +120,24 @@ function getProxyRedisKey(rawToken: string): string {
   return `${PROXY_REDIS_PREFIX}${sha256Hex(rawToken)}`;
 }
 
-function normalizePathPrefix(prefix: string): string {
-  const trimmed = prefix.trim();
-  if (!trimmed || trimmed === "/") return "/";
-  return trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
+function proxyPath(value: string): string {
+  const path = value.startsWith("/") ? value : "/" + value;
+  // Express has already decoded the route. Never pass ambiguous delimiters or
+  // a second layer of escaping to an upstream with different path semantics.
+  if (/[\\%?#\u0000-\u001f\u007f]/.test(path) ||
+      path.split("/").some((segment) => segment === "." || segment === "..")) {
+    throw new HttpError(400, "Proxy path contains an unsupported path segment", "INVALID_PROXY_PATH");
+  }
+  return path;
+}
+
+function proxyBase(value: string): URL {
+  const base = new URL(value);
+  if (!["http:", "https:"].includes(base.protocol) || base.username || base.password ||
+      base.search || base.hash || (process.env.NODE_ENV === "production" && base.protocol !== "https:")) {
+    throw new HttpError(400, "Use a credential-free HTTPS provider base URL", "INVALID_PROXY_BASE");
+  }
+  return base;
 }
 
 export async function issueScopedProxyLease(
@@ -195,11 +209,12 @@ export async function issueScopedProxyLease(
   const rawProxyToken = `lse_pxy_${crypto.randomBytes(24).toString("base64url")}`;
   const proxyRedisKey = getProxyRedisKey(rawProxyToken);
 
+  const normalizedBaseUrl = proxyBase(input.upstreamBaseUrl).href.replace(/\/+$/, "");
   const normalizedMethods = Array.from(
     new Set(input.allowedMethods.map((m) => m.toUpperCase()))
   );
   const normalizedPrefixes = Array.from(
-    new Set(input.allowedPathPrefixes.map(normalizePathPrefix))
+    new Set(input.allowedPathPrefixes.map(proxyPath))
   );
 
   // Agent registry linkage: an agentId turns the anonymous token into a
@@ -236,7 +251,6 @@ export async function issueScopedProxyLease(
     },
   });
 
-  const normalizedBaseUrl = input.upstreamBaseUrl.replace(/\/+$/, "");
   await redis
     .multi()
     .hset(proxyRedisKey, {
@@ -364,7 +378,7 @@ export async function consumeAndForwardScopedProxy(params: {
 }): Promise<ProxyForwardResult> {
   const proxyKey = getProxyRedisKey(params.rawProxyToken);
   const methodUpper = params.method.toUpperCase();
-  const normalizedSubPath = `/${params.subPath.replace(/^\/+/, "")}`;
+  const normalizedSubPath = proxyPath(params.subPath);
 
   const luaResult = (await redis.eval(
     CONSUME_PROXY_QUOTA_LUA,
@@ -470,22 +484,25 @@ export async function consumeAndForwardScopedProxy(params: {
     )
   );
 
-  const cleanSub = params.subPath.replace(/^\/+/, "");
-  const targetUrl = `${upstreamBaseUrl}/${cleanSub}${
-    params.queryString ? `?${params.queryString}` : ""
-  }`;
+  const targetUrl = proxyBase(upstreamBaseUrl);
+  targetUrl.pathname = targetUrl.pathname.replace(/\/+$/, "") + normalizedSubPath.split("/").map(encodeURIComponent).join("/");
+  targetUrl.search = params.queryString;
 
   const outboundHeaders: Record<string, string> = {};
   const blockedIncomingHeaders = new Set([
     "host",
     "connection",
+    "cookie",
+    "proxy-authorization",
+    "forwarded",
+    "transfer-encoding",
     "content-length",
     "authorization",
     "x-api-key",
   ]);
 
   for (const [key, val] of Object.entries(params.incomingHeaders)) {
-    if (!val || blockedIncomingHeaders.has(key.toLowerCase())) continue;
+    if (!val || blockedIncomingHeaders.has(key.toLowerCase()) || key.toLowerCase().startsWith("x-forwarded-")) continue;
     outboundHeaders[key] = Array.isArray(val) ? val.join(", ") : val;
   }
 
