@@ -1,8 +1,6 @@
 # AegisLease — High Availability & Scaling Guide
 
-How to run AegisLease with no single point of failure, and what actually
-happens when each component dies. Pairs with `docs/RECOVERY.md` (backup,
-restore, KEK break-glass).
+This is a deployment design guide. The chart bundles single-instance data services by default. Multi-replica behavior, failover, recovery times and migration ordering still require a staging rehearsal. See `COMMERCIAL_AUDIT.md` and `RECOVERY.md` before enabling traffic.
 
 ---
 

@@ -81,9 +81,10 @@ jobs:
           npm --workspace=@aegislease/mcp-server run build
           npm --workspace=@aegislease/cli run build
 
-      - name: Push Prisma schema to Vault PostgreSQL & generate client
+      - name: Deploy migrations to a fresh database and verify schema parity
         run: |
-          npx --workspace=@aegislease/api prisma db push --skip-generate
+          npx --workspace=@aegislease/api prisma migrate deploy
+          npx --workspace=@aegislease/api prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel apps/api/prisma/schema.prisma --exit-code
           npm --workspace=@aegislease/api run db:generate
 
       - name: Typecheck all workspaces
