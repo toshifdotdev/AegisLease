@@ -393,4 +393,3 @@ ALTER TABLE "AgentIdentity" ADD CONSTRAINT "AgentIdentity_projectId_fkey" FOREIG
 
 -- AddForeignKey
 ALTER TABLE "ScimToken" ADD CONSTRAINT "ScimToken_organizationId_fkey" FOREIGN KEY ("organizationId") REFERENCES "Organization"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-

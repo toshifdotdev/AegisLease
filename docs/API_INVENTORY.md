@@ -13,6 +13,7 @@ Source `apps/api/src/modules/agents/agents.routes.ts`.
 | POST | `/api/projects/:projectId/agents` | Human or PAT | `handleCreateAgentIdentity` | Missing / different |
 | GET | `/api/projects/:projectId/agents` | Human or PAT | `handleListProjectAgents` | Missing / different |
 | DELETE | `/api/projects/:projectId/agents/:agentId` | Human or PAT | `handleRevokeAgentIdentity` | Missing / different |
+
 ## Audit
 
 Source `apps/api/src/modules/audit/audit.routes.ts`.
@@ -24,6 +25,7 @@ Source `apps/api/src/modules/audit/audit.routes.ts`.
 | GET | `/api/orgs/:orgId/audit/stream` | Human or PAT | `allowQueryTokenForSse` | Present |
 | PATCH | `/api/orgs/:orgId/audit/retention` | Human or PAT | `handleUpdateAuditRetentionPolicy` | Missing / different |
 | GET | `/api/orgs/:orgId/audit/export` | Human or PAT | `handleExportAuditLogs` | Missing / different |
+
 ## Auth
 
 Source `apps/api/src/modules/auth/auth.routes.ts`.
@@ -65,6 +67,7 @@ Source `apps/api/src/modules/auth/auth.routes.ts`.
 | POST | `/api/projects/:projectId/service-tokens` | Human or PAT | `handleCreateServiceToken` | Present |
 | GET | `/api/projects/:projectId/service-tokens` | Human or PAT | `handleListServiceTokens` | Present |
 | DELETE | `/api/projects/:projectId/service-tokens/:tokenId` | Human or PAT | `handleRevokeServiceToken` | Present |
+
 ## Billing
 
 Source `apps/api/src/modules/billing/billing.routes.ts`.
@@ -75,6 +78,7 @@ Source `apps/api/src/modules/billing/billing.routes.ts`.
 | GET | `/api/orgs/:orgId/billing` | Human or PAT | `handleGetOrganizationBilling` | Present |
 | POST | `/api/orgs/:orgId/billing/checkout` | Human or PAT | `handleCreateBillingCheckout` | Present |
 | POST | `/api/orgs/:orgId/billing/portal` | Human or PAT | `handleCreateBillingPortal` | Present |
+
 ## Burn
 
 Source `apps/api/src/modules/burn/burn.routes.ts`.
@@ -84,6 +88,7 @@ Source `apps/api/src/modules/burn/burn.routes.ts`.
 | POST | `/api/burn` | Endpoint-specific | `optionalAuth` | Present |
 | GET | `/api/burn/:token/meta` | Endpoint-specific | `handlePeekBurnLinkMetadata` | Present |
 | POST | `/api/burn/:token/consume` | Endpoint-specific | `handleConsumeBurnLink` | Present |
+
 ## Canary
 
 Source `apps/api/src/modules/canary/canary.routes.ts`.
@@ -93,6 +98,7 @@ Source `apps/api/src/modules/canary/canary.routes.ts`.
 | ALL | `/api/canary/:rawToken*` | Endpoint-specific | `handleTriggerCanaryTrap` | Partial (wildcard) |
 | POST | `/api/canaries` | Human or PAT | `handleCreateCanarySecret` | Present |
 | GET | `/api/projects/:projectId/canaries` | Human or PAT | `handleListProjectCanaries` | Present |
+
 ## Jit
 
 Source `apps/api/src/modules/jit/jit.routes.ts`.
@@ -103,6 +109,7 @@ Source `apps/api/src/modules/jit/jit.routes.ts`.
 | GET | `/api/projects/:projectId/access-requests` | Human or PAT | `handleListProjectAccessRequests` | Present |
 | POST | `/api/access-requests/:requestId/review` | Human or PAT | `handleReviewAccessRequest` | Present |
 | POST | `/api/access-requests/:requestId/claim` | Human or PAT | `handleClaimAccessRequestCredentials` | Present |
+
 ## Leases
 
 Source `apps/api/src/modules/leases/lease.routes.ts`.
@@ -120,6 +127,7 @@ Source `apps/api/src/modules/leases/lease.routes.ts`.
 | POST | `/api/projects/:projectId/db-targets/:targetId/rotate` | Human or PAT | `handleRotateDatabaseTarget` | Missing / different |
 | GET | `/api/leases/:leaseId/usage` | Human or PAT | `handleLeaseUsage` | Missing / different |
 | GET | `/api/projects/:projectId/agent-usage` | Human or PAT | `handleAgentUsage` | Missing / different |
+
 ## Mcp
 
 Source `apps/api/src/modules/mcp/mcp.routes.ts`.
@@ -127,6 +135,7 @@ Source `apps/api/src/modules/mcp/mcp.routes.ts`.
 | Method | Path | Entry | Handler | OpenAPI |
 |---|---|---|---|---|
 | POST | `/api/mcp` | Machine or human | `handleMcpHttpMessage` | Missing / different |
+
 ## Proxy
 
 Source `apps/api/src/modules/proxy/proxy.routes.ts`.
@@ -136,6 +145,7 @@ Source `apps/api/src/modules/proxy/proxy.routes.ts`.
 | POST | `/api/leases/scoped-proxy` | Machine or human | `handleIssueScopedProxyLease` | Present |
 | ALL | `/api/proxy/:proxyToken` | Endpoint-specific | `handleProxyForward` | Present |
 | ALL | `/api/proxy/:proxyToken/*` | Endpoint-specific | `handleProxyForward` | Partial (wildcard) |
+
 ## Saml
 
 Source `apps/api/src/modules/saml/saml.routes.ts`.
@@ -151,6 +161,7 @@ Source `apps/api/src/modules/saml/saml.routes.ts`.
 | POST | `/api/orgs/:orgId/scim/tokens` | Human or PAT | `handleCreateScimToken` | Missing / different |
 | GET | `/api/orgs/:orgId/scim/tokens` | Human or PAT | `handleListScimTokens` | Missing / different |
 | DELETE | `/api/orgs/:orgId/scim/tokens/:tokenId` | Human or PAT | `handleRevokeScimToken` | Missing / different |
+
 ## Sandbox
 
 Source `apps/api/src/modules/sandbox/sandbox.routes.ts`.
@@ -161,6 +172,7 @@ Source `apps/api/src/modules/sandbox/sandbox.routes.ts`.
 | POST | `/api/sandbox/query` | Endpoint-specific | `handleExecuteSandboxQuery` | Present |
 | POST | `/api/sandbox/leases/:leaseId/kill` | Endpoint-specific | `handleKillSandboxLease` | Present |
 | GET | `/api/sandbox/audit` | Endpoint-specific | `handleGetSandboxAuditTrail` | Present |
+
 ## Scim
 
 Source `apps/api/src/modules/scim/scim.routes.ts`.
@@ -174,6 +186,7 @@ Source `apps/api/src/modules/scim/scim.routes.ts`.
 | PUT | `/scim/v2/Users/:id` | SCIM bearer | `handleUpdateUser` | Missing / different |
 | PATCH | `/scim/v2/Users/:id` | SCIM bearer | `handlePatchUser` | Missing / different |
 | DELETE | `/scim/v2/Users/:id` | SCIM bearer | `handleDeleteUser` | Missing / different |
+
 ## Vault
 
 Source `apps/api/src/modules/vault/vault.routes.ts`.
@@ -195,6 +208,7 @@ Source `apps/api/src/modules/vault/vault.routes.ts`.
 | POST | `/api/secrets/:secretId/rollback` | Human or PAT | `handleRollbackSecret` | Present |
 | POST | `/api/leases/env-bundle` | Machine or human | `handleIssueEnvBundleLease` | Present |
 | POST | `/api/orgs/:orgId/rotate-kek` | Human or PAT | `handleRotateMasterKek` | Present |
+
 ## Webhooks
 
 Source `apps/api/src/modules/webhooks/webhook.routes.ts`.
@@ -205,6 +219,7 @@ Source `apps/api/src/modules/webhooks/webhook.routes.ts`.
 | GET | `/api/projects/:projectId/webhooks` | Human or PAT | `handleListProjectWebhooks` | Present |
 | GET | `/api/projects/:projectId/webhooks/:webhookId/deliveries` | Human or PAT | `handleListWebhookDeliveries` | Present |
 | DELETE | `/api/projects/:projectId/webhooks/:webhookId` | Human or PAT | `handleDeleteProjectWebhook` | Present |
+
 ## Platform
 
 Source `apps/api/src/app.ts`.
