@@ -1,0 +1,5 @@
+services:
+  checks:
+    command: ["sleep", "1800"]
+    tmpfs:
+      - /tmp

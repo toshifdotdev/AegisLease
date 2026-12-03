@@ -95,6 +95,12 @@ pg_restore --dbname=aegislease_vault_restored vault-<timestamp>.dump
 
 A valid chain verifies the internal relationships amongst the restored entries. Compare the latest entry, timestamp, row counts and recovery point with an independent pre-incident checkpoint. Check representative secrets across tenants and historic key versions and reconcile live target credentials before reopening traffic.
 
+### Rehearse a vault restore in Docker
+
+Run `npm run test:restore:docker` from the repository root. On Windows PowerShell use `npm.cmd run test:restore:docker`. The runner creates its own internal Compose network and temporary PostgreSQL and Redis services. It records an audit checkpoint outside the vault, takes a PostgreSQL custom-format dump, changes two leases on the source and holds a connection open on the target. It restores the dump into a new database on the disposable vault server and connects a fresh API process to that database and an empty Redis logical database. No lease worker runs during inspection.
+
+The rehearsal compares the restored audit head, entry count and lease count with the backup checkpoint. It verifies both directions of target drift, a restored login and secret reveal, and denial of access from a second workspace. It uses the separately recorded fixture identity to remove the post-backup role, verifies the open connection ends, and runs a fresh issue/revoke cycle before checking the inventory again. The transcript `aegis-restore-<run-id>.log` records timings and cleanup. The checkpoint interval measures the fixture's changes after backup. Production recovery times, archived key versions and failover to a different host need separate evidence.
+
 ### 2.3 Redis persistence
 
 `docker-compose.prod.yml` runs Redis with `--appendonly yes`. On Redis loss you
