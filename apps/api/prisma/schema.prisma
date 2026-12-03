@@ -166,6 +166,7 @@ model Organization {
   subscriptionStatus String    @default("free")
   billingInterval    String?
   currentPeriodEnd   DateTime?
+  billingLastEventAt DateTime?
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 

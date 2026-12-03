@@ -219,5 +219,19 @@ describe("Dodo Payments SaaS Billing & Signed Webhook Reconciliation", () => {
 
     expect(res.body.planTier).toBe("SPARK");
     expect(res.body.subscriptionStatus).toBe("cancelled");
+
+    const earlier = new Date(Date.parse(JSON.parse(rawPayload).timestamp) - 60_000);
+    const older = JSON.stringify({
+      business_id: "bus_aegis_test", type: "subscription.active", timestamp: earlier.toISOString(),
+      data: { subscription_id: org.dodoSubscriptionId, product_id: "pdt_shield_annual_test",
+        customer: { customer_id: org.dodoCustomerId } },
+    });
+    const delayed = await request(app).post("/api/webhooks/dodo")
+      .set("Content-Type", "application/json")
+      .set(signStandardWebhook(older, `msg_delayed_${crypto.randomBytes(6).toString("hex")}`))
+      .send(older).expect(200);
+    expect(delayed.body.ignored).toBe("older_or_tied_event");
+    const after = await prisma.organization.findUniqueOrThrow({ where: { id: orgId } });
+    expect(after.planTier).toBe("SPARK");
   });
 });

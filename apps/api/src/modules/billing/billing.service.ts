@@ -2,7 +2,6 @@ import DodoPayments from "dodopayments";
 import {
   PLAN_PRICING,
   PLAN_QUOTAS,
-  PaidPlanTierSchema,
   type BillingInterval,
   type CreateBillingCheckoutInput,
   type PaidPlanTier,
@@ -330,18 +329,29 @@ export async function processDodoWebhook(
       return { received: true, matchedOrganization: false, eventType: event.type };
     }
 
-    const mappedFromProduct = resolveProductToPlan(cfg, productId);
-    const parsedMetaTier = PaidPlanTierSchema.safeParse(metadata.target_tier);
-    const targetPaidTier: PaidPlanTier | null =
-      mappedFromProduct?.tier ?? (parsedMetaTier.success ? parsedMetaTier.data : null);
-    const resolvedInterval: BillingInterval | null =
-      mappedFromProduct?.interval ??
-      (metadata.billing_interval === "annual"
-        ? "annual"
-        : metadata.billing_interval === "monthly"
-          ? "monthly"
-          : (org.billingInterval as BillingInterval | null));
+    // Different deliveries for one workspace may arrive concurrently or out of order.
+    await tx.$queryRaw`SELECT id FROM "Organization" WHERE id = ${org.id} FOR UPDATE`;
+    org = await tx.organization.findUniqueOrThrow({ where: { id: org.id } });
 
+    const eventAt = new Date(event.timestamp);
+    if (!Number.isFinite(eventAt.getTime())) {
+      throw new HttpError(400, "Missing billing event creation time", "INVALID_BILLING_TIME");
+    }
+    const terminal = event.type === "subscription.cancelled" || event.type === "subscription.expired";
+    if (org.billingLastEventAt && (eventAt < org.billingLastEventAt ||
+      (eventAt.getTime() === org.billingLastEventAt.getTime() && !terminal))) {
+      return { received: true, ignored: "older_or_tied_event", eventType: event.type };
+    }
+    if (org.dodoCustomerId && customerId && customerId !== org.dodoCustomerId) {
+      return { received: true, ignored: "customer_mismatch", eventType: event.type };
+    }
+    if (org.dodoSubscriptionId && subscriptionId !== org.dodoSubscriptionId) {
+      const resubscribing = org.planTier === "SPARK" && event.type === "subscription.active" &&
+        customerId && customerId === org.dodoCustomerId && subscriptionId;
+      if (!resubscribing) return { received: true, ignored: "different_subscription", eventType: event.type };
+    }
+    const mappedFromProduct = resolveProductToPlan(cfg, productId);
+    const resolvedInterval = mappedFromProduct?.interval ?? org.billingInterval;
     const periodEnd = nextBillingIso ? new Date(nextBillingIso) : org.currentPeriodEnd;
     let nextPlanTier: PlanTier = org.planTier;
     let nextStatus = org.subscriptionStatus;
@@ -351,11 +361,11 @@ export async function processDodoWebhook(
       case "subscription.active":
       case "subscription.renewed":
       case "subscription.plan_changed":
-      case "subscription.updated":
       case "dunning.recovered": {
-        if (targetPaidTier) {
-          nextPlanTier = targetPaidTier;
+        if (!mappedFromProduct || !subscriptionId) {
+          throw new HttpError(409, "A configured product and subscription are required to grant paid access", "BILLING_RECONCILIATION_REQUIRED");
         }
+        nextPlanTier = mappedFromProduct.tier;
         nextStatus = "active";
         mutated = true;
         break;
@@ -384,6 +394,7 @@ export async function processDodoWebhook(
         data: {
           planTier: nextPlanTier,
           subscriptionStatus: nextStatus,
+          billingLastEventAt: eventAt,
           billingInterval:
             nextPlanTier === "SPARK" ? null : (resolvedInterval ?? org.billingInterval),
           currentPeriodEnd:
