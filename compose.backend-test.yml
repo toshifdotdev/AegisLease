@@ -1,0 +1,68 @@
+# These services belong only to a single, disposable backend baseline run.
+x-postgres: &postgres
+  image: postgres:16-alpine
+  tmpfs:
+    - /var/lib/postgresql/data
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+    interval: 2s
+    timeout: 3s
+    retries: 45
+
+services:
+  vault:
+    <<: *postgres
+    environment:
+      POSTGRES_USER: aegis_vault
+      POSTGRES_PASSWORD: phase1_vault_fixture
+      POSTGRES_DB: aegislease_vault
+  target:
+    <<: *postgres
+    environment:
+      POSTGRES_USER: aegis_admin
+      POSTGRES_PASSWORD: aegis_admin_dev
+      POSTGRES_DB: aegislease_sandbox
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    tmpfs:
+      - /data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 45
+  checks:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+      target: build
+    working_dir: /app/apps/api
+    environment:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://aegis_vault:phase1_vault_fixture@vault:5432/aegislease_vault?schema=public
+      SANDBOX_TARGET_DATABASE_URL: postgresql://aegis_admin:aegis_admin_dev@target:5432/aegislease_sandbox
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: aegislease-phase1-fixture-signing-key
+      AEGIS_MASTER_KEK: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    volumes:
+      - ./apps/api/test:/app/apps/api/test:ro
+      - ./apps/api/vitest.config.ts:/app/apps/api/vitest.config.ts:ro
+      - ./docs/openapi.json:/app/docs/openapi.json:ro
+    command:
+      - sh
+      - -ec
+      - |
+        npm --workspace=@aegislease/cli run build
+        PRISMA=/app/node_modules/.bin/prisma
+        echo 'Applying all tracked migrations to the empty vault database'
+        "$$PRISMA" migrate deploy
+        "$$PRISMA" migrate status
+        echo 'Checking deployed database against the application schema'
+        "$$PRISMA" migrate diff --from-url "$$DATABASE_URL" --to-schema-datamodel prisma/schema.prisma --exit-code
+        echo 'Running the full API workspace suite'
+        npm test
+
+networks:
+  default:
+    internal: true
