@@ -4,6 +4,7 @@ import {
   CreateProjectSchema,
   RegisterDatabaseTargetSchema,
   RenewLeaseSchema,
+  LeaseStatusSchema,
 } from "@aegislease/shared";
 import { z } from "zod";
 import { parseListPagination, buildPagination } from "../../utils/pagination";
@@ -69,7 +70,8 @@ export async function handleListProjectLeases(req: Request, res: Response) {
   const result = await leaseService.listProjectLeases(
     getRequiredPrincipal(req),
     projectId,
-    parseListPagination(req.query)
+    parseListPagination(req.query),
+    LeaseStatusSchema.optional().parse(req.query.status)
   );
   res.json(result);
 }

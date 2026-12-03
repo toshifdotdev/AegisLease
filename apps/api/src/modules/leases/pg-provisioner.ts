@@ -55,6 +55,7 @@ export async function verifyTargetDatabaseConnectivity(
   const client = new Client({
     connectionString: adminUrl,
     connectionTimeoutMillis: 5000,
+    statement_timeout: 10000,
   });
   await client.connect();
   try {
@@ -71,6 +72,7 @@ export interface ProvisionPgRoleParams {
   scope: LeaseScope;
   expiresAt: Date;
   defaultSchema?: string;
+  ownershipMarker?: string | null;
 }
 
 /**
@@ -78,7 +80,8 @@ export interface ProvisionPgRoleParams {
  * time-bounded role (`VALID UNTIL`) with connection & statement timeout caps.
  */
 export async function provisionDynamicPostgresRole(
-  params: ProvisionPgRoleParams
+  params: ProvisionPgRoleParams,
+  assertPending?: () => Promise<void>
 ): Promise<{ connectionUrl: string }> {
   if (!ROLE_NAME_REGEX.test(params.roleName)) {
     throw new Error(`Invalid dynamic lease role name: ${params.roleName}`);
@@ -95,11 +98,13 @@ export async function provisionDynamicPostgresRole(
   const client = new Client({
     connectionString: params.adminUrl,
     connectionTimeoutMillis: 5000,
+    statement_timeout: 10000,
   });
 
   await client.connect();
   try {
     await client.query("SELECT pg_advisory_lock($1);", [DDL_ADVISORY_LOCK_KEY]);
+    await assertPending?.();
     await client.query("BEGIN");
     await client.query(
       `CREATE ROLE ${quotedRole} WITH LOGIN PASSWORD ${passwordLiteral} VALID UNTIL ${validUntilLiteral} CONNECTION LIMIT 3 NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;`
@@ -126,6 +131,9 @@ export async function provisionDynamicPostgresRole(
       );
     }
 
+    if (params.ownershipMarker) {
+      await client.query(`COMMENT ON ROLE ${quotedRole} IS ${quoteLiteral(params.ownershipMarker)}`);
+    }
     await client.query("COMMIT");
   } catch (err) {
     await client.query("ROLLBACK").catch(() => undefined);
@@ -150,6 +158,20 @@ export interface RevokePgRoleParams {
   adminUrl: string;
   roleName: string;
   defaultSchema?: string;
+  ownershipMarker?: string | null;
+}
+
+async function readLeaseRole(client: Client, roleName: string, expectedMarker?: string | null) {
+  const { rows } = await client.query<{ marker: string | null; login: boolean }>(
+    "SELECT shobj_description(oid, 'pg_authid') AS marker, rolcanlogin AS login FROM pg_roles WHERE rolname = $1",
+    [roleName]
+  );
+  const role = rows[0];
+  // Older metadata lacks a marker. It must never claim a newer marked role.
+  if (role && (expectedMarker || role.marker?.startsWith("aegislease:v1:")) && role.marker !== expectedMarker) {
+    throw new Error("Lease role ownership could not be verified");
+  }
+  return role;
 }
 
 /**
@@ -172,26 +194,30 @@ export async function revokeDynamicPostgresRole(
   const client = new Client({
     connectionString: params.adminUrl,
     connectionTimeoutMillis: 5000,
+    statement_timeout: 10000,
   });
 
   await client.connect();
   try {
     await client.query("SELECT pg_advisory_lock($1);", [DDL_ADVISORY_LOCK_KEY]);
 
-    const existsRes = await client.query<{ exists: boolean }>(
-      "SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = $1) AS exists;",
-      [params.roleName]
-    );
-    if (!existsRes.rows[0]?.exists) {
-      return { dropped: false, terminatedSessions: 0 };
-    }
+    const role = await readLeaseRole(client, params.roleName, params.ownershipMarker);
+    if (!role) return { dropped: false, terminatedSessions: 0 };
 
-    // 1. Force-terminate any live database connections held by this lease role
-    const termRes = await client.query(
-      "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = $1 AND pid <> pg_backend_pid();",
+    // Commit NOLOGIN before draining connections so reconnects cannot race cleanup.
+    await client.query(`ALTER ROLE ${quotedRole} NOLOGIN`);
+    const sessions = await client.query(
+      "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = $1 AND pid <> pg_backend_pid()",
       [params.roleName]
     );
-    const terminatedSessions = termRes.rowCount ?? 0;
+    const terminatedSessions = sessions.rowCount ?? 0;
+    const deadline = Date.now() + 5000;
+    for (;;) {
+      const remaining = await client.query("SELECT 1 FROM pg_stat_activity WHERE usename = $1 LIMIT 1", [params.roleName]);
+      if (!remaining.rowCount) break;
+      if (Date.now() >= deadline) throw new Error("Lease sessions have not drained");
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
 
     // 2. Revoke ACL dependencies and drop owned objects so DROP ROLE never fails
     await client.query(
@@ -225,6 +251,7 @@ export async function extendDynamicPostgresRoleExpiry(params: {
   adminUrl: string;
   roleName: string;
   newExpiresAt: Date;
+  ownershipMarker?: string | null;
 }): Promise<void> {
   if (!ROLE_NAME_REGEX.test(params.roleName)) {
     throw new Error(`Invalid dynamic lease role name: ${params.roleName}`);
@@ -236,11 +263,14 @@ export async function extendDynamicPostgresRoleExpiry(params: {
   const client = new Client({
     connectionString: params.adminUrl,
     connectionTimeoutMillis: 5000,
+    statement_timeout: 10000,
   });
 
   await client.connect();
   try {
     await client.query("SELECT pg_advisory_lock($1);", [DDL_ADVISORY_LOCK_KEY]);
+    const role = await readLeaseRole(client, params.roleName, params.ownershipMarker);
+    if (!role?.login) throw new Error("Active lease role is missing or cannot log in");
     await client.query(
       `ALTER ROLE ${quotedRole} VALID UNTIL ${validUntilLiteral};`
     );

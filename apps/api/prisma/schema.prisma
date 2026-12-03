@@ -33,6 +33,9 @@ enum LeaseScope {
 }
 
 enum LeaseStatus {
+  PROVISIONING
+  REVOKING
+  EXPIRING
   ACTIVE
   EXPIRED
   REVOKED
@@ -392,6 +395,8 @@ model Lease {
   type                     LeaseType
   scope                    LeaseScope  @default(READ_ONLY)
   status                   LeaseStatus @default(ACTIVE)
+  pgOwnershipMarker        String?
+  cleanupActor             String?
   pgRoleName               String?     @unique
   issuedTo                 String
   agentIdentityId          String?

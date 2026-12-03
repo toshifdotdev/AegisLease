@@ -109,6 +109,14 @@ redelivery is a manual re-dispatch of the same event).
 
 Keep the public sandbox target separate from the metadata database and customer targets. PostgreSQL password expiry controls new authentication. During restore, reconcile existing sessions and every broker-created role with the live lease inventory. Investigate mismatches before reopening access. Handle customer database backups under the customer's own recovery policy.
 
+With writes and lease workers paused on the isolated restore, run the following in the configured API image for each registered target:
+
+```sh
+node apps/api/dist/src/inspect-lease-target.js <registered-target-id>
+```
+
+The report includes role names and open-session counts for discrepancies in either direction. It checks login capability and password deadlines for active leases. Exit code 0 means the scan found no discrepancy, 2 means findings require investigation, and 1 means the inventory could not be completed. Unattributed role names from older releases are counted separately because multiple registrations can share a PostgreSQL cluster. Compare those names using the target administrator's catalog and pre-incident evidence. The command only inspects state. Resolve outstanding access on the target, resume the recovery worker for pending lease records, then repeat the inventory before opening ingress. Check the pre-incident list of targets separately, since a restore can also lose an entire target registration.
+
 ---
 
 ## 4. Full-stack recovery checklist

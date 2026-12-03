@@ -1,3 +1,6 @@
+import type { Lease, Prisma } from "@prisma/client";
+import { databaseTargetUrl } from "./target-credential";
+import { issueTrackedPostgresLease } from "./tracked-postgres";
 import { lockWorkspacePlan } from "../billing/plan-lock";
 import {
   PLAN_QUOTAS,
@@ -11,6 +14,7 @@ import crypto from "node:crypto";
 import { Client } from "pg";
 import { prisma } from "../../config/prisma";
 import {
+  redis,
   markLeaseRevokedInRedis,
   markLeasesRevokedInRedisBulk,
   registerActiveLeaseInRedis,
@@ -23,12 +27,13 @@ import {
   assertServiceTokenScope,
   type AuthenticatedPrincipal,
 } from "../auth/auth.middleware";
-import { decryptSecret, encryptSecret } from "../crypto/envelope";
+import { encryptSecret } from "../crypto/envelope";
 import { keyring } from "../crypto/keyring";
-import { getOrgKek, resolveEnvelopeKek } from "../crypto/org-kek";
+import { getOrgKek } from "../crypto/org-kek";
 import {
   cancelScheduledLeaseExpiryJob,
   scheduleLeaseExpiryJob,
+  scheduleDynamicExpiry,
 } from "../reaper/reaper.queue";
 import { dispatchProjectWebhooks } from "../webhooks/webhook.service";
 import { getScopedProxyUsage } from "../proxy/proxy.service";
@@ -39,8 +44,6 @@ import {
 } from "./pg-provisioner";
 import {
   extendDynamicPostgresRoleExpiry,
-  generatePostgresLeaseCredentials,
-  provisionDynamicPostgresRole,
   revokeDynamicPostgresRole,
   verifyTargetDatabaseConnectivity,
 } from "./pg-provisioner";
@@ -295,67 +298,17 @@ export async function issueDynamicPostgresLease(
   const cappedByPolicy = effectiveTtlSeconds < input.ttlSeconds;
   const expiresAt = new Date(Date.now() + effectiveTtlSeconds * 1000);
 
-  const adminUrl = decryptSecret(
-    {
-      ciphertext: target.ciphertext,
-      iv: target.iv,
-      authTag: target.authTag,
-      encryptedDek: target.encryptedDek,
-      dekIv: target.dekIv,
-      dekAuthTag: target.dekAuthTag,
-      kekVersion: target.kekVersion,
-    },
-    await resolveEnvelopeKek(target, project.organizationId)
-  );
+  const adminUrl = await databaseTargetUrl(target, project.organizationId);
 
-  const creds = generatePostgresLeaseCredentials();
-  const provisioned = await provisionDynamicPostgresRole({
-    adminUrl,
-    roleName: creds.roleName,
-    password: creds.password,
-    scope: input.scope,
-    expiresAt,
-    defaultSchema: target.defaultSchema,
-  });
-
-  const lease = await prisma.lease.create({
-    data: {
-      organizationId: organization.id,
-      projectId: project.id,
-      environmentId: environment.id,
-      databaseTargetId: target.id,
-      createdByUserId: principal.userId,
-      issuedByServiceTokenId: principal.serviceTokenId,
-      type: "POSTGRES_DYNAMIC",
-      scope: input.scope,
-      status: "ACTIVE",
-      pgRoleName: creds.roleName,
-      issuedTo: input.issuedTo ?? principal.email,
-      ttlSeconds: effectiveTtlSeconds,
-      heartbeatIntervalSeconds: input.heartbeatIntervalSeconds ?? null,
-      lastHeartbeatAt: input.heartbeatIntervalSeconds ? new Date() : null,
-      expiresAt,
-    },
-  });
-
-  await registerActiveLeaseInRedis(lease.id, effectiveTtlSeconds);
-  await scheduleLeaseExpiryJob(lease.id, effectiveTtlSeconds * 1000);
-
-  await recordAuditEvent({
-    organizationId: organization.id,
-    projectId: project.id,
-    actor: principal.email,
-    action: "LEASE_ISSUED",
-    targetId: lease.id,
-    metadata: {
-      pgRoleName: creds.roleName,
-      scope: lease.scope,
-      environment: environment.name,
-      ttlSeconds: effectiveTtlSeconds,
-      heartbeatIntervalSeconds: input.heartbeatIntervalSeconds ?? null,
-      cappedByPolicy,
-      expiresAt: expiresAt.toISOString(),
-    },
+  const { lease, creds, provisioned } = await issueTrackedPostgresLease({
+    organizationId: organization.id, projectId: project.id, environmentId: environment.id,
+    databaseTargetId: target.id, createdByUserId: principal.userId,
+    issuedByServiceTokenId: principal.serviceTokenId, scope: input.scope,
+    issuedTo: input.issuedTo ?? principal.email, ttlSeconds: effectiveTtlSeconds,
+    heartbeatIntervalSeconds: input.heartbeatIntervalSeconds ?? null,
+    lastHeartbeatAt: input.heartbeatIntervalSeconds ? new Date() : null, expiresAt,
+  }, adminUrl, target.defaultSchema, principal.email, {
+    environment: environment.name, cappedByPolicy, heartbeatIntervalSeconds: input.heartbeatIntervalSeconds ?? null,
   });
 
   return {
@@ -408,10 +361,17 @@ export async function recordLeaseHeartbeat(
   await authorizeLeaseControl(principal, lease);
 
   const now = new Date();
-  await prisma.lease.update({
-    where: { id: lease.id },
-    data: { lastHeartbeatAt: now },
-  });
+  try {
+    await prisma.lease.update({
+      where: { id: lease.id, status: "ACTIVE", expiresAt: { gt: now } },
+      data: { lastHeartbeatAt: now },
+    });
+  } catch (err) {
+    if (err && typeof err === "object" && "code" in err && err.code === "P2025") {
+      throw new HttpError(409, "Lease is no longer active", "LEASE_INACTIVE");
+    }
+    throw err;
+  }
 
   return {
     leaseId: lease.id,
@@ -429,92 +389,133 @@ export async function renewActiveLease(
   leaseId: string,
   input: RenewLeaseInput
 ) {
-  const lease = await prisma.lease.findUnique({
-    where: { id: leaseId },
-    include: {
-      environment: true,
-      databaseTarget: true,
-      organization: true,
-    },
-  });
+  const identity = await prisma.lease.findUnique({ where: { id: leaseId }, include: { environment: true, databaseTarget: true } });
+  if (!identity) throw new HttpError(404, "Lease not found", "NOT_FOUND");
+  await authorizeLeaseControl(principal, identity);
+  const target = identity.databaseTarget;
+  const adminUrl = target ? await databaseTargetUrl(target, identity.organizationId) : null;
+  const result = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "Lease" WHERE id = ${leaseId} FOR UPDATE`;
+    const lease = await tx.lease.findUniqueOrThrow({
+      where: { id: leaseId }, include: { organization: true, environment: true, databaseTarget: true },
+    });
+    if (lease.status !== "ACTIVE" || lease.expiresAt.getTime() <= Date.now()) {
+      throw new HttpError(409, "Cannot renew an expired or revoked lease", "LEASE_INACTIVE");
+    }
 
-  if (!lease) {
-    throw new HttpError(404, "Lease not found", "NOT_FOUND");
-  }
-  if (lease.status !== "ACTIVE" || lease.expiresAt.getTime() <= Date.now()) {
-    throw new HttpError(409, "Cannot renew an expired or revoked lease", "LEASE_INACTIVE");
-  }
-
-  await authorizeLeaseControl(principal, lease);
-
-  const planQuota = PLAN_QUOTAS[lease.organization.planTier];
-  const maxAllowedWindowSec = Math.min(
-    lease.environment.maxLeaseTtlSeconds,
-    lease.databaseTarget?.maxLeaseTtlSeconds ?? Number.MAX_SAFE_INTEGER,
-    planQuota.maxLeaseTtlSeconds
-  );
-
-  const nowMs = Date.now();
-  const desiredExpiresMs =
-    Math.max(nowMs, lease.expiresAt.getTime()) + input.additionalSeconds * 1000;
-  const maxAllowedExpiresMs = nowMs + maxAllowedWindowSec * 1000;
-  const finalExpiresAt = new Date(Math.min(desiredExpiresMs, maxAllowedExpiresMs));
-  const newRemainingSec = Math.max(
-    5,
-    Math.ceil((finalExpiresAt.getTime() - nowMs) / 1000)
-  );
-
-  if (lease.pgRoleName && lease.databaseTarget) {
-    const adminUrl = decryptSecret(
-      {
-        ciphertext: lease.databaseTarget.ciphertext,
-        iv: lease.databaseTarget.iv,
-        authTag: lease.databaseTarget.authTag,
-        encryptedDek: lease.databaseTarget.encryptedDek,
-        dekIv: lease.databaseTarget.dekIv,
-        dekAuthTag: lease.databaseTarget.dekAuthTag,
-        kekVersion: lease.databaseTarget.kekVersion,
-      },
-      await resolveEnvelopeKek(lease.databaseTarget, lease.organizationId)
+    const planQuota = PLAN_QUOTAS[lease.organization.planTier];
+    const maxAllowedWindowSec = Math.min(
+      lease.environment.maxLeaseTtlSeconds,
+      lease.databaseTarget?.maxLeaseTtlSeconds ?? Number.MAX_SAFE_INTEGER,
+      planQuota.maxLeaseTtlSeconds
     );
 
-    await extendDynamicPostgresRoleExpiry({
-      adminUrl,
-      roleName: lease.pgRoleName,
-      newExpiresAt: finalExpiresAt,
+    const nowMs = Date.now();
+    const desiredExpiresMs =
+      Math.max(nowMs, lease.expiresAt.getTime()) + input.additionalSeconds * 1000;
+    const maxAllowedExpiresMs = nowMs + maxAllowedWindowSec * 1000;
+    const finalExpiresAt = new Date(Math.min(desiredExpiresMs, maxAllowedExpiresMs));
+    const newRemainingSec = Math.max(
+      5,
+      Math.ceil((finalExpiresAt.getTime() - nowMs) / 1000)
+    );
+
+    if (lease.type === "POSTGRES_DYNAMIC") {
+      if (!adminUrl || !lease.pgRoleName) throw new Error("Dynamic lease target is missing");
+      await scheduleDynamicExpiry(lease.id, finalExpiresAt);
+      await extendDynamicPostgresRoleExpiry({
+        adminUrl,
+        roleName: lease.pgRoleName,
+        newExpiresAt: finalExpiresAt,
+        ownershipMarker: lease.pgOwnershipMarker,
+      });
+    }
+
+    const updated = await tx.lease.update({
+      where: { id: lease.id },
+      data: {
+        expiresAt: finalExpiresAt,
+        ttlSeconds: newRemainingSec,
+        lastHeartbeatAt: lease.heartbeatIntervalSeconds ? new Date() : lease.lastHeartbeatAt,
+      },
     });
+
+    await recordAuditEvent({
+      organizationId: lease.organizationId,
+      projectId: lease.projectId,
+      actor: principal.email,
+      action: "LEASE_RENEWED",
+      targetId: lease.id,
+      metadata: {
+        pgRoleName: lease.pgRoleName,
+        newExpiresAt: finalExpiresAt.toISOString(),
+        newRemainingSeconds: newRemainingSec,
+      },
+    }, tx);
+
+    return {
+      lease: updated,
+      expiresAt: finalExpiresAt.toISOString(),
+      remainingSeconds: newRemainingSec,
+    };
+  }, { timeout: 25000 });
+  if (result.lease.type !== "POSTGRES_DYNAMIC") {
+    await registerActiveLeaseInRedis(leaseId, result.remainingSeconds);
+    await scheduleLeaseExpiryJob(leaseId, result.remainingSeconds * 1000);
   }
+  return result;
+}
 
-  const updated = await prisma.lease.update({
-    where: { id: lease.id },
-    data: {
-      expiresAt: finalExpiresAt,
-      ttlSeconds: newRemainingSec,
-      lastHeartbeatAt: lease.heartbeatIntervalSeconds ? new Date() : lease.lastHeartbeatAt,
-    },
+async function finishPostgresLease(
+  initial: Lease, requested: "EXPIRED" | "REVOKED", actor: string, reason: string
+) {
+  const now = new Date();
+  const condition: Prisma.LeaseWhereInput = { id: initial.id, status: { in: ["ACTIVE", "PROVISIONING"] } };
+  if (requested === "EXPIRED") condition.expiresAt = { lte: now };
+  if (actor === "system:heartbeat-watchdog") {
+    if (!initial.lastHeartbeatAt || !initial.heartbeatIntervalSeconds ||
+        initial.lastHeartbeatAt.getTime() + initial.heartbeatIntervalSeconds * 3000 >= now.getTime()) {
+      return { id: initial.id, stillActive: true };
+    }
+    condition.status = "ACTIVE";
+    condition.lastHeartbeatAt = initial.lastHeartbeatAt;
+  }
+  if (actor === "system:drift-reconciler" && reason === "provisioning_abandoned") {
+    condition.status = "PROVISIONING";
+  }
+  // Persist the decision before touching the target. A retry resumes the same decision.
+  await prisma.lease.updateMany({
+    where: condition,
+    data: { status: requested === "EXPIRED" ? "EXPIRING" : "REVOKING", cleanupActor: actor, revocationReason: reason },
   });
-
-  await registerActiveLeaseInRedis(lease.id, newRemainingSec);
-  await scheduleLeaseExpiryJob(lease.id, newRemainingSec * 1000);
-
-  await recordAuditEvent({
-    organizationId: lease.organizationId,
-    projectId: lease.projectId,
-    actor: principal.email,
-    action: "LEASE_RENEWED",
-    targetId: lease.id,
-    metadata: {
-      pgRoleName: lease.pgRoleName,
-      newExpiresAt: finalExpiresAt.toISOString(),
-      newRemainingSeconds: newRemainingSec,
-    },
+  const lease = await prisma.lease.findUniqueOrThrow({ where: { id: initial.id }, include: { databaseTarget: true } });
+  if (lease.status === "ACTIVE" || lease.status === "PROVISIONING") return { id: lease.id, stillActive: true };
+  if (lease.status !== "REVOKING" && lease.status !== "EXPIRING") return { id: lease.id, alreadyInactive: true };
+  const target = lease.databaseTarget;
+  if (!target || !lease.pgRoleName) throw new Error("Dynamic lease cleanup requires its registered target and role");
+  const adminUrl = await databaseTargetUrl(target, lease.organizationId);
+  const outcome = await revokeDynamicPostgresRole({
+    adminUrl, roleName: lease.pgRoleName, defaultSchema: target.defaultSchema, ownershipMarker: lease.pgOwnershipMarker,
   });
-
-  return {
-    lease: updated,
-    expiresAt: finalExpiresAt.toISOString(),
-    remainingSeconds: newRemainingSec,
-  };
+  const status = lease.status === "EXPIRING" ? "EXPIRED" : "REVOKED";
+  const savedReason = lease.revocationReason ?? reason;
+  const changed = await prisma.$transaction(async (tx) => {
+    const updated = await tx.lease.updateMany({ where: { id: lease.id, status: lease.status },
+      data: { status, revokedAt: new Date() } });
+    if (updated.count) await recordAuditEvent({
+      organizationId: lease.organizationId, projectId: lease.projectId, actor: lease.cleanupActor ?? actor,
+      action: status === "EXPIRED" ? "LEASE_EXPIRED" : "LEASE_REVOKED", targetId: lease.id,
+      metadata: { pgRoleName: lease.pgRoleName, reason: savedReason, ...outcome },
+    }, tx);
+    return updated.count;
+  });
+  if (changed && status === "REVOKED") {
+    dispatchProjectWebhooks(lease.projectId, "LEASE_REVOKED", {
+      leaseId: lease.id, pgRoleName: lease.pgRoleName, reason: savedReason,
+    }).catch(() => undefined);
+  }
+  if (redis.status === "ready") await markLeaseRevokedInRedis(lease.id);
+  return { id: lease.id, status, ...outcome };
 }
 
 export async function reapOrRevokeLease(
@@ -528,6 +529,9 @@ export async function reapOrRevokeLease(
     include: { databaseTarget: true },
   });
 
+  if (lease?.type === "POSTGRES_DYNAMIC") {
+    return finishPostgresLease(lease, finalStatus, actor, reason);
+  }
   if (!lease || lease.status !== "ACTIVE") {
     return { id: leaseId, alreadyInactive: true };
   }
@@ -538,27 +542,7 @@ export async function reapOrRevokeLease(
 
   await markLeaseRevokedInRedis(lease.id);
 
-  let pgRevokeResult = { dropped: false, terminatedSessions: 0 };
-  if (lease.pgRoleName && lease.databaseTarget) {
-    const adminUrl = decryptSecret(
-      {
-        ciphertext: lease.databaseTarget.ciphertext,
-        iv: lease.databaseTarget.iv,
-        authTag: lease.databaseTarget.authTag,
-        encryptedDek: lease.databaseTarget.encryptedDek,
-        dekIv: lease.databaseTarget.dekIv,
-        dekAuthTag: lease.databaseTarget.dekAuthTag,
-        kekVersion: lease.databaseTarget.kekVersion,
-      },
-      await resolveEnvelopeKek(lease.databaseTarget, lease.organizationId)
-    );
-
-    pgRevokeResult = await revokeDynamicPostgresRole({
-      adminUrl,
-      roleName: lease.pgRoleName,
-      defaultSchema: lease.databaseTarget.defaultSchema,
-    });
-  }
+  const pgRevokeResult = { dropped: false, terminatedSessions: 0 };
 
   if (finalStatus === "REVOKED") {
     await cancelScheduledLeaseExpiryJob(lease.id);
@@ -631,16 +615,14 @@ export async function executeProjectKillSwitchInternal(
   reason: string
 ) {
   const activeLeases = await prisma.lease.findMany({
-    where: { projectId, status: "ACTIVE" },
-    select: { id: true },
+    where: { projectId, status: { in: ["ACTIVE", "PROVISIONING", "REVOKING", "EXPIRING"] } },
+    select: { id: true, type: true },
   });
-
-  const leaseIds = activeLeases.map((l) => l.id);
-  await markLeasesRevokedInRedisBulk(leaseIds);
-
-  const results = await Promise.all(
-    leaseIds.map((id) => reapOrRevokeLease(id, "REVOKED", actor, reason))
-  );
+  const redisIds = activeLeases.filter((lease) => lease.type !== "POSTGRES_DYNAMIC").map((lease) => lease.id);
+  const [results] = await Promise.all([
+    Promise.all(activeLeases.map(({ id }) => reapOrRevokeLease(id, "REVOKED", actor, reason))),
+    markLeasesRevokedInRedisBulk(redisIds),
+  ]);
 
   await recordAuditEvent({
     organizationId,
@@ -692,7 +674,8 @@ export async function triggerProjectKillSwitch(
 export async function listProjectLeases(
   principal: AuthenticatedPrincipal,
   projectId: string,
-  pagination?: ListPagination
+  pagination?: ListPagination,
+  status?: Lease["status"]
 ) {
   assertServiceTokenScope(principal, projectId);
 
@@ -703,7 +686,7 @@ export async function listProjectLeases(
 
   await assertOrgRole(principal, project.organizationId, "READER");
 
-  const where = { projectId: project.id };
+  const where = { projectId: project.id, status };
   const { offset, limit } = pagination ?? { offset: 0, limit: 50 };
   const [leases, total] = await Promise.all([
     prisma.lease.findMany({
@@ -751,18 +734,7 @@ export async function rotateDatabaseTargetCredential(
     throw new HttpError(404, "Database target not found", "NOT_FOUND");
   }
 
-  const currentUrl = decryptSecret(
-    {
-      ciphertext: target.ciphertext,
-      iv: target.iv,
-      authTag: target.authTag,
-      encryptedDek: target.encryptedDek,
-      dekIv: target.dekIv,
-      dekAuthTag: target.dekAuthTag,
-      kekVersion: target.kekVersion,
-    },
-    await resolveEnvelopeKek(target, project.organizationId)
-  );
+  const currentUrl = await databaseTargetUrl(target, project.organizationId);
 
   const parsed = new URL(currentUrl);
   const adminUser = decodeURIComponent(parsed.username);

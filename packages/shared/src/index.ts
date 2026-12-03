@@ -145,7 +145,7 @@ export type EnvironmentName = z.infer<typeof EnvironmentNameSchema>;
 export const LeaseScopeSchema = z.enum(["READ_ONLY", "READ_WRITE"]);
 export type LeaseScope = z.infer<typeof LeaseScopeSchema>;
 
-export const LeaseStatusSchema = z.enum(["ACTIVE", "EXPIRED", "REVOKED"]);
+export const LeaseStatusSchema = z.enum(["ACTIVE", "EXPIRED", "REVOKED", "PROVISIONING", "REVOKING", "EXPIRING"]);
 export type LeaseStatus = z.infer<typeof LeaseStatusSchema>;
 
 export const LeaseTypeSchema = z.enum([
