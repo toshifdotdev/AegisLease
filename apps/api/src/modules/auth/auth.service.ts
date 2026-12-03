@@ -1,3 +1,4 @@
+import { lockWorkspacePlan } from "../billing/plan-lock";
 import crypto from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import {
@@ -483,15 +484,10 @@ export async function createOrganization(
 }
 
 async function assertSeatAvailable(tx: Prisma.TransactionClient, organizationId: string) {
-  const [organization] = await tx.$queryRaw<{ planTier: keyof typeof PLAN_QUOTAS }[]>
-    `SELECT "planTier" FROM "Organization" WHERE id = ${organizationId} FOR UPDATE`;
-  if (!organization) {
-    throw new HttpError(404, "Organization not found", "NOT_FOUND");
-  }
-  const quota = PLAN_QUOTAS[organization.planTier];
+  const { tier, quota } = await lockWorkspacePlan(tx, organizationId);
   const seats = await tx.orgMember.count({ where: { organizationId } });
   if (seats >= quota.maxSeats) {
-    throw new HttpError(403, `Seat limit reached for ${organization.planTier} (${quota.maxSeats} seats).`, "PLAN_QUOTA_EXCEEDED");
+    throw new HttpError(403, `Seat limit reached for ${tier} (${quota.maxSeats} seats).`, "PLAN_QUOTA_EXCEEDED");
   }
 }
 

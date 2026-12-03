@@ -1,3 +1,4 @@
+import { lockWorkspacePlan } from "../billing/plan-lock";
 import {
   PLAN_QUOTAS,
   type EnvironmentName,
@@ -57,36 +58,36 @@ export async function createProject(
     input.organizationId,
     "ADMIN"
   );
-  const quota = PLAN_QUOTAS[organization.planTier];
-
-  const count = await prisma.project.count({
-    where: { organizationId: organization.id },
-  });
-  if (count >= quota.maxProjects) {
-    throw new HttpError(
-      403,
-      `Project limit reached for ${organization.planTier} tier (${quota.maxProjects} max)`,
-      "PLAN_QUOTA_EXCEEDED"
-    );
-  }
-
-  const existing = await prisma.project.findUnique({
-    where: {
-      organizationId_name: {
-        organizationId: organization.id,
-        name: input.name,
-      },
-    },
-  });
-  if (existing) {
-    throw new HttpError(
-      409,
-      "A project with this name already exists in the organization",
-      "PROJECT_EXISTS"
-    );
-  }
-
   return prisma.$transaction(async (tx) => {
+    const { tier, quota } = await lockWorkspacePlan(tx, organization.id);
+
+    const count = await tx.project.count({
+      where: { organizationId: organization.id },
+    });
+    if (count >= quota.maxProjects) {
+      throw new HttpError(
+        403,
+        `Project limit reached for ${tier} tier (${quota.maxProjects} max)`,
+        "PLAN_QUOTA_EXCEEDED"
+      );
+    }
+
+    const existing = await tx.project.findUnique({
+      where: {
+        organizationId_name: {
+          organizationId: organization.id,
+          name: input.name,
+        },
+      },
+    });
+    if (existing) {
+      throw new HttpError(
+        409,
+        "A project with this name already exists in the organization",
+        "PROJECT_EXISTS"
+      );
+    }
+
     const project = await tx.project.create({
       data: {
         organizationId: organization.id,
@@ -139,19 +140,6 @@ export async function registerDatabaseTarget(
     project.organizationId,
     "ADMIN"
   );
-  const quota = PLAN_QUOTAS[organization.planTier];
-
-  const targetCount = await prisma.databaseTarget.count({
-    where: { project: { organizationId: organization.id } },
-  });
-  if (targetCount >= quota.maxDbTargets) {
-    throw new HttpError(
-      403,
-      `Database target limit reached for ${organization.planTier} tier (${quota.maxDbTargets} max)`,
-      "PLAN_QUOTA_EXCEEDED"
-    );
-  }
-
   try {
     await verifyTargetDatabaseConnectivity(input.adminConnectionUrl);
   } catch (err) {
@@ -170,40 +158,55 @@ export async function registerDatabaseTarget(
     "org"
   );
 
-  const dbTarget = await prisma.databaseTarget.create({
-    data: {
+  return prisma.$transaction(async (tx) => {
+    const { tier, quota } = await lockWorkspacePlan(tx, organization.id);
+
+    const targetCount = await tx.databaseTarget.count({
+      where: { project: { organizationId: organization.id }, isSandbox: false },
+    });
+    if (targetCount >= quota.maxDbTargets) {
+      throw new HttpError(
+        403,
+        `Database target limit reached for ${tier} tier (${quota.maxDbTargets} max)`,
+        "PLAN_QUOTA_EXCEEDED"
+      );
+    }
+
+    const dbTarget = await tx.databaseTarget.create({
+      data: {
+        projectId: project.id,
+        name: input.name,
+        defaultSchema: input.defaultSchema,
+        maxLeaseTtlSeconds: input.maxLeaseTtlSeconds,
+        ...envelope,
+      },
+      select: {
+        id: true,
+        projectId: true,
+        name: true,
+        defaultSchema: true,
+        maxLeaseTtlSeconds: true,
+        kekVersion: true,
+        isSandbox: true,
+        createdAt: true,
+      },
+    });
+
+    await recordAuditEvent({
+      organizationId: organization.id,
       projectId: project.id,
-      name: input.name,
-      defaultSchema: input.defaultSchema,
-      maxLeaseTtlSeconds: input.maxLeaseTtlSeconds,
-      ...envelope,
-    },
-    select: {
-      id: true,
-      projectId: true,
-      name: true,
-      defaultSchema: true,
-      maxLeaseTtlSeconds: true,
-      kekVersion: true,
-      isSandbox: true,
-      createdAt: true,
-    },
-  });
+      actor: principal.email,
+      action: "DB_TARGET_REGISTERED",
+      targetId: dbTarget.id,
+      metadata: {
+        name: dbTarget.name,
+        defaultSchema: dbTarget.defaultSchema,
+        maxLeaseTtlSeconds: dbTarget.maxLeaseTtlSeconds,
+      },
+    }, tx);
 
-  await recordAuditEvent({
-    organizationId: organization.id,
-    projectId: project.id,
-    actor: principal.email,
-    action: "DB_TARGET_REGISTERED",
-    targetId: dbTarget.id,
-    metadata: {
-      name: dbTarget.name,
-      defaultSchema: dbTarget.defaultSchema,
-      maxLeaseTtlSeconds: dbTarget.maxLeaseTtlSeconds,
-    },
+    return dbTarget;
   });
-
-  return dbTarget;
 }
 
 export async function issueDynamicPostgresLease(
