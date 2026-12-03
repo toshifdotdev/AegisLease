@@ -14,8 +14,16 @@ Each invocation gets a unique Compose project. The services use an internal netw
 |---|---|
 | Docker configuration | Compose validated all four services, the internal network, absence of published ports and all three read-only bind sources. |
 | API typecheck and schema validation | Passed. Prisma generated fresh-schema SQL for 22 models. |
-| Static comparison of migration and schema DDL | Names matched for 22 tables, 45 indexes and 38 foreign keys. Types, index definitions, migration execution and database drift need the live check. |
+| Static comparison of migration and schema DDL | Names matched for 22 tables, 45 indexes and 38 foreign keys. The live drift check below also passed. |
 | Database-independent baseline | 31 tests passed across the commercial readiness, envelope, KMS and billing-order files. |
-| Docker engine, migrations and full integration suite | Blocked before container creation. Docker Desktop's Linux engine denied this managed session access. A successful run from a Docker-enabled host is still required. |
+| Fresh database | All four tracked migrations applied. Prisma reported an up-to-date migration history and zero schema differences. |
+| Full suite | 108/108 tests across 18/18 files passed in 117.61 seconds against two PostgreSQL containers and Redis. |
+| Cleanup | Docker removed the three data-service containers, test network and checks image. The runner recorded success. |
 
-Phase 1 closes when the transcript shows successful migration deployment, a zero-difference Prisma check on the live disposable database, and an actual result for the full suite. Treat a completed run with failing tests as a measured baseline with outstanding failures. Record those separately from infrastructure errors.
+**Phase 1 passed on 3 December 2026.** The host ran the runner added at `ed6a758` on the audit branch. Local transcript `aegis-baseline-e7dc7976-04d8-4cf8-b5c0-21cc55ab51b6.log`, SHA-256 `f50ec2b85c28fd984418bb0c032ba24bb497184dcaf420cc4e0928894abfc306`.
+
+### What carries into Phase 2
+
+The project kill-switch test ran a query on an open PostgreSQL connection, triggered revocation, then confirmed that another query and a fresh connection both failed. The timed-expiry test checked the expired lease record, a failed new connection and the audit event. Holding a connection open across ordinary TTL expiry is a separate acceptance case.
+
+The issuance path in `apps/api/src/modules/leases/lease.service.ts` still provisions the target role before inserting its lease in the metadata database. The successful baseline does not exercise a crash in that interval. Phase 2 needs durable provisioning intent, recovery after interruption and tests for worker restart and competing renew/revoke operations. Restore and historical database upgrades remain separate release checks.
