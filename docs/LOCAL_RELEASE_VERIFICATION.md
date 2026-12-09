@@ -4,6 +4,8 @@ The items 1–3 checkpoint is `20f6c1a`. Its verified baseline was 157 tests acr
 
 ## Item 4 — Billing lifecycle
 
+Checkpoint `88a69f9`.
+
 Checkout now returns a controlled upstream error when the provider rejects the request. A subscription failure retains its plan, interval and paid-through date during dunning. A Dodo recovery notice has no product or period, so a matching notice can restore the status of an already-entitled subscription while paid grants still require an authoritative subscription event with a configured product. Prices, quotas and cancellation policy are unchanged.
 
 Run `npm --workspace=@aegislease/api test -- test/billing.test.ts test/billing-order.test.ts` with disposable PostgreSQL and Redis after applying the seven migrations. The test run passed 11 tests across both files. It mocked the checkout provider, signed the synthetic webhook bodies, and verified checkout without immediate entitlement, renewal, failed payment and retry status, recovery, plan downgrade, cancellation, concurrent duplicate delivery, delayed delivery and equal-time cancellation. Assertions covered stored state, effective quotas and audit updates. `npm --workspace=@aegislease/api run typecheck` passed.
@@ -11,6 +13,8 @@ Run `npm --workspace=@aegislease/api test -- test/billing.test.ts test/billing-o
 Dodo test-mode checkout and portal redirects, provider product-ID mapping, webhook delivery/retry timing, and the authoritative event accompanying recovery after cancellation still need provider verification. A raw payment-failure notification does not change subscription policy. The test covers the subscription hold event that moves an entitled workspace to `past_due`.
 
 ## Item 5 — Fresh consumer
+
+Checkpoint `cbc5f66`.
 
 The CLI enables command-specific option parsing before handing arguments to the consumer. It keeps the bootstrap API token out of the launched process. The composite action uses its referenced checkout and runs the POSIX shell command in the caller’s workspace. The quickstart documents checkout-backed installation, explicit target registration, a scoped service token, connecting and revoking.
 
@@ -28,7 +32,32 @@ The test exercised the composite action’s install and command locally. GitHub-
 
 Each source context was created with `git archive --format=tar --output=<revision>.tar <commit>` and extracted with `tar -xf <revision>.tar -C <context>`. The candidate and immediate predecessor compiled with `docker build --pull=false --target build --tag <build-image> --file <context>/apps/api/Dockerfile <context>`. The fresh runtime dependency installs stalled and were stopped. Runtime assembly reused the lockfile-backed dependency cache. The local production dependency layer ran `npm prune --offline --omit=dev --ignore-scripts --no-audit --no-fund`. For the legacy revision the cached build-dependency layer received the archived manifests before running the archived `build` stage. The offline images used the archived `runtime` stage and were assembled with `docker build --pull=false --network=none --tag <runtime-image> --file - <context>`.
 
-The full backend check uses `npm run test:backend:docker`. The release rehearsal uses the following inputs and command in PowerShell. The tags refer to the local fixture builds from this run.
+### Full backend suite
+
+After Docker Desktop recovered, the full suite used the archived candidate build image `aegis-local-audit:mxg88lrb-candidate-build` (`sha256:60c67dc6fdd4cfcb7c4f9bec90cf89a68076fc5b41486b9ca83057641cd17528`). The Compose override uses that image with pulls disabled. The `checks` service builds the CLI and runs `prisma migrate deploy`, `prisma migrate status`, `prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel prisma/schema.prisma --exit-code`, and `npm test` in the API workspace.
+
+```powershell
+$fixtureProject = 'aegis-resume-suite-29d32b83659d44829ae98519e03a9486'
+$fixtureOverride = Join-Path ([IO.Path]::GetTempPath()) "$fixtureProject.json"
+'{"services":{"checks":{"image":"aegis-local-audit:mxg88lrb-candidate-build","pull_policy":"never"}}}' |
+  Set-Content -LiteralPath $fixtureOverride -Encoding ascii
+$composeArgs = @('compose', '--project-name', $fixtureProject, '--file', 'compose.backend-test.yml', '--file', $fixtureOverride)
+$PSNativeCommandUseErrorActionPreference = $true
+$ErrorActionPreference = 'Stop'
+try {
+  docker @composeArgs up -d --wait --wait-timeout 90 --pull never --no-build vault target target-prod redis
+  docker @composeArgs run --rm --no-deps --pull never -T checks
+} finally {
+  docker @composeArgs down --volumes --remove-orphans
+  Remove-Item -LiteralPath $fixtureOverride
+}
+```
+
+The CLI build passed. All seven migrations applied, migration status was current, and Prisma detected zero schema drift. All **159 tests across 27 files** passed with zero skips. This run included the previously skipped Docker route check, which verified the approved PostgreSQL route and refused the vault database address. It also exercised same-environment access and cross-environment refusal with two distinct PostgreSQL targets, plus legacy lease revocation and explicit target assignment. The suite and cleanup exited successfully.
+
+### Application rollback and database restore
+
+The PowerShell commands below use the local fixture builds. The checks image runs the Prisma CLI and the test driver on an internal network with no published ports. The three runtime images boot the archived application entry point with synthetic settings.
 
 ```powershell
 $env:AEGIS_CHECKS_IMAGE='aegis-local-audit:mxg88lrb-quickstart-fixed'
@@ -38,20 +67,26 @@ $env:AEGIS_LEGACY_IMAGE='aegis-local-audit:mxg88lrb-legacy-offline'
 node scripts/rehearse-release-rollback.mjs
 ```
 
-### Executed results and release blockers
+| Local image | Image ID |
+|---|---|
+| Rollback driver | `sha256:6b07fc4379b96e8794746e6f45c669e911b373309afa1ecaed2f929f7493c5de` |
+| Candidate runtime | `sha256:55a178ea0d0fe05051c9937b2a156a9812aaea7e8fed86f481c12e6bf08c4903` |
+| Immediate predecessor runtime | `sha256:99fbec105a644eafe40aa10632b33a3f62e4b9779cc29caaed455657836c3ad5` |
+| Pre-migration runtime | `sha256:d1649d3811892f9ebae16049b1ab107881f4fb2413e9a2ccb850618ce38ef877` |
 
-The candidate and both predecessors compiled from their archived sources. The Docker engine reported the local runtime image IDs `sha256:55a178ea0d0fe05051c9937b2a156a9812aaea7e8fed86f481c12e6bf08c4903` (candidate), `sha256:99fbec105a644eafe40aa10632b33a3f62e4b9779cc29caaed455657836c3ad5` (immediate predecessor) and `sha256:d1649d3811892f9ebae16049b1ab107881f4fb2413e9a2ccb850618ce38ef877` (legacy). The runtime startup checks were blocked during fixture setup.
+1. `821e454` applied its five migrations, seeded a staging secret and a project-wide target, verified a PostgreSQL grant and its revocation, and recorded the audit checkpoint. The script took a native `pg_dump -Fc` backup with the application stopped.
+2. `cbc5f66` applied the target-offboarding and target-environment migrations. It decrypted the original secret, returned `409 DB_TARGET_UNASSIGNED` on issuance until explicit staging assignment, wrote a new secret version, and issued and revoked a staging role on the disposable target.
+3. `88a69f9` started on the unchanged migrated database. It decrypted the candidate’s new secret version, verified the audit chain, returned `403 DB_TARGET_ENVIRONMENT_MISMATCH` for `dev` against the staging target, and completed a staging lease issue, SQL connection and revoke.
+4. `821e454` could sign in on the migrated database, but its audit read returned HTTP 500. The log confirmed that the generated Prisma client could not decode `DB_TARGET_ENVIRONMENT_ASSIGNED`. This revision needs the matching pre-migration snapshot.
+5. `createdb` and `pg_restore --exit-on-error --single-transaction` restored the dump into a separate vault database. `prisma migrate diff --exit-code` reported zero drift against the five-migration schema. `821e454` started with fresh Redis state, matched the original audit head and entry count, decrypted the original secret, and issued and revoked a lease against the disposable target. The script exited successfully. Keep the upgraded database and reconcile post-backup writes and target grants before reopening access in a real recovery. [Recovery procedure](RECOVERY.md)
 
-`npm run test:backend:docker` applied all seven migrations with zero schema drift. The interrupted log recorded 106 passing assertions in 16 completed files, including the billing lifecycle, the clean consumer and both PostgreSQL target environments. A complete suite result is unavailable. Transcript `aegis-baseline-6e33e78f-3bfa-48be-8bac-3c6448d10ea0.log`, SHA-256 `773b4a4f4618846ec6776b30c10f521455c2806ea008d72c7ac3f3d5b1d53f35`, is a local ignored artifact.
+### Local evidence and open checks
 
-The independent host command `npm --workspace=@aegislease/api test -- test/billing-order.test.ts test/item3-authorization.test.ts test/lease-cleanup-verification.test.ts test/target-disconnect.test.ts test/target-egress.test.ts test/http-egress.test.ts` passed 40 tests across six files with the Docker-only case skipped. `node --check scripts/rehearse-release-rollback.mjs` and `node --check apps/api/test/fixtures/release-rollback.cjs` passed.
+| Ignored transcript | SHA-256 |
+|---|---|
+| `aegis-baseline-resume-29d32b83659d44829ae98519e03a9486.log` | `502ed8f49ccc9270e668e174bdc5f169a368497c73580d477ce2d35307eb2437` |
+| `aegis-baseline-resume-rollback-20261209.log` | `0c10d97bc7e1865b192234ddab4bc13a7426768c6cc54848151e26b5ef7a3bb5` |
 
-The Windows `C:` drive reached about 15 MB free during image export. Docker returned HTTP 500 for a container status query and timed out on repeated health checks. The rollback command reached local image inspection and then stalled before the seed step. The application-only rollback, legacy audit read and pre-migration restore remain unverified. Source inspection shows `821e454` lacks the `DB_TARGET_ENVIRONMENT_ASSIGNED` enum value introduced by the migration. The rehearsal probes that boundary and then restores the matching snapshot to a separate vault. [Recovery procedure](RECOVERY.md)
+The earlier Docker storage interruption and restart attempts are recorded in `f6ed07c` and `5450648`. Docker Engine 29.5.3 was responsive for the completed runs. Container, network and volume checks confirmed cleanup for both interrupted fixture projects and both completed projects.
 
-The stalled local clients were stopped. Cleanup for `aegis-baseline-6e33e78f-3bfa-48be-8bac-3c6448d10ea0` and `aegis-release-rollback-cc622636-902b-4a6a-b175-120598407575` timed out. Once local Docker is responsive, confirm cleanup of those two project names with `docker compose --project-name <name> --file compose.backend-test.yml down --volumes --remove-orphans`, rerun `npm run test:backend:docker`, and run the rollback command above. Provider and GitHub-hosted checks also remain open. The backend work stays local pending review.
-
-### Docker recovery retest
-
-After temporary-file cleanup, `C:` had about 4 GB free. The approved `docker desktop restart` opened a new Desktop session, but the Linux engine stayed in `starting`. A clean stop timed out. Docker Desktop’s force-stop option, termination of its stopped `docker-desktop` WSL instance where present, and `docker desktop start --timeout 120` still left the engine in `starting`. A bounded `docker version --format '{{.Server.Version}}'` timed out again. Docker’s Linux log from the original interruption recorded block-device I/O errors and lost writes. The recovery actions were limited to restarting Docker Desktop and inspecting diagnostics.
-
-The engine never reached fixture cleanup or test startup on this retry. The full-suite and rollback gates, plus cleanup of the two previously interrupted fixtures, remain open. Once `docker version` returns a server version, resume with the fixture cleanup and verification commands above.
+The standard Dockerfile’s fresh `npm ci --omit=dev` runtime build remains unverified. The passing rehearsal used the cached, pruned production dependency layer. Dodo test-mode behavior, GitHub-hosted Action behavior and registry distribution remain open as described above. The next step is to review the local checkpoint and run a clean build of the archived candidate before proceeding to hosted verification.

@@ -111,6 +111,8 @@ For a version that cannot read the migrated schema, stop API writes and lease wo
 
 The local drill uses `node scripts/rehearse-release-rollback.mjs` with `AEGIS_CHECKS_IMAGE`, `AEGIS_RC_IMAGE`, `AEGIS_PREVIOUS_IMAGE`, and `AEGIS_LEGACY_IMAGE` set to locally built images. The script starts fresh internal-network fixtures with synthetic credentials. [Local release evidence](LOCAL_RELEASE_VERIFICATION.md)
 
+The drill verified an application-only rollback from `cbc5f66` to `88a69f9` with the seven-migration vault and a post-upgrade secret intact. The older `821e454` could sign in on that vault, but its audit reader could not decode `DB_TARGET_ENVIRONMENT_ASSIGNED`. After restoration to a separate vault, that version verified the original audit checkpoint, decrypted the original secret, and completed a PostgreSQL grant and revoke. [Commands and test results](LOCAL_RELEASE_VERIFICATION.md#application-rollback-and-database-restore)
+
 ### 2.3 Redis persistence
 
 `docker-compose.prod.yml` runs Redis with `--appendonly yes`. On Redis loss you
