@@ -16,11 +16,12 @@ export async function handleGetOrganizationBilling(req: Request, res: Response) 
 
 export async function handleCreateBillingCheckout(req: Request, res: Response) {
   const orgId = z.string().uuid().parse(req.params.orgId);
-  const input = CreateBillingCheckoutSchema.parse(req.body ?? {});
+  const input = CreateBillingCheckoutSchema.safeParse(req.body ?? {});
+  if (!input.success) throw new z.ZodError(input.error.issues);
   const session = await billingService.createBillingCheckoutSession(
     getRequiredPrincipal(req),
     orgId,
-    input
+    input.data
   );
   res.status(201).json(session);
 }

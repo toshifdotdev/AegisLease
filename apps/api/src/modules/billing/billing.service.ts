@@ -174,6 +174,8 @@ export async function createBillingCheckoutSession(
     },
     customization: { theme: "dark" },
     return_url: `${cfg.appBaseUrl}/dashboard?tab=billing&checkout=return`,
+  }).catch(() => {
+    throw new HttpError(502, "Dodo Payments could not create a checkout session", "BILLING_UPSTREAM_ERROR");
   });
 
   if (!session.checkout_url) {
@@ -351,8 +353,9 @@ export async function processDodoWebhook(
       if (!resubscribing) return { received: true, ignored: "different_subscription", eventType: event.type };
     }
     const mappedFromProduct = resolveProductToPlan(cfg, productId);
-    const resolvedInterval = mappedFromProduct?.interval ?? org.billingInterval;
-    const periodEnd = nextBillingIso ? new Date(nextBillingIso) : org.currentPeriodEnd;
+    const eventPeriodEnd = nextBillingIso ? new Date(nextBillingIso) : null;
+    let nextInterval = org.billingInterval;
+    let periodEnd = org.currentPeriodEnd;
     let nextPlanTier: PlanTier = org.planTier;
     let nextStatus = org.subscriptionStatus;
     let mutated = false;
@@ -360,14 +363,24 @@ export async function processDodoWebhook(
     switch (event.type) {
       case "subscription.active":
       case "subscription.renewed":
-      case "subscription.plan_changed":
-      case "dunning.recovered": {
+      case "subscription.plan_changed": {
         if (!mappedFromProduct || !subscriptionId) {
           throw new HttpError(409, "A configured product and subscription are required to grant paid access", "BILLING_RECONCILIATION_REQUIRED");
         }
         nextPlanTier = mappedFromProduct.tier;
+        nextInterval = mappedFromProduct.interval;
+        if (eventPeriodEnd && Number.isFinite(eventPeriodEnd.getTime())) periodEnd = eventPeriodEnd;
         nextStatus = "active";
         mutated = true;
+        break;
+      }
+      case "dunning.recovered": {
+        // Recovery notifications have no product or period. Resume only the already-linked paid plan.
+        if (data.status === "recovered" && org.planTier !== "SPARK" && org.subscriptionStatus === "past_due" &&
+            subscriptionId && subscriptionId === org.dodoSubscriptionId && customerId && customerId === org.dodoCustomerId) {
+          nextStatus = "active";
+          mutated = true;
+        }
         break;
       }
       case "subscription.on_hold":
@@ -380,6 +393,8 @@ export async function processDodoWebhook(
       case "subscription.cancelled":
       case "subscription.expired": {
         nextPlanTier = "SPARK";
+        nextInterval = null;
+        if (eventPeriodEnd && Number.isFinite(eventPeriodEnd.getTime())) periodEnd = eventPeriodEnd;
         nextStatus = event.type === "subscription.cancelled" ? "cancelled" : "expired";
         mutated = true;
         break;
@@ -395,10 +410,8 @@ export async function processDodoWebhook(
           planTier: nextPlanTier,
           subscriptionStatus: nextStatus,
           billingLastEventAt: eventAt,
-          billingInterval:
-            nextPlanTier === "SPARK" ? null : (resolvedInterval ?? org.billingInterval),
-          currentPeriodEnd:
-            periodEnd && !Number.isNaN(periodEnd.getTime()) ? periodEnd : null,
+          billingInterval: nextInterval,
+          currentPeriodEnd: periodEnd,
           ...(customerId ? { dodoCustomerId: customerId } : {}),
           ...(subscriptionId ? { dodoSubscriptionId: subscriptionId } : {}),
         },
@@ -415,7 +428,7 @@ export async function processDodoWebhook(
             previousTier: org.planTier,
             newTier: nextPlanTier,
             subscriptionStatus: nextStatus,
-            billingInterval: nextPlanTier === "SPARK" ? null : resolvedInterval,
+            billingInterval: nextInterval,
             webhookId,
           },
         },
