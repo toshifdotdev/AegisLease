@@ -35,4 +35,24 @@ The PostgreSQL issuer now records its intent before provisioning the target. Cus
 
 The Docker runner includes regression cases for an issuer process killed after the target commit, a held connection across ordinary expiry, a target outage during revoke, an ownership mismatch, an out-of-date expiry job, competing renew and revoke, and an independently inspected target role missing from the vault. The live run applied all five migrations to fresh PostgreSQL, reported zero schema differences, and passed 116/116 API tests across 19 files in 160.43 seconds. Docker removed the temporary services, network and checks image. Local transcript `aegis-baseline-f0469f7a-55e8-4ea2-b700-dbae09e1620c.log`, SHA-256 `23c1b2448c22811b5496318b6c60d5ba7b130702dcdc38d94819881ac8f07b92`.
 
-The missing-row fixture models a restore discrepancy. A full backup restore, upgrade of a historical database, least-privileged target connector and staging validation remain open.
+The missing-row fixture models a restore discrepancy. Subsequent local runs verified a full vault restore, historical database upgrades and the restricted PostgreSQL target connector. Staging validation remains open.
+
+## Historical database upgrade rehearsal
+
+On 4 December 2026 an embedded PostgreSQL 17.5 run exercised two upgrade paths with synthetic data. One started at the first tracked migration. The other started at the schema from Git revision `659ef665`, representing an installation originally created with Prisma schema push. Both fixtures contained an owner, workspace membership, project, expired lease, audit entry and 20 secrets with two versions each. The schema-push fixture also contained an agent identity.
+
+For each layout, a conflicting column caused the billing migration to fail as expected. A separate copy restored from the pre-upgrade snapshot matched the original table contents. After applying the remaining checked-in SQL, all original columns retained their data, the saved password hash still verified, and the application decrypted all 40 secret versions. The resulting column definitions, indexes, constraints and enum labels matched the current schema. The two historical paths order some PostgreSQL audit action labels differently. Aegis orders audit events by their recorded sequence.
+
+The earliest schema has no email verification flag. When that flag is added, the owner must confirm their address. Entering the correct password now requests a verification email, with a five-minute cooldown. A regression test with simulated delivery covered the wrong password, duplicate requests, and consuming the emailed link. The API typecheck and 32 focused tests passed.
+
+The PostgreSQL 16 and Redis Docker rehearsal passed on 4 December 2026 for both historical layouts. Each layout encountered the intended migration failure on a disposable copy. The runner restored a native PostgreSQL backup, applied the upgrade, found zero schema differences and verified sign-in, the audit checkpoint and all 40 secret versions through the API. Docker removed the temporary containers, network and checks image.
+
+To repeat the run, use `npm run test:upgrade:docker` from an audit checkout containing Git revision `659ef665`. Local transcript `aegis-upgrade-1aefe176-ca54-4cf5-8e50-2fd189148e68.log`, SHA-256 `4c6a24727d1367297fec8478257cc81881e5924d8a8c753fd0ff466ff0fa4133`.
+
+## Restricted PostgreSQL target connector
+
+An embedded PostgreSQL 17.5 check exercised the production role provisioning, renewal and cleanup functions under a dedicated connector identity. It confirmed the read-only and read/write grants, sequence access, exclusion of the private schema and removal of the temporary logins. A schema delegating only SELECT supported a read lease. A write lease on the same schema failed, and its newly created role rolled back.
+
+The PostgreSQL 16 Docker run passed on 4 December 2026. The restricted connector issued, renewed and revoked both read-only and read/write logins. Each revocation terminated the open session and PostgreSQL denied a fresh connection. A write request on the read-only schema failed and left no temporary role. Docker cleaned up the test resources.
+
+To repeat the run, use `npm run test:connector:docker` from the audit checkout. Local transcript `aegis-connector-23ed2140-5446-40c7-91a0-891d8925dec0.log`, SHA-256 `3de5be76b2b8c22b3120434f9c080c4d84d157c0cae1c668c4c1e3433b43eda3`.

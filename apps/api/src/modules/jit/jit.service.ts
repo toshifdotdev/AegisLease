@@ -15,6 +15,7 @@ import { decryptSecret, encryptSecret } from "../crypto/envelope";
 import { getOrgKek, resolveEnvelopeKek } from "../crypto/org-kek";
 import { keyring } from "../crypto/keyring";
 import { issueDynamicPostgresLease } from "../leases/lease.service";
+import { findDatabaseTargetForEnvironment } from "../leases/target-environment";
 import { issueStaticEnvBundleLease } from "../vault/vault.service";
 
 const JIT_CLAIM_REDIS_PREFIX = "aegis:jit:claim:";
@@ -39,6 +40,9 @@ export async function createAccessRequest(
   }
 
   await assertOrgRole(principal, project.organizationId, "READER");
+  const target = input.leaseType === "POSTGRES_DYNAMIC"
+    ? await findDatabaseTargetForEnvironment(project.id, input.environment, input.databaseTargetId)
+    : null;
 
   const reqRow = await prisma.accessRequest.create({
     data: {
@@ -49,7 +53,7 @@ export async function createAccessRequest(
       leaseType: input.leaseType,
       scope: input.scope,
       requestedTtlSeconds: input.requestedTtlSeconds,
-      databaseTargetId: input.databaseTargetId ?? null,
+      databaseTargetId: target?.id ?? null,
       reason: input.reason,
       status: "PENDING",
     },
@@ -131,6 +135,7 @@ export async function reviewAccessRequest(
   if (!accessReq) {
     throw new HttpError(404, "Access request not found", "NOT_FOUND");
   }
+  const { membership } = await assertOrgRole(principal, accessReq.organizationId, "ADMIN");
   if (accessReq.status !== "PENDING") {
     throw new HttpError(
       409,
@@ -138,12 +143,6 @@ export async function reviewAccessRequest(
       "ALREADY_REVIEWED"
     );
   }
-
-  const { membership } = await assertOrgRole(
-    principal,
-    accessReq.organizationId,
-    "ADMIN"
-  );
 
   if (
     accessReq.requestedByUserId === principal.userId &&
@@ -188,7 +187,12 @@ export async function reviewAccessRequest(
     email: accessReq.requestedBy.email,
     name: accessReq.requestedBy.name,
     authType: "JWT",
+    scopedOrgId: accessReq.organizationId,
   };
+  if (accessReq.requestedBy.deactivatedAt !== null) {
+    throw new HttpError(403, "The requester account is deactivated", "FORBIDDEN");
+  }
+  await assertOrgRole(requesterPrincipal, accessReq.organizationId, "READER");
 
   let issuedLeaseId: string;
   let claimPayloadJson: string;
@@ -217,7 +221,7 @@ export async function reviewAccessRequest(
     });
   } else {
     // Issue env bundle using Reviewer's ADMIN authority, then attribute to requester
-    const bundle = await issueStaticEnvBundleLease(principal, {
+    const bundle = await issueStaticEnvBundleLease({ ...principal, scopedOrgId: accessReq.organizationId }, {
       projectId: accessReq.projectId,
       environment: accessReq.environmentName,
       ttlSeconds: accessReq.requestedTtlSeconds,
@@ -303,12 +307,36 @@ export async function claimApprovedAccessRequestCredentials(
       "FORBIDDEN"
     );
   }
+  await assertOrgRole(principal, accessReq.organizationId, "READER");
   if (accessReq.status !== "APPROVED") {
     throw new HttpError(
       409,
       `Access request is ${accessReq.status} (must be APPROVED to claim)`,
       "NOT_APPROVED"
     );
+  }
+
+  const lease = accessReq.issuedLeaseId && await prisma.lease.findFirst({
+    where: {
+      id: accessReq.issuedLeaseId,
+      organizationId: accessReq.organizationId,
+      projectId: accessReq.projectId,
+      createdByUserId: principal.userId,
+      environment: { name: accessReq.environmentName },
+      type: accessReq.leaseType,
+      ...(accessReq.leaseType === "POSTGRES_DYNAMIC" && { databaseTarget: {
+        projectId: accessReq.projectId,
+        environmentName: accessReq.environmentName,
+        isSandbox: false,
+        disconnectRequestedAt: null,
+      } }),
+      status: "ACTIVE",
+      expiresAt: { gt: new Date() },
+    },
+    select: { id: true },
+  });
+  if (!lease) {
+    throw new HttpError(410, "The approved lease is no longer available", "JIT_LEASE_UNAVAILABLE");
   }
 
   const rawRedis = await redis.getdel(`${JIT_CLAIM_REDIS_PREFIX}${accessReq.id}`);

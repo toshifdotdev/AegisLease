@@ -690,6 +690,7 @@ export default function DashboardPage() {
             <LeasesAndTargetsView
               project={activeProject}
               selectedEnv={selectedEnv}
+              canManageTargets={activeOrg?.role === "ADMIN" || activeOrg?.role === "OWNER"}
               notify={notify}
               copyText={copyText}
               onReloadProjects={loadProjects}

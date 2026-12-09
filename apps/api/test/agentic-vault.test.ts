@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import http from "node:http";
 import { Client } from "pg";
 import request from "supertest";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app";
 import { env } from "../src/config/env";
 import { prisma } from "../src/config/prisma";
@@ -14,6 +14,7 @@ import {
 import { reapMissedHeartbeatLeases } from "../src/modules/reaper/reaper.queue";
 import { reapOrRevokeLease } from "../src/modules/leases/lease.service";
 import { leaseReaperQueue } from "../src/modules/reaper/reaper.queue";
+import { approveFixtureHttpDestination } from "./fixtures/http-egress";
 
 const app = createApp();
 
@@ -38,7 +39,7 @@ describe("Agentic vault — MCP server, verified rotation, dead-man proxies, usa
       res.end(JSON.stringify({ ok: true, model: "agentic-mock" }));
     });
     await new Promise<void>((resolve) => {
-      mockUpstream.listen(0, () => {
+      mockUpstream.listen(0, "127.0.0.1", () => {
         const addr = mockUpstream.address();
         if (addr && typeof addr === "object") {
           mockUpstreamUrl = `http://127.0.0.1:${addr.port}`;
@@ -70,6 +71,7 @@ describe("Agentic vault — MCP server, verified rotation, dead-man proxies, usa
       .send({ organizationId: orgId, name: `agentic-${runSuffix}` })
       .expect(201);
     projectId = proj.body.id;
+    approveFixtureHttpDestination(projectId, mockUpstreamUrl, { kind: "proxy", environment: "dev" });
 
     const pat = await request(app)
       .post(`/api/orgs/${orgId}/tokens`)
@@ -80,6 +82,7 @@ describe("Agentic vault — MCP server, verified rotation, dead-man proxies, usa
   });
 
   afterAll(async () => {
+    vi.unstubAllEnvs();
     // Drop the dedicated rotation admin role created for the rotation test.
     const cleanup = new Client({ connectionString: env.SANDBOX_TARGET_DATABASE_URL });
     try {
@@ -118,7 +121,7 @@ describe("Agentic vault — MCP server, verified rotation, dead-man proxies, usa
     const target = await request(app)
       .post(`/api/projects/${projectId}/db-targets`)
       .set("Authorization", `Bearer ${ownerToken}`)
-      .send({ name: `rotatable-${runSuffix}`, adminConnectionUrl: targetUrl })
+      .send({ name: `rotatable-${runSuffix}`, environment: "dev", adminConnectionUrl: targetUrl })
       .expect(201);
 
     // Sanity: the ORIGINAL credential connects.
@@ -411,11 +414,12 @@ describe("Agentic vault — MCP server, verified rotation, dead-man proxies, usa
       res.end();
     });
     await new Promise<void>((resolve) => {
-      sseUpstream.listen(0, () => resolve());
+      sseUpstream.listen(0, "127.0.0.1", () => resolve());
     });
     const sseUrl = `http://127.0.0.1:${
       (sseUpstream.address() as { port: number }).port
     }`;
+    approveFixtureHttpDestination(projectId, sseUrl, { kind: "proxy", environment: "dev" });
 
     const sseLease = await request(app)
       .post("/api/leases/scoped-proxy")

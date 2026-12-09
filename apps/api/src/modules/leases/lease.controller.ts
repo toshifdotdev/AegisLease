@@ -2,6 +2,7 @@ import type { Request, Response } from "express";
 import {
   CreateLeaseSchema,
   CreateProjectSchema,
+  EnvironmentNameSchema,
   RegisterDatabaseTargetSchema,
   RenewLeaseSchema,
   LeaseStatusSchema,
@@ -25,13 +26,15 @@ export async function handleRegisterDatabaseTarget(
   res: Response
 ) {
   const projectId = z.string().uuid().parse(req.params.projectId);
-  const input = RegisterDatabaseTargetSchema.parse({
+  const result = RegisterDatabaseTargetSchema.safeParse({
     ...req.body,
     projectId,
   });
+  // The compiled shared package can load a separate Zod entry point.
+  if (!result.success) throw new z.ZodError(result.error.issues);
   const target = await leaseService.registerDatabaseTarget(
     getRequiredPrincipal(req),
-    input
+    result.data
   );
   res.status(201).json(target);
 }
@@ -43,6 +46,14 @@ export async function handleIssueDynamicLease(req: Request, res: Response) {
     input
   );
   res.status(201).json(issued);
+}
+
+export async function handleAssignDatabaseTargetEnvironment(req: Request, res: Response) {
+  const projectId = z.string().uuid().parse(req.params.projectId);
+  const targetId = z.string().uuid().parse(req.params.targetId);
+  const { environment } = z.object({ environment: EnvironmentNameSchema }).parse(req.body);
+  const target = await leaseService.assignDatabaseTargetEnvironment(getRequiredPrincipal(req), projectId, targetId, environment);
+  res.json(target);
 }
 
 export async function handleRecordLeaseHeartbeat(req: Request, res: Response) {
@@ -86,7 +97,15 @@ export async function handleRevokeSingleLease(req: Request, res: Response) {
     leaseId,
     body.reason ?? "manual_revoke"
   );
-  res.json(result);
+  const pending = "verification" in result && result.verification?.state === "PENDING";
+  res.status(pending ? 202 : 200).json(result);
+}
+
+export async function handleDisconnectDatabaseTarget(req: Request, res: Response) {
+  const projectId = z.string().uuid().parse(req.params.projectId);
+  const targetId = z.string().uuid().parse(req.params.targetId);
+  const result = await leaseService.disconnectDatabaseTarget(getRequiredPrincipal(req), projectId, targetId);
+  res.status(result.status === "PENDING" ? 202 : 200).json(result);
 }
 
 export async function handleTriggerProjectKillSwitch(

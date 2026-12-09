@@ -244,14 +244,10 @@ export function assertServiceTokenScope(
     );
   }
 
-  if (
-    targetEnvironment &&
-    principal.scopedEnvironment &&
-    principal.scopedEnvironment !== targetEnvironment
-  ) {
+  if (targetEnvironment && principal.scopedEnvironment !== targetEnvironment) {
     throw new HttpError(
       403,
-      `Service token is locked to "${principal.scopedEnvironment}" and cannot access "${targetEnvironment}"`,
+      "Service token does not grant access to this environment",
       "FORBIDDEN_SERVICE_TOKEN_SCOPE"
     );
   }
@@ -270,7 +266,7 @@ export async function assertOrgRole(
   organizationId: string,
   minimumRole: OrgRole
 ) {
-  if (principal.scopedOrgId && principal.scopedOrgId !== organizationId) {
+  if ((principal.authType !== "JWT" || principal.scopedOrgId) && principal.scopedOrgId !== organizationId) {
     throw new HttpError(
       403,
       "Token is scoped to a different organization",

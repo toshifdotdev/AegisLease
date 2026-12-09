@@ -2214,7 +2214,7 @@
         "tags": [
           "Leases"
         ],
-        "summary": "Register a PostgreSQL target database for dynamic leasing (admin URL stored envelope-encrypted)",
+        "summary": "Register a PostgreSQL target in an explicit environment",
         "parameters": [
           {
             "$ref": "#/components/parameters/ProjectId"
@@ -2245,6 +2245,10 @@
                     "name": {
                       "type": "string"
                     },
+                    "environmentName": {
+                      "type": "string",
+                      "enum": ["dev", "staging", "prod"]
+                    },
                     "defaultSchema": {
                       "type": "string"
                     },
@@ -2253,7 +2257,8 @@
                     }
                   },
                   "required": [
-                    "id"
+                    "id",
+                    "environmentName"
                   ]
                 }
               }
@@ -2268,13 +2273,62 @@
         }
       }
     },
+    "/api/projects/{projectId}/db-targets/{targetId}/assign-environment": {
+      "post": {
+        "tags": ["Leases"],
+        "summary": "Assign an unbound PostgreSQL target to an environment",
+        "description": "A workspace admin chooses the environment explicitly. Repeating the same assignment succeeds. An assigned target cannot be moved by this endpoint. Assignment is required for new grants and leaves existing lease deadlines in place.",
+        "parameters": [
+          { "$ref": "#/components/parameters/ProjectId" },
+          {
+            "name": "targetId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": { "environment": { "type": "string", "enum": ["dev", "staging", "prod"] } },
+                "required": ["environment"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Target assigned to the requested environment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": { "type": "string", "format": "uuid" },
+                    "environmentName": { "type": "string", "enum": ["dev", "staging", "prod"] }
+                  },
+                  "required": ["id", "environmentName"]
+                }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/ValidationError" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "description": "The project, target or environment was not found" },
+          "409": { "description": "The target is disconnecting or already assigned to a different environment" }
+        }
+      }
+    },
     "/api/leases": {
       "post": {
         "tags": [
           "Leases"
         ],
         "summary": "Issue a dynamic ephemeral PostgreSQL credential lease",
-        "description": "Provisions `lease_<12chars>` with `VALID UNTIL`, `CONNECTION LIMIT 3`, `statement_timeout`, grants scoped by `scope`, registers an O(1) Redis revocation flag, and schedules a BullMQ reaper job for exact-TTL expiry.",
+        "description": "Issues a PostgreSQL role only for an available target in the requested project and environment. If no target ID is supplied, selects the oldest available target in that environment. Unassigned legacy targets cannot issue leases. Schedules verified cleanup when the lease expires.",
         "requestBody": {
           "required": true,
           "content": {
@@ -2912,6 +2966,47 @@
                     "status": {
                       "type": "string",
                       "const": "REVOKED"
+                    },
+                    "verification": {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "NOT_REQUESTED",
+                            "PENDING",
+                            "CONFIRMED",
+                            "UNKNOWN"
+                          ]
+                        },
+                        "targetId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "requestedAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time"
+                        },
+                        "lastAttemptAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time"
+                        },
+                        "verifiedAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time"
+                        }
+                      }
                     }
                   }
                 }
@@ -2923,6 +3018,53 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "202": {
+            "description": "PostgreSQL cleanup was requested. The worker retries. Read verification on the project lease list for the latest observation."
+          }
+        },
+        "description": "PostgreSQL results include the observed target and timestamps. Older terminal leases without verification evidence report UNKNOWN."
+      }
+    },
+    "/api/projects/{projectId}/db-targets/{targetId}/disconnect": {
+      "post": {
+        "tags": [
+          "Leases"
+        ],
+        "summary": "Disconnect a customer PostgreSQL target",
+        "description": "An admin can retry the same request to finish after recovery. PENDING preserves the connector credential. DISCONNECTED removes the stored connector and retains lease and audit history.",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "targetId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "DISCONNECTED, including an already completed request with retained audit history"
+          },
+          "202": {
+            "description": "PENDING with reason CLEANUP_UNVERIFIED or INVENTORY_REQUIRES_REVIEW"
+          },
+          "403": {
+            "description": "Administrator access required"
+          },
+          "404": {
+            "description": "Unknown project or customer target"
           }
         }
       }
@@ -5014,9 +5156,9 @@
       "RegisterDatabaseTargetInput": {
         "type": "object",
         "properties": {
-          "projectId": {
+          "environment": {
             "type": "string",
-            "format": "uuid"
+            "enum": ["dev", "staging", "prod"]
           },
           "name": {
             "type": "string",
@@ -5040,7 +5182,7 @@
           }
         },
         "required": [
-          "projectId",
+          "environment",
           "name",
           "adminConnectionUrl"
         ],

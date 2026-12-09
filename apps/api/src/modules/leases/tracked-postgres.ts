@@ -5,6 +5,7 @@ import { HttpError } from "../../utils/http-error";
 import { recordAuditEvent } from "../audit/audit.service";
 import { scheduleDynamicExpiry } from "../reaper/reaper.queue";
 import { generatePostgresLeaseCredentials, provisionDynamicPostgresRole } from "./pg-provisioner";
+import { lockBoundDatabaseTarget } from "./target-environment";
 
 type Intent = Pick<Lease, "organizationId" | "projectId" | "environmentId" | "scope" |
   "issuedTo" | "expiresAt" | "ttlSeconds"> & { databaseTargetId: string } &
@@ -12,19 +13,22 @@ type Intent = Pick<Lease, "organizationId" | "projectId" | "environmentId" | "sc
 
 export async function issueTrackedPostgresLease(
   data: Intent, adminUrl: string, defaultSchema: string, actor: string,
-  auditMetadata: Record<string, unknown> = {}
+  auditMetadata: Record<string, unknown> = {}, sandbox = false
 ) {
   const creds = generatePostgresLeaseCredentials();
   const id = randomUUID();
   const pgOwnershipMarker = `aegislease:v1:${data.databaseTargetId}:${id}`;
-  const intent = await prisma.lease.create({
-    data: { ...data, id, type: "POSTGRES_DYNAMIC", status: "PROVISIONING",
-      pgRoleName: creds.roleName, pgOwnershipMarker },
+  const intent = await prisma.$transaction(async tx => {
+    await lockBoundDatabaseTarget(tx, data.databaseTargetId, data.projectId, data.environmentId, sandbox);
+    return tx.lease.create({
+      data: { ...data, id, type: "POSTGRES_DYNAMIC", status: "PROVISIONING",
+        pgRoleName: creds.roleName, pgOwnershipMarker },
+    });
   });
 
   try {
     const provisioned = await provisionDynamicPostgresRole({
-      ...creds, adminUrl, defaultSchema, scope: data.scope, expiresAt: data.expiresAt,
+      ...creds, adminUrl, defaultSchema, sandbox, scope: data.scope, expiresAt: data.expiresAt,
       ownershipMarker: pgOwnershipMarker,
     }, async () => {
       // Check AFTER acquiring the target DDL lock. A delayed issuer must not
@@ -55,7 +59,8 @@ export async function issueTrackedPostgresLease(
     // If this write also fails, the original committed intent is swept after its grace period.
     await prisma.lease.updateMany({
       where: { id: intent.id, status: "PROVISIONING" },
-      data: { status: "REVOKING", revocationReason: "provisioning_incomplete", cleanupActor: actor },
+      data: { status: "REVOKING", revocationReason: "provisioning_incomplete", cleanupActor: actor,
+        cleanupRequestedAt: new Date(), cleanupTargetId: data.databaseTargetId },
     }).catch(() => undefined);
     throw error;
   }

@@ -205,6 +205,9 @@ export const AuditActionSchema = z.enum([
   "REFRESH_TOKEN_REUSE",
   "AUDIT_RETENTION_UPDATED",
   "DB_TARGET_ROTATED",
+  "DB_TARGET_DISCONNECTING",
+  "DB_TARGET_DISCONNECTED",
+  "DB_TARGET_ENVIRONMENT_ASSIGNED",
   "AGENT_IDENTITY_CREATED",
   "AGENT_IDENTITY_REVOKED",
   "OIDC_LOGIN",
@@ -335,6 +338,7 @@ export type UpdateEnvironmentPolicyInput = z.infer<
 
 export const RegisterDatabaseTargetSchema = z.object({
   projectId: z.string().uuid(),
+  environment: EnvironmentNameSchema,
   name: z
     .string()
     .trim()

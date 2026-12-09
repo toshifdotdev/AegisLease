@@ -22,6 +22,12 @@ services:
       POSTGRES_USER: aegis_admin
       POSTGRES_PASSWORD: aegis_admin_dev
       POSTGRES_DB: aegislease_sandbox
+  target-prod:
+    <<: *postgres
+    environment:
+      POSTGRES_USER: aegis_target_fixture
+      POSTGRES_PASSWORD: aegis_item3_prod_fixture
+      POSTGRES_DB: aegislease_prod_fixture
   redis:
     image: redis:7-alpine
     command: ["redis-server", "--save", "", "--appendonly", "no"]
@@ -40,8 +46,11 @@ services:
     working_dir: /app/apps/api
     environment:
       NODE_ENV: test
+      AEGIS_TEST_SANDBOX_TARGET: "1"
+      AEGIS_DOCKER_EGRESS_CHECK: "1"
       DATABASE_URL: postgresql://aegis_vault:phase1_vault_fixture@vault:5432/aegislease_vault?schema=public
       SANDBOX_TARGET_DATABASE_URL: postgresql://aegis_admin:aegis_admin_dev@target:5432/aegislease_sandbox
+      AEGIS_SECOND_POSTGRES_TARGET_URL: postgresql://aegis_target_fixture:aegis_item3_prod_fixture@target-prod:5432/aegislease_prod_fixture
       REDIS_URL: redis://redis:6379
       JWT_SECRET: aegislease-phase1-fixture-signing-key
       AEGIS_MASTER_KEK: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"

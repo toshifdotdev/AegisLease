@@ -43,6 +43,8 @@ export interface UserProfile {
 export interface DatabaseTargetSummary {
   id: string;
   name: string;
+  environmentName: EnvironmentName | null;
+  disconnectRequestedAt: string | null;
   defaultSchema: string;
   maxLeaseTtlSeconds: number;
   isSandbox: boolean;

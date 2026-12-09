@@ -125,7 +125,8 @@ async function bootstrapSandboxResources() {
     });
   }
 
-  const devEnv = project.environments[0]!;
+  const devEnv = project.environments.find(({ name }) => name === "dev");
+  if (!devEnv) throw new Error("The public SQL sandbox is missing its dev environment");
   const activeKek = keyring.getActiveKek();
   const envelope = encryptSecret(
     env.SANDBOX_TARGET_DATABASE_URL,
@@ -142,11 +143,13 @@ async function bootstrapSandboxResources() {
     },
     update: {
       ...envelope,
+      environmentName: devEnv.name,
       isSandbox: true,
       maxLeaseTtlSeconds: 120,
     },
     create: {
       projectId: project.id,
+      environmentName: devEnv.name,
       name: SANDBOX_DB_TARGET_NAME,
       defaultSchema: "public",
       maxLeaseTtlSeconds: 120,
@@ -202,7 +205,7 @@ export async function issuePublicSandboxLease(
   const { lease, creds, provisioned } = await issueTrackedPostgresLease({
     organizationId: ctx.organizationId, projectId: ctx.projectId, environmentId: ctx.environmentId,
     databaseTargetId: ctx.databaseTargetId, scope: "READ_ONLY", issuedTo: actor, ttlSeconds, expiresAt,
-  }, env.SANDBOX_TARGET_DATABASE_URL, "public", actor);
+  }, env.SANDBOX_TARGET_DATABASE_URL, "public", actor, {}, true);
 
   return {
     leaseId: lease.id,
@@ -232,6 +235,9 @@ export async function executePublicSandboxQuery(
     where: {
       id: input.leaseId,
       projectId: ctx.projectId,
+      environmentId: ctx.environmentId,
+      databaseTargetId: ctx.databaseTargetId,
+      databaseTarget: { isSandbox: true, environmentName: "dev" },
     },
     include: { databaseTarget: true },
   });

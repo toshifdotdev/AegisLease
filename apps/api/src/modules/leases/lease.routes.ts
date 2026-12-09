@@ -11,6 +11,16 @@ leaseRouter.post(
   requireAuth,
   asyncHandler(leaseController.handleRegisterDatabaseTarget)
 );
+leaseRouter.post(
+  "/projects/:projectId/db-targets/:targetId/assign-environment",
+  requireAuth,
+  asyncHandler(leaseController.handleAssignDatabaseTargetEnvironment)
+);
+leaseRouter.post(
+  "/projects/:projectId/db-targets/:targetId/disconnect",
+  requireAuth,
+  asyncHandler(leaseController.handleDisconnectDatabaseTarget)
+);
 leaseRouter.post("/leases", requireAuthOrServiceToken, asyncHandler(leaseController.handleIssueDynamicLease));
 leaseRouter.post(
   "/leases/:leaseId/heartbeat",

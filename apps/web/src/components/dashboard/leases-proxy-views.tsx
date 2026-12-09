@@ -43,12 +43,14 @@ function formatRemaining(expiresAt: string, nowMs: number): string {
 export function LeasesAndTargetsView({
   project,
   selectedEnv,
+  canManageTargets,
   notify,
   copyText,
   onReloadProjects,
 }: {
   project: ProjectSummary | undefined;
   selectedEnv: EnvironmentName;
+  canManageTargets: boolean;
   notify: NotifyFn;
   copyText: CopyFn;
   onReloadProjects: () => Promise<void>;
@@ -62,9 +64,12 @@ export function LeasesAndTargetsView({
 
   // Register DB Target form
   const [targetName, setTargetName] = useState("");
+  const [targetEnvironment, setTargetEnvironment] = useState("");
   const [adminUrl, setAdminUrl] = useState("");
   const [defaultSchema, setDefaultSchema] = useState("public");
   const [rotatingTargetId, setRotatingTargetId] = useState<string | null>(null);
+  const [targetAssignments, setTargetAssignments] = useState<Record<string, string>>({});
+  const [assigningTargetId, setAssigningTargetId] = useState<string | null>(null);
 
   // Issue Dynamic Lease form
   const [scope, setScope] = useState<LeaseScope>("READ_ONLY");
@@ -102,24 +107,50 @@ export function LeasesAndTargetsView({
   }
 
   const targets = project.databaseTargets ?? [];
+  const eligibleTargets = targets.filter((target) =>
+    !target.isSandbox && !target.disconnectRequestedAt && target.environmentName === selectedEnv
+  );
+  const activeTargetId = eligibleTargets.some((target) => target.id === selectedTargetId) ? selectedTargetId : "";
+  const environmentOptions = project.environments.map(({ name }) => ({ value: name, label: name }));
 
   const handleRegisterTarget = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!environmentOptions.some(({ value }) => value === targetEnvironment)) return;
     try {
       await apiFetch(`/api/projects/${project.id}/db-targets`, {
         method: "POST",
         body: JSON.stringify({
           name: targetName.trim(),
+          environment: targetEnvironment,
           adminConnectionUrl: adminUrl.trim(),
           defaultSchema: defaultSchema.trim() || "public",
         }),
       });
       setTargetName("");
+      setTargetEnvironment("");
       setAdminUrl("");
       await onReloadProjects();
       notify("ok", "PostgreSQL target encrypted & registered");
     } catch (err) {
       notify("err", (err as Error).message);
+    }
+  };
+
+  const handleAssignEnvironment = async (targetId: string) => {
+    const environment = targetAssignments[targetId];
+    if (!environment) return;
+    setAssigningTargetId(targetId);
+    try {
+      await apiFetch(`/api/projects/${project.id}/db-targets/${targetId}/assign-environment`, {
+        method: "POST",
+        body: JSON.stringify({ environment }),
+      });
+      await onReloadProjects();
+      notify("ok", `PostgreSQL target assigned to ${environment}`);
+    } catch (err) {
+      notify("err", (err as Error).message);
+    } finally {
+      setAssigningTargetId(null);
     }
   };
 
@@ -156,7 +187,7 @@ export function LeasesAndTargetsView({
           type: "POSTGRES_DYNAMIC",
           scope,
           ttlSeconds,
-          databaseTargetId: selectedTargetId || undefined,
+          databaseTargetId: activeTargetId || undefined,
           heartbeatIntervalSeconds: hb,
         }),
       });
@@ -283,7 +314,7 @@ export function LeasesAndTargetsView({
             </div>
           </div>
 
-          <form onSubmit={handleRegisterTarget} className="space-y-2.5">
+          {canManageTargets && <form onSubmit={handleRegisterTarget} className="space-y-2.5">
             <div className="grid grid-cols-3 gap-2">
               <input
                 required
@@ -306,13 +337,21 @@ export function LeasesAndTargetsView({
               placeholder="postgresql://admin:pass@localhost:5433/app_db"
               className="noir-input w-full rounded-lg px-3 py-2 font-mono text-xs"
             />
+            <NoirSelect
+              ariaLabel="Environment for the new PostgreSQL target"
+              value={targetEnvironment}
+              onChange={setTargetEnvironment}
+              options={environmentOptions}
+              placeholder="Select target environment"
+            />
             <button
               type="submit"
-              className="w-full rounded-lg border border-white/15 bg-white/[0.05] py-2 text-xs font-semibold text-white transition hover:bg-white hover:text-black"
+              disabled={!targetEnvironment}
+              className="w-full rounded-lg border border-white/15 bg-white/[0.05] py-2 text-xs font-semibold text-white transition hover:bg-white hover:text-black disabled:opacity-50"
             >
               Encrypt & Register PostgreSQL Target
             </button>
-          </form>
+          </form>}
 
           {targets.length > 0 && (
             <div className="divide-y divide-white/[0.06] rounded-xl border border-white/[0.08] bg-black/40">
@@ -324,10 +363,11 @@ export function LeasesAndTargetsView({
                   <div>
                     <span className="font-semibold text-white">{t.name}</span>
                     <span className="ml-2 text-[10px] text-neutral-500">
-                      schema:{t.defaultSchema}
+                      {t.environmentName ?? "Unassigned"} · {t.defaultSchema}
+                      {t.disconnectRequestedAt && " · Disconnecting"}
                     </span>
                   </div>
-                  <button
+                  {canManageTargets && !t.isSandbox && !t.disconnectRequestedAt && <button
                     type="button"
                     disabled={rotatingTargetId === t.id}
                     onClick={() => handleRotateTargetRoot(t.id, t.name)}
@@ -339,7 +379,23 @@ export function LeasesAndTargetsView({
                       }`}
                     />
                     <span>Verify & Rotate Root</span>
-                  </button>
+                  </button>}
+                  {canManageTargets && !t.isSandbox && !t.disconnectRequestedAt && !t.environmentName && (
+                    <div className="flex w-full items-center gap-2">
+                      <NoirSelect
+                        ariaLabel={`Environment for ${t.name}`}
+                        value={targetAssignments[t.id] ?? ""}
+                        onChange={(environment) => setTargetAssignments((current) => ({ ...current, [t.id]: environment }))}
+                        options={environmentOptions}
+                        placeholder="Select environment to assign"
+                      />
+                      <button type="button" disabled={!targetAssignments[t.id] || assigningTargetId !== null}
+                        onClick={() => handleAssignEnvironment(t.id)}
+                        className="rounded-md border border-white/15 px-2.5 py-1 text-neutral-200 disabled:opacity-50">
+                        Assign environment
+                      </button>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
@@ -399,11 +455,11 @@ export function LeasesAndTargetsView({
                 </label>
                 <NoirSelect
                   mono
-                  value={selectedTargetId}
+                  value={activeTargetId}
                   onChange={(v) => setSelectedTargetId(v)}
                   options={[
-                    { value: "", label: "Default Sandbox / Primary" },
-                    ...targets.map((t) => ({
+                    { value: "", label: eligibleTargets.length ? `Default for ${selectedEnv}` : `No target assigned to ${selectedEnv}` },
+                    ...eligibleTargets.map((t) => ({
                       value: t.id,
                       label: t.name,
                       badge: t.defaultSchema,
@@ -432,7 +488,8 @@ export function LeasesAndTargetsView({
           <div className="flex flex-wrap gap-2 pt-2">
             <button
               type="submit"
-              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-white py-2.5 text-xs font-semibold text-neutral-950 transition hover:bg-neutral-200"
+              disabled={!eligibleTargets.length}
+              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-white py-2.5 text-xs font-semibold text-neutral-950 transition hover:bg-neutral-200 disabled:opacity-50"
             >
               <Play className="h-3.5 w-3.5 fill-current" />
               <span>Provision Dynamic SQL Role</span>

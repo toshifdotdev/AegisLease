@@ -1,7 +1,7 @@
 import http from "node:http";
 import { Client } from "pg";
 import request from "supertest";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   AegisApiClient,
   runWithEphemeralLease,
@@ -11,6 +11,7 @@ import { env } from "../src/config/env";
 import { prisma } from "../src/config/prisma";
 import { redis } from "../src/config/redis";
 import { leaseReaperQueue } from "../src/modules/reaper/reaper.queue";
+import { approveFixtureHttpDestination } from "./fixtures/http-egress";
 
 const app = createApp();
 
@@ -58,7 +59,7 @@ describe("Phase 4 — Scoped API Proxy (Redis Lua), Zero-Login SQL Sandbox & In-
           })
         );
       });
-      mockUpstreamServer.listen(0, () => {
+      mockUpstreamServer.listen(0, "127.0.0.1", () => {
         const addr = mockUpstreamServer.address();
         if (addr && typeof addr === "object") {
           mockUpstreamUrl = `http://127.0.0.1:${addr.port}`;
@@ -95,6 +96,7 @@ describe("Phase 4 — Scoped API Proxy (Redis Lua), Zero-Login SQL Sandbox & In-
       })
       .expect(201);
     projectId = proj.body.id;
+    approveFixtureHttpDestination(projectId, mockUpstreamUrl, { kind: "proxy", environment: "dev" });
 
     await request(app)
       .post("/api/secrets")
@@ -112,6 +114,7 @@ describe("Phase 4 — Scoped API Proxy (Redis Lua), Zero-Login SQL Sandbox & In-
       .set("Authorization", `Bearer ${ownerToken}`)
       .send({
         name: "dev-postgres",
+        environment: "dev",
         adminConnectionUrl: env.SANDBOX_TARGET_DATABASE_URL,
       })
       .expect(201);
@@ -125,6 +128,7 @@ describe("Phase 4 — Scoped API Proxy (Redis Lua), Zero-Login SQL Sandbox & In-
   });
 
   afterAll(async () => {
+    vi.unstubAllEnvs();
     await new Promise<void>((resolve) => apiServer.close(() => resolve()));
     await new Promise<void>((resolve) =>
       mockUpstreamServer.close(() => resolve())

@@ -50,6 +50,7 @@ jobs:
 
     env:
       DATABASE_URL: postgresql://aegis_vault:aegis_vault_dev@localhost:5434/aegislease_vault?schema=public
+      AEGIS_TEST_SANDBOX_TARGET: "1"
       SANDBOX_TARGET_DATABASE_URL: postgresql://aegis_admin:aegis_admin_dev@localhost:5433/aegislease_sandbox
       REDIS_URL: redis://localhost:6379
       AEGIS_MASTER_KEK: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
@@ -82,4 +83,6 @@ jobs:
           npm --workspace=@aegislease/api run db:generate
 
       - name: Execute cloud load & concurrency benchmarks
+        env:
+          NODE_ENV: test
         run: npx --workspace=@aegislease/api tsx scripts/benchmark.ts

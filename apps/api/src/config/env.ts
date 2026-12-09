@@ -6,6 +6,7 @@ dotenv.config({ path: path.resolve(__dirname, "../../.env") });
 dotenv.config();
 
 const EnvSchema = z.object({
+  AEGIS_PG_TARGET_ROUTES: z.string().default("{}"),
   DATABASE_URL: z
     .string()
     .default(

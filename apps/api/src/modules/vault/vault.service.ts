@@ -48,6 +48,9 @@ export async function listOrganizationProjects(
     organizationId,
     ...(principal.scopedProjectId ? { id: principal.scopedProjectId } : {}),
   };
+  const targetScope = principal.scopedEnvironment
+    ? { environmentName: principal.scopedEnvironment, isSandbox: false }
+    : undefined;
   const { offset, limit } = pagination ?? { offset: 0, limit: 50 };
   const [projects, total] = await Promise.all([
     prisma.project.findMany({
@@ -63,9 +66,12 @@ export async function listOrganizationProjects(
           },
         },
         databaseTargets: {
+          where: targetScope,
           select: {
             id: true,
             name: true,
+            environmentName: true,
+            disconnectRequestedAt: true,
             defaultSchema: true,
             maxLeaseTtlSeconds: true,
             isSandbox: true,
@@ -75,7 +81,10 @@ export async function listOrganizationProjects(
           orderBy: { createdAt: "desc" },
         },
         _count: {
-          select: { databaseTargets: true, leases: true },
+          select: {
+            databaseTargets: targetScope ? { where: targetScope } : true,
+            leases: principal.scopedEnvironment ? { where: { environment: { name: principal.scopedEnvironment } } } : true,
+          },
         },
       },
     }),
@@ -661,7 +670,8 @@ export async function upsertPersonalSecretOverride(
     throw new HttpError(404, "Project not found", "NOT_FOUND");
   }
 
-  await assertOrgRole(principal, project.organizationId, "DEVELOPER");
+  const requiredRole = input.environment === "prod" ? "ADMIN" : "DEVELOPER";
+  await assertOrgRole(principal, project.organizationId, requiredRole);
   const environment = project.environments.find(
     (e) => e.name === input.environment
   );
@@ -758,6 +768,8 @@ export async function deletePersonalSecretOverride(
   if (!row || row.userId !== principal.userId) {
     throw new HttpError(404, "Personal override not found", "NOT_FOUND");
   }
+  const requiredRole = row.environment.name === "prod" ? "ADMIN" : "DEVELOPER";
+  await assertOrgRole(principal, row.environment.project.organizationId, requiredRole);
   await prisma.personalSecretOverride.delete({ where: { id: row.id } });
   return { id: row.id, deleted: true };
 }

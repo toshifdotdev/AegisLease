@@ -1,11 +1,12 @@
 import crypto from "node:crypto";
 import http from "node:http";
 import request from "supertest";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app";
 import { prisma } from "../src/config/prisma";
 import { redis } from "../src/config/redis";
 import { leaseReaperQueue } from "../src/modules/reaper/reaper.queue";
+import { approveFixtureHttpDestination } from "./fixtures/http-egress";
 
 const app = createApp();
 
@@ -39,7 +40,7 @@ describe("Platform hardening — pagination, webhook delivery log, metrics, fail
       res.end(JSON.stringify({ received: true }));
     });
     await new Promise<void>((resolve) => {
-      receiverServer.listen(0, () => {
+      receiverServer.listen(0, "127.0.0.1", () => {
         const addr = receiverServer.address();
         if (addr && typeof addr === "object") {
           receiverUrl = `http://127.0.0.1:${addr.port}`;
@@ -71,9 +72,11 @@ describe("Platform hardening — pagination, webhook delivery log, metrics, fail
       .send({ organizationId: orgId, name: `platform-${runSuffix}` })
       .expect(201);
     projectId = proj.body.id;
+    approveFixtureHttpDestination(projectId, receiverUrl, { kind: "webhook" });
   });
 
   afterAll(async () => {
+    vi.unstubAllEnvs();
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await new Promise<void>((resolve) => receiverServer.close(() => resolve()));
     await leaseReaperQueue.close();

@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import type { AuditAction, CreateProjectWebhookInput } from "@aegislease/shared";
 import { prisma } from "../../config/prisma";
 import { HttpError } from "../../utils/http-error";
+import { requireApprovedHttpDestination, requestApprovedHttpDestination } from "../../utils/http-egress";
 import { parseListPagination, buildPagination } from "../../utils/pagination";
 import { recordAuditEvent } from "../audit/audit.service";
 import {
@@ -33,6 +34,7 @@ export async function createProjectWebhook(
   }
 
   await assertOrgRole(principal, project.organizationId, "ADMIN");
+  requireApprovedHttpDestination(input.url, { kind: "webhook", projectId: project.id });
 
   const rawSigningSecret = `whsec_${crypto.randomBytes(24).toString("hex")}`;
   const orgKek = await getOrgKek(project.organizationId);
@@ -228,6 +230,8 @@ export async function performWebhookDelivery(
   }
 
   try {
+    const destination = { kind: "webhook" as const, projectId: hook.projectId };
+    requireApprovedHttpDestination(hook.url, destination);
     const signingSecret = decryptSecret(
       {
         ciphertext: hook.ciphertext,
@@ -248,8 +252,7 @@ export async function performWebhookDelivery(
       delivery.payload
     );
 
-    const res = await fetch(hook.url, {
-      redirect: "error",
+    const res = await requestApprovedHttpDestination(hook.url, destination, {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -260,27 +263,29 @@ export async function performWebhookDelivery(
       signal: AbortSignal.timeout(WEBHOOK_FETCH_TIMEOUT_MS),
     });
 
-    const ok = res.status >= 200 && res.status < 300;
+    const status = res.statusCode ?? 0;
+    res.destroy();
+    const ok = status >= 200 && status < 300;
     await prisma.$transaction([
       prisma.webhookDelivery.update({
         where: { id: delivery.id },
         data: {
           attempt,
-          statusCode: res.status,
+          statusCode: status,
           ok,
-          error: ok ? null : `receiver answered HTTP ${res.status}`,
+          error: ok ? null : `receiver answered HTTP ${status}`,
           lastAttemptAt: new Date(),
           completedAt: ok ? new Date() : null,
         },
       }),
       prisma.projectWebhook.update({
         where: { id: hook.id },
-        data: { lastTriggeredAt: new Date(), lastStatusCode: res.status },
+        data: { lastTriggeredAt: new Date(), lastStatusCode: status },
       }),
     ]);
 
     if (!ok) {
-      throw new Error(`receiver answered HTTP ${res.status}`);
+      throw new Error(`receiver answered HTTP ${status}`);
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : "delivery failed";

@@ -193,6 +193,7 @@ describe("Phase 3 — Encrypted Vault Versioning, KEK Rotation, Burn Links & Aud
       .set("Authorization", `Bearer ${ownerToken}`)
       .send({
         name: "sandbox-pg",
+        environment: "dev",
         adminConnectionUrl: env.SANDBOX_TARGET_DATABASE_URL,
       })
       .expect(201);

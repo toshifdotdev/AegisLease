@@ -57,6 +57,33 @@ apps/api/src/modules/<module>/
   3. Grants strictly `SELECT` (`READ_ONLY`) or `SELECT, INSERT, UPDATE, DELETE` (`READ_WRITE`).
   4. Schedules a **BullMQ delayed job** (`reaper.queue.ts`) to run `pg_terminate_backend` + `REVOKE` + `DROP OWNED BY` + `DROP ROLE` the exact second the lease expires.
 
+#### Register a PostgreSQL target with a dedicated connector
+
+Before registering a customer target, the deployment operator approves its exact PostgreSQL hostname, port and destination IP. Set `AEGIS_PG_TARGET_ROUTES` on every API and lease worker. The value is a JSON object, for example `{"orders.example.com:5432":"10.20.30.40"}`. Customer target connections are denied by default. Use a lowercase hostname and include the port, including 5432. Aegis connects to the specified IP and uses the approved hostname for TLS certificate verification when TLS is enabled. Use `sslmode=verify-full` for a TLS target. The URL supports explicit credentials, a database name, `sslmode` and `application_name`.
+
+These routes apply across the deployment. Workspace authorization and database credentials still govern who can use a target. A private customer database requires its own approved route and network connectivity. Keep the vault, Redis, the demo database and other platform services on separate addresses from customer targets. The connector checks the current addresses of the vault, Redis and demo database on every customer connection and fails closed if it cannot resolve them. Keep deployment network rules aligned with the approved destinations.
+
+Before enabling the policy on an existing deployment, populate routes for saved targets, including targets with leases awaiting cleanup. Before removing or changing a route, pause new leases, revoke outstanding logins at the old destination and verify cleanup. If a provider changes a database IP, verify the replacement address and update every API and worker before resuming access.
+
+For PostgreSQL 16 and later, create a dedicated login for each target. In this example the target database is `orders` and its application schema is `sales`. A database administrator creates the login. The owners of the database, schema, tables and sequences grant the corresponding permissions. Run the following in `psql` connected to `orders`, substituting your own identifiers.
+
+```sql
+CREATE ROLE aegis_connector LOGIN CREATEROLE NOSUPERUSER NOCREATEDB NOREPLICATION NOBYPASSRLS;
+\password aegis_connector
+GRANT CONNECT ON DATABASE orders TO aegis_connector WITH GRANT OPTION;
+GRANT USAGE ON SCHEMA sales TO aegis_connector WITH GRANT OPTION;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA sales
+  TO aegis_connector WITH GRANT OPTION;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA sales
+  TO aegis_connector WITH GRANT OPTION;
+```
+
+For a read-only target, grant only `SELECT` on its tables and sequences in the last two statements. Repeat the appropriate grants when new objects are created, or have each object creator configure matching default privileges in that schema. A lease receives grants on objects present at issuance.
+
+Register the connector's connection URL in Aegis and set the target schema to `sales`. The connector can create PostgreSQL roles and delegate its granted data privileges. PostgreSQL role creation applies across the cluster. Access already granted to `PUBLIC` also applies to lease logins, including access to other databases and schemas. Review those grants when choosing the target's isolation boundary.
+
+Aegis requests membership in the logins this connector creates, allowing it to end their sessions during revocation. The setup needs no cluster-wide `pg_signal_backend` grant. When replacing an existing connector with a different login, finish revoking leases issued by the previous login while its credential is still available.
+
 ### 2.3 Tamper-Evident `SHA-256` Audit Chain + Live SSE Stream
 - **What it solves:** Even if a rogue DBA gains direct SQL access to the Vault DB and runs `UPDATE "AuditLog" SET actor = '...'` or `DELETE FROM "AuditLog"`, AegisLease detects the tampering immediately.
 - **How it works (`audit.service.ts`):**

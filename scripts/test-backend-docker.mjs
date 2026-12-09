@@ -3,16 +3,24 @@ import { randomUUID } from "node:crypto";
 import { createWriteStream } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { finished } from "node:stream/promises";
+import { rehearseUpgrade } from "./upgrade-rehearsal.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const restore = process.argv[2] === "--restore";
-const project = (restore ? "aegis-restore-" : "aegis-baseline-") + randomUUID();
+const upgrade = process.argv[2] === "--upgrade";
+const connector = process.argv[2] === "--connector";
+const kind = connector ? "connector" : upgrade ? "upgrade" : restore ? "restore" : "baseline";
+const project = "aegis-" + kind + "-" + randomUUID();
 const compose = ["compose", "--project-name", project, "--file", "compose.backend-test.yml"];
-if (restore) compose.push("--file", "compose.restore-test.yml");
+if (restore || upgrade) compose.push("--file", "compose.restore-test.yml");
 const log = createWriteStream(new URL("../" + project + ".log", import.meta.url), { flags: "wx" });
 
-async function runDocker(args) {
-  const child = spawn("docker", args, { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
+async function runDocker(args, input) {
+  const child = spawn("docker", args, { cwd: root, stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"] });
+  if (input !== undefined) {
+    child.stdin.on("error", () => {}); // The process exit status reports a failed exec.
+    child.stdin.end(input);
+  }
   child.stdout.pipe(process.stdout, { end: false });
   child.stderr.pipe(process.stderr, { end: false });
   child.stdout.pipe(log, { end: false });
@@ -58,15 +66,22 @@ try {
   await runDocker(["version", "--format", "{{.Server.Version}}"]);
   try {
     await runDocker([...compose, "build", "checks"]);
-    await runDocker([...compose, "up", "-d", "--wait", "--wait-timeout", "120", "vault", "target", "redis"]);
-    if (restore) await rehearseRestore();
+    const services = connector ? ["target"] : ["vault", "target", "redis"];
+    if (!connector && !upgrade && !restore) services.push("target-prod");
+    await runDocker([...compose, "up", "-d", "--wait", "--wait-timeout", "120", ...services]);
+    if (connector) await runDocker([...compose, "run", "--rm", "--no-deps", "-T", "checks",
+      "node", "test/fixtures/restricted-connector.cjs"]);
+    else if (upgrade) await rehearseUpgrade({ root, compose, runDocker, note });
+    else if (restore) await rehearseRestore();
     else await runDocker([...compose, "run", "--rm", "--no-deps", "-T", "checks"]);
   } finally {
     await runDocker([...compose, "down", "--volumes", "--rmi", "local"]);
   }
-  note(restore ? "Backup restore rehearsal passed, including target reconciliation and cleanup." : "Backend baseline passed, including migrations, schema parity and the API suite.");
+  if (connector) note("Restricted PostgreSQL connector rehearsal passed, including cleanup.");
+  else if (upgrade) note("Historical database upgrade and recovery rehearsal passed, including cleanup.");
+  else note(restore ? "Backup restore rehearsal passed, including target reconciliation and cleanup." : "Backend baseline passed, including migrations, schema parity and the API suite.");
 } catch (error) {
-  note((restore ? "Restore rehearsal incomplete: " : "Backend baseline incomplete: ") + error.message);
+  note(kind + " run incomplete: " + error.message);
   process.exitCode = 1;
 } finally {
   log.end();

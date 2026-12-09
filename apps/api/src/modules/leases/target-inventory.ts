@@ -1,5 +1,5 @@
 import type { Lease } from "@prisma/client";
-import { Client } from "pg";
+import { targetClient } from "./target-egress";
 import { prisma } from "../../config/prisma";
 import { databaseTargetUrl } from "./target-credential";
 
@@ -54,15 +54,17 @@ export async function inspectLeaseTarget(targetId: string) {
     throw new Error("Target organization key is missing");
   }
   const connectionString = await databaseTargetUrl(target, target.project.organizationId);
-  const client = new Client({ connectionString, connectionTimeoutMillis: 5000, statement_timeout: 10000 });
+  const client = await targetClient(connectionString, target.isSandbox);
   await client.connect();
   try {
     const { rows: roles } = await client.query<Role>(`
       SELECT rolname AS name, shobj_description(r.oid, 'pg_authid') AS marker,
              rolcanlogin AS login, rolvaliduntil AS deadline,
              (SELECT count(*)::int FROM pg_stat_activity a WHERE a.usesysid = r.oid) AS sessions
-        FROM pg_roles r WHERE rolname ~ '^lease_[a-z0-9]{12}$' ORDER BY rolname
-    `);
+        FROM pg_roles r WHERE rolname ~ '^lease_[a-z0-9]{12}$'
+          OR starts_with(shobj_description(r.oid, 'pg_authid'), $1)
+       ORDER BY rolname
+    `, [`aegislease:v1:${targetId}:`]);
     const leases = await prisma.lease.findMany({
       where: { databaseTargetId: targetId, type: "POSTGRES_DYNAMIC", OR: [
         { status: { notIn: ["REVOKED", "EXPIRED"] } },
@@ -70,7 +72,14 @@ export async function inspectLeaseTarget(targetId: string) {
       ] },
       select: { id: true, status: true, pgRoleName: true, pgOwnershipMarker: true, expiresAt: true },
     });
-    return compareLeaseInventory(targetId, leases, roles, new Date());
+    // An externally dropped role can leave a backend with only its former role OID.
+    // Ownership of such a session cannot be established from the live catalog.
+    const unresolved = await client.query(
+      "SELECT 1 FROM pg_stat_activity a LEFT JOIN pg_roles r ON r.oid = a.usesysid " +
+      "WHERE a.usesysid IS NOT NULL AND r.oid IS NULL LIMIT 1"
+    );
+    return { ...compareLeaseInventory(targetId, leases, roles, new Date()),
+      hasUnattributedSession: Boolean(unresolved.rowCount) };
   } finally {
     await client.end();
   }

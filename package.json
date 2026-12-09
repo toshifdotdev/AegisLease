@@ -19,6 +19,8 @@
     "db:migrate": "npm --workspace=@aegislease/api run db:migrate",
     "cli": "npm --workspace=@aegislease/cli run start --",
     "test:restore:docker": "node scripts/test-backend-docker.mjs --restore",
+    "test:upgrade:docker": "node scripts/test-backend-docker.mjs --upgrade",
+    "test:connector:docker": "node scripts/test-backend-docker.mjs --connector",
     "test:backend:docker": "node scripts/test-backend-docker.mjs",
     "test": "npm --workspace=@aegislease/api run test",
     "typecheck": "npm run typecheck --workspaces --if-present",

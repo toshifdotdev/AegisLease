@@ -1,6 +1,8 @@
 import type { Lease, Prisma } from "@prisma/client";
+import { inspectLeaseTarget } from "./target-inventory";
 import { databaseTargetUrl } from "./target-credential";
 import { issueTrackedPostgresLease } from "./tracked-postgres";
+import { assertDatabaseTargetEnvironment, findDatabaseTargetForEnvironment, lockBoundDatabaseTarget } from "./target-environment";
 import { lockWorkspacePlan } from "../billing/plan-lock";
 import {
   PLAN_QUOTAS,
@@ -11,7 +13,7 @@ import {
   type RenewLeaseInput,
 } from "@aegislease/shared";
 import crypto from "node:crypto";
-import { Client } from "pg";
+import { targetClient } from "./target-egress";
 import { prisma } from "../../config/prisma";
 import {
   redis,
@@ -143,9 +145,11 @@ export async function registerDatabaseTarget(
     project.organizationId,
     "ADMIN"
   );
+  await requireProjectTargetEnvironment(project.id, input.environment);
   try {
     await verifyTargetDatabaseConnectivity(input.adminConnectionUrl);
   } catch (err) {
+    if (err instanceof HttpError) throw err;
     throw new HttpError(
       400,
       `Failed to connect to target PostgreSQL database: ${(err as Error).message}`,
@@ -178,6 +182,7 @@ export async function registerDatabaseTarget(
     const dbTarget = await tx.databaseTarget.create({
       data: {
         projectId: project.id,
+        environmentName: input.environment,
         name: input.name,
         defaultSchema: input.defaultSchema,
         maxLeaseTtlSeconds: input.maxLeaseTtlSeconds,
@@ -186,6 +191,7 @@ export async function registerDatabaseTarget(
       select: {
         id: true,
         projectId: true,
+        environmentName: true,
         name: true,
         defaultSchema: true,
         maxLeaseTtlSeconds: true,
@@ -203,12 +209,54 @@ export async function registerDatabaseTarget(
       targetId: dbTarget.id,
       metadata: {
         name: dbTarget.name,
+        environment: dbTarget.environmentName,
         defaultSchema: dbTarget.defaultSchema,
         maxLeaseTtlSeconds: dbTarget.maxLeaseTtlSeconds,
       },
     }, tx);
 
     return dbTarget;
+  });
+}
+
+async function requireProjectTargetEnvironment(projectId: string, name: EnvironmentName) {
+  const environment = await prisma.environment.findUnique({ where: { projectId_name: { projectId, name } } });
+  if (!environment) throw new HttpError(404, "Environment not found", "NOT_FOUND");
+}
+
+export async function assignDatabaseTargetEnvironment(
+  principal: AuthenticatedPrincipal,
+  projectId: string,
+  targetId: string,
+  environment: EnvironmentName,
+) {
+  const project = await prisma.project.findUnique({ where: { id: projectId } });
+  if (!project) throw new HttpError(404, "Project not found", "NOT_FOUND");
+  await assertOrgRole(principal, project.organizationId, "ADMIN");
+  await requireProjectTargetEnvironment(projectId, environment);
+
+  return prisma.$transaction(async (tx) => {
+    const where = { id: targetId, projectId, isSandbox: false };
+    const changed = await tx.databaseTarget.updateMany({
+      where: { ...where, environmentName: null, disconnectRequestedAt: null },
+      data: { environmentName: environment },
+    });
+    const target = await tx.databaseTarget.findFirst({
+      where,
+      select: { id: true, environmentName: true, disconnectRequestedAt: true },
+    });
+    if (!target) throw new HttpError(404, "Customer database target not found", "NOT_FOUND");
+    if (target.disconnectRequestedAt) throw new HttpError(409, "PostgreSQL target is disconnecting", "TARGET_UNAVAILABLE");
+    if (target.environmentName !== environment) {
+      throw new HttpError(409, "The PostgreSQL target already has an environment", "DB_TARGET_ALREADY_ASSIGNED");
+    }
+    if (changed.count) {
+      await recordAuditEvent({
+        organizationId: project.organizationId, projectId, actor: principal.email,
+        action: "DB_TARGET_ENVIRONMENT_ASSIGNED", targetId, metadata: { environment },
+      }, tx);
+    }
+    return { id: target.id, environmentName: target.environmentName };
   });
 }
 
@@ -258,7 +306,7 @@ export async function issueDynamicPostgresLease(
     ) {
       throw new HttpError(
         403,
-        "DEVELOPER role cannot request READ_WRITE leases in prod directly — submit a JIT Access Request instead",
+        "DEVELOPER role cannot request READ_WRITE leases in prod directly â€” submit a JIT Access Request instead",
         "INSUFFICIENT_ROLE"
       );
     }
@@ -271,22 +319,7 @@ export async function issueDynamicPostgresLease(
     throw new HttpError(404, "Environment not found", "NOT_FOUND");
   }
 
-  const target = input.databaseTargetId
-    ? await prisma.databaseTarget.findFirst({
-        where: { id: input.databaseTargetId, projectId: project.id },
-      })
-    : await prisma.databaseTarget.findFirst({
-        where: { projectId: project.id },
-        orderBy: { createdAt: "asc" },
-      });
-
-  if (!target) {
-    throw new HttpError(
-      400,
-      "No PostgreSQL database target registered on this project",
-      "NO_DB_TARGET"
-    );
-  }
+  const target = await findDatabaseTargetForEnvironment(project.id, environment.name, input.databaseTargetId);
 
   const planQuota = PLAN_QUOTAS[organization.planTier];
   const effectiveTtlSeconds = Math.min(
@@ -350,7 +383,10 @@ export async function recordLeaseHeartbeat(
   principal: AuthenticatedPrincipal,
   leaseId: string
 ) {
-  const lease = await prisma.lease.findUnique({ where: { id: leaseId }, include: { environment: { select: { name: true } } } });
+  const lease = await prisma.lease.findUnique({
+    where: { id: leaseId },
+    include: { environment: { select: { name: true } }, databaseTarget: true },
+  });
   if (!lease) {
     throw new HttpError(404, "Lease not found", "NOT_FOUND");
   }
@@ -359,6 +395,12 @@ export async function recordLeaseHeartbeat(
   }
 
   await authorizeLeaseControl(principal, lease);
+  if (lease.type === "POSTGRES_DYNAMIC") {
+    if (!lease.databaseTarget || lease.databaseTarget.projectId !== lease.projectId) {
+      throw new HttpError(409, "PostgreSQL target is unavailable", "TARGET_UNAVAILABLE");
+    }
+    assertDatabaseTargetEnvironment(lease.databaseTarget, lease.environment.name);
+  }
 
   const now = new Date();
   try {
@@ -393,8 +435,15 @@ export async function renewActiveLease(
   if (!identity) throw new HttpError(404, "Lease not found", "NOT_FOUND");
   await authorizeLeaseControl(principal, identity);
   const target = identity.databaseTarget;
-  const adminUrl = target ? await databaseTargetUrl(target, identity.organizationId) : null;
+
   const result = await prisma.$transaction(async (tx) => {
+    if (identity.type === "POSTGRES_DYNAMIC") {
+      if (!target || target.projectId !== identity.projectId) {
+        throw new HttpError(409, "PostgreSQL target is unavailable", "TARGET_UNAVAILABLE");
+      }
+      assertDatabaseTargetEnvironment(target, identity.environment.name);
+      await lockBoundDatabaseTarget(tx, target.id, identity.projectId, identity.environmentId, target.isSandbox);
+    }
     await tx.$queryRaw`SELECT id FROM "Lease" WHERE id = ${leaseId} FOR UPDATE`;
     const lease = await tx.lease.findUniqueOrThrow({
       where: { id: leaseId }, include: { organization: true, environment: true, databaseTarget: true },
@@ -421,9 +470,11 @@ export async function renewActiveLease(
     );
 
     if (lease.type === "POSTGRES_DYNAMIC") {
+      const adminUrl = lease.databaseTarget ? await databaseTargetUrl(lease.databaseTarget, identity.organizationId) : null;
       if (!adminUrl || !lease.pgRoleName) throw new Error("Dynamic lease target is missing");
       await scheduleDynamicExpiry(lease.id, finalExpiresAt);
       await extendDynamicPostgresRoleExpiry({
+        sandbox: target?.isSandbox,
         adminUrl,
         roleName: lease.pgRoleName,
         newExpiresAt: finalExpiresAt,
@@ -486,26 +537,30 @@ async function finishPostgresLease(
   // Persist the decision before touching the target. A retry resumes the same decision.
   await prisma.lease.updateMany({
     where: condition,
-    data: { status: requested === "EXPIRED" ? "EXPIRING" : "REVOKING", cleanupActor: actor, revocationReason: reason },
+    data: { status: requested === "EXPIRED" ? "EXPIRING" : "REVOKING", cleanupActor: actor, revocationReason: reason,
+      cleanupRequestedAt: now, cleanupTargetId: initial.databaseTargetId },
   });
   const lease = await prisma.lease.findUniqueOrThrow({ where: { id: initial.id }, include: { databaseTarget: true } });
   if (lease.status === "ACTIVE" || lease.status === "PROVISIONING") return { id: lease.id, stillActive: true };
   if (lease.status !== "REVOKING" && lease.status !== "EXPIRING") return { id: lease.id, alreadyInactive: true };
   const target = lease.databaseTarget;
   if (!target || !lease.pgRoleName) throw new Error("Dynamic lease cleanup requires its registered target and role");
+  await prisma.lease.updateMany({ where: { id: lease.id, status: lease.status },
+    data: { cleanupAttemptedAt: new Date() } });
   const adminUrl = await databaseTargetUrl(target, lease.organizationId);
   const outcome = await revokeDynamicPostgresRole({
-    adminUrl, roleName: lease.pgRoleName, defaultSchema: target.defaultSchema, ownershipMarker: lease.pgOwnershipMarker,
+    adminUrl, sandbox: target.isSandbox, roleName: lease.pgRoleName, defaultSchema: target.defaultSchema, ownershipMarker: lease.pgOwnershipMarker,
   });
+  const verifiedAt = new Date();
   const status = lease.status === "EXPIRING" ? "EXPIRED" : "REVOKED";
   const savedReason = lease.revocationReason ?? reason;
   const changed = await prisma.$transaction(async (tx) => {
     const updated = await tx.lease.updateMany({ where: { id: lease.id, status: lease.status },
-      data: { status, revokedAt: new Date() } });
+      data: { status, revokedAt: new Date(), cleanupVerifiedAt: verifiedAt, cleanupTargetId: target.id } });
     if (updated.count) await recordAuditEvent({
       organizationId: lease.organizationId, projectId: lease.projectId, actor: lease.cleanupActor ?? actor,
       action: status === "EXPIRED" ? "LEASE_EXPIRED" : "LEASE_REVOKED", targetId: lease.id,
-      metadata: { pgRoleName: lease.pgRoleName, reason: savedReason, ...outcome },
+      metadata: { pgRoleName: lease.pgRoleName, reason: savedReason, databaseTargetId: target.id, verifiedAt: verifiedAt.toISOString(), ...outcome },
     }, tx);
     return updated.count;
   });
@@ -601,7 +656,17 @@ export async function revokeSingleLeaseByUser(
 
   await authorizeLeaseControl(principal, lease);
 
-  return reapOrRevokeLease(lease.id, "REVOKED", principal.email, reason);
+  if (lease.type !== "POSTGRES_DYNAMIC") return reapOrRevokeLease(lease.id, "REVOKED", principal.email, reason);
+  let result;
+  try {
+    result = await reapOrRevokeLease(lease.id, "REVOKED", principal.email, reason);
+  } catch (err) {
+    const current = await prisma.lease.findUniqueOrThrow({ where: { id: lease.id } });
+    if (current.status !== "REVOKING" && current.status !== "EXPIRING") throw err;
+    return { id: lease.id, status: current.status, verification: leaseVerification(current) };
+  }
+  const current = await prisma.lease.findUniqueOrThrow({ where: { id: lease.id } });
+  return { ...result, verification: leaseVerification(current) };
 }
 
 /**
@@ -671,6 +736,18 @@ export async function triggerProjectKillSwitch(
   );
 }
 
+function leaseVerification(lease: Lease) {
+  if (lease.type !== "POSTGRES_DYNAMIC") return null;
+  let state = "NOT_REQUESTED";
+  if (lease.cleanupVerifiedAt) state = "CONFIRMED";
+  else if (lease.status === "REVOKING" || lease.status === "EXPIRING") state = "PENDING";
+  else if (lease.status === "REVOKED" || lease.status === "EXPIRED") state = "UNKNOWN";
+  return {
+    state, targetId: lease.cleanupTargetId ?? lease.databaseTargetId,
+    requestedAt: lease.cleanupRequestedAt, lastAttemptAt: lease.cleanupAttemptedAt, verifiedAt: lease.cleanupVerifiedAt,
+  };
+}
+
 export async function listProjectLeases(
   principal: AuthenticatedPrincipal,
   projectId: string,
@@ -702,15 +779,15 @@ export async function listProjectLeases(
     prisma.lease.count({ where }),
   ]);
 
-  return { leases, pagination: buildPagination(total, offset, limit) };
+  return { leases: leases.map(lease => ({ ...lease, verification: leaseVerification(lease) })), pagination: buildPagination(total, offset, limit) };
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // Verified credential rotation for registered database targets.
 // ALTER ROLE is transactional in PostgreSQL, so every failure path restores
-// the previous password before the caller ever sees an error — and the test
+// the previous password before the caller ever sees an error â€” and the test
 // connection proves the new credential works BEFORE it is persisted.
-// ─────────────────────────────────────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export async function rotateDatabaseTargetCredential(
   principal: AuthenticatedPrincipal,
@@ -728,7 +805,7 @@ export async function rotateDatabaseTargetCredential(
   await assertOrgRole(principal, project.organizationId, "ADMIN");
 
   const target = await prisma.databaseTarget.findFirst({
-    where: { id: targetId, projectId },
+    where: { id: targetId, projectId, isSandbox: false, disconnectRequestedAt: null },
   });
   if (!target) {
     throw new HttpError(404, "Database target not found", "NOT_FOUND");
@@ -742,7 +819,7 @@ export async function rotateDatabaseTargetCredential(
     throw new HttpError(400, "Target admin user is not a rotatable PostgreSQL role", "NOT_ROTATABLE");
   }
 
-  const client = new Client({ connectionString: currentUrl, connectionTimeoutMillis: 5000 });
+  const client = await targetClient(currentUrl, target.isSandbox);
   await client.connect();
 
   try {
@@ -762,7 +839,7 @@ export async function rotateDatabaseTargetCredential(
 
     try {
       // 3. TEST: a brand-new connection must authenticate with the new password.
-      const probe = new Client({ connectionString: candidateUrlString, connectionTimeoutMillis: 5000 });
+      const probe = await targetClient(candidateUrlString, target.isSandbox);
       await probe.connect();
       await probe.query("SELECT 1;");
       await probe.end().catch(() => undefined);
@@ -776,11 +853,11 @@ export async function rotateDatabaseTargetCredential(
         "deployment"
       );
       await prisma.databaseTarget.update({
-        where: { id: target.id },
+        where: { id: target.id, disconnectRequestedAt: null },
         data: { ...envelope },
       });
     } catch (probeErr) {
-      // 5. ROLLBACK: the probe failed — restore the old password so the stored
+      // 5. ROLLBACK: the probe failed â€” restore the old password so the stored
       //    URL never goes stale.
       await client
         .query(
@@ -821,7 +898,70 @@ export async function rotateDatabaseTargetCredential(
   }
 }
 
-// ── Agent usage reporting (spend visibility for AI-agent proxy leases) ──────
+// â”€â”€ Agent usage reporting (spend visibility for AI-agent proxy leases) â”€â”€â”€â”€â”€â”€
+
+export async function disconnectDatabaseTarget(principal: AuthenticatedPrincipal, projectId: string, targetId: string) {
+  const project = await prisma.project.findUnique({ where: { id: projectId } });
+  if (!project) throw new HttpError(404, "Project not found", "NOT_FOUND");
+  await assertOrgRole(principal, project.organizationId, "ADMIN");
+  const audit = { organizationId: project.organizationId, projectId, actor: principal.email, targetId };
+  const exists = await prisma.$transaction(async tx => {
+    const started = await tx.databaseTarget.updateMany({
+      where: { id: targetId, projectId, isSandbox: false, disconnectRequestedAt: null },
+      data: { disconnectRequestedAt: new Date() },
+    });
+    if (started.count) await recordAuditEvent({ ...audit, action: "DB_TARGET_DISCONNECTING" }, tx);
+    const target = await tx.databaseTarget.findFirst({ where: { id: targetId, projectId, isSandbox: false } });
+    if (target) {
+      // Commit every cleanup decision with the target fence. The reaper can resume even
+      // if this request stops before reaching the first database connection.
+      await tx.lease.updateMany({
+        where: { databaseTargetId: targetId, type: "POSTGRES_DYNAMIC", status: { in: ["ACTIVE", "PROVISIONING"] } },
+        data: { status: "REVOKING", revocationReason: "target_disconnect", cleanupActor: principal.email,
+          cleanupRequestedAt: target.disconnectRequestedAt, cleanupTargetId: targetId },
+      });
+      return true;
+    }
+    const completed = await tx.auditLog.findFirst({ where: { projectId, targetId, action: "DB_TARGET_DISCONNECTED" } });
+    if (!completed) throw new HttpError(404, "Customer database target not found", "NOT_FOUND");
+    return false;
+  });
+  const disconnected = { targetId, status: "DISCONNECTED" };
+  if (!exists) return disconnected;
+
+  const leases = await prisma.lease.findMany({
+    where: { databaseTargetId: targetId, type: "POSTGRES_DYNAMIC", status: { notIn: ["EXPIRED", "REVOKED"] } },
+    select: { id: true },
+  });
+  try {
+    for (const lease of leases) {
+      await reapOrRevokeLease(lease.id, "REVOKED", principal.email, "target_disconnect");
+    }
+    const inventory = await inspectLeaseTarget(targetId);
+    if (inventory.findings.length || inventory.unattributedRoleCount || inventory.hasUnattributedSession) {
+      return { targetId, status: "PENDING", reason: "INVENTORY_REQUIRES_REVIEW" };
+    }
+  } catch {
+    const completed = await prisma.auditLog.findFirst({ where: { projectId, targetId, action: "DB_TARGET_DISCONNECTED" } });
+    if (completed) return disconnected;
+    return { targetId, status: "PENDING", reason: "CLEANUP_UNVERIFIED" };
+  }
+  await prisma.$transaction(async tx => {
+    // The foreign key becomes null on removal. Preserve the target identity for historical leases too.
+    await tx.lease.updateMany({ where: { databaseTargetId: targetId, cleanupTargetId: null },
+      data: { cleanupTargetId: targetId } });
+    const removed = await tx.databaseTarget.deleteMany({
+      where: { id: targetId, projectId, disconnectRequestedAt: { not: null } },
+    });
+    if (removed.count) {
+      await recordAuditEvent({ ...audit, action: "DB_TARGET_DISCONNECTED" }, tx);
+    } else {
+      const completed = await tx.auditLog.findFirst({ where: { projectId, targetId, action: "DB_TARGET_DISCONNECTED" } });
+      if (!completed) throw new HttpError(409, "Target removal could not be verified", "TARGET_REMOVAL_UNVERIFIED");
+    }
+  });
+  return disconnected;
+}
 
 export async function getLeaseUsage(principal: AuthenticatedPrincipal, leaseId: string) {
   const lease = await prisma.lease.findUnique({ where: { id: leaseId } });

@@ -96,6 +96,9 @@ enum AuditAction {
   REFRESH_TOKEN_REUSE
   AUDIT_RETENTION_UPDATED
   DB_TARGET_ROTATED
+  DB_TARGET_DISCONNECTING
+  DB_TARGET_DISCONNECTED
+  DB_TARGET_ENVIRONMENT_ASSIGNED
   AGENT_IDENTITY_CREATED
   AGENT_IDENTITY_REVOKED
   OIDC_LOGIN
@@ -294,6 +297,7 @@ model Environment {
   project           Project                  @relation(fields: [projectId], references: [id], onDelete: Cascade)
   secrets           Secret[]
   personalOverrides PersonalSecretOverride[]
+  databaseTargets   DatabaseTarget[]
   leases            Lease[]
   canaries          CanaryToken[]
 
@@ -361,6 +365,8 @@ model PersonalSecretOverride {
 }
 
 model DatabaseTarget {
+  disconnectRequestedAt DateTime?
+  environmentName    EnvironmentName?
   id                 String   @id @default(uuid())
   projectId          String
   name               String
@@ -379,9 +385,11 @@ model DatabaseTarget {
   updatedAt          DateTime @updatedAt
 
   project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  environment Environment? @relation(fields: [projectId, environmentName], references: [projectId, name], onDelete: NoAction, onUpdate: NoAction)
   leases  Lease[]
 
   @@unique([projectId, name])
+  @@index([projectId, environmentName])
 }
 
 model Lease {
@@ -395,6 +403,10 @@ model Lease {
   type                     LeaseType
   scope                    LeaseScope  @default(READ_ONLY)
   status                   LeaseStatus @default(ACTIVE)
+  cleanupRequestedAt       DateTime?
+  cleanupAttemptedAt       DateTime?
+  cleanupVerifiedAt        DateTime?
+  cleanupTargetId          String?
   pgOwnershipMarker        String?
   cleanupActor             String?
   pgRoleName               String?     @unique

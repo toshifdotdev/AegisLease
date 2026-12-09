@@ -75,6 +75,8 @@ services:
       dockerfile: apps/api/Dockerfile
     environment:
       NODE_ENV: production
+      AEGIS_PG_TARGET_ROUTES: ${AEGIS_PG_TARGET_ROUTES:-}
+      AEGIS_HTTP_EGRESS_ROUTES: ${AEGIS_HTTP_EGRESS_ROUTES:-}
       DATABASE_URL: postgresql://aegis_vault:${VAULT_DB_PASSWORD:?set VAULT_DB_PASSWORD}@aegis-vault-db:5432/aegislease_vault?schema=public
       SANDBOX_TARGET_DATABASE_URL: postgresql://aegis_admin:${SANDBOX_DB_PASSWORD:?set SANDBOX_DB_PASSWORD}@aegis-sandbox-db:5432/aegislease_sandbox
       REDIS_URL: redis://aegis-redis:6379

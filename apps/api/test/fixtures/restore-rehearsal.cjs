@@ -67,7 +67,7 @@ async function seed() {
   const { body: project } = await api.post("/api/projects").set("Authorization", header)
     .send({ organizationId: owner.organization.id, name: "restore-test" }).expect(201);
   const { body: db } = await api.post("/api/projects/" + project.id + "/db-targets").set("Authorization", header)
-    .send({ name: "restore-target", adminConnectionUrl: target.toString() }).expect(201);
+    .send({ name: "restore-target", environment: "dev", adminConnectionUrl: target.toString() }).expect(201);
   const { body: secret } = await api.post("/api/secrets").set("Authorization", header)
     .send({ projectId: project.id, environment: "dev", key: "RESTORE_SAMPLE", value: sample }).expect(201);
   const state = { token: owner.accessToken, other: other.accessToken, orgId: owner.organization.id,

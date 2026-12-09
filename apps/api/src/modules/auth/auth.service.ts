@@ -283,9 +283,15 @@ export async function loginUser(
   }
 
   if (!user.emailVerified) {
+    // Older accounts can predate verification emails and have no signed-in session.
+    const canSend = await redis.set(`aegis:login-verification:${user.id}`, "1", "EX", 300, "NX");
+    if (canSend) {
+      const verifyUrl = await createEmailVerificationToken(user.id);
+      sendEmailVerificationEmail(user.email, user.name, verifyUrl);
+    }
     throw new HttpError(
       403,
-      "Email not verified. Check your inbox for the verification link, or log in and request a new one.",
+      "Check your email for a verification link before signing in. If it hasn't arrived, try signing in again in five minutes.",
       "EMAIL_NOT_VERIFIED"
     );
   }

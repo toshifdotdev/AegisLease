@@ -1,4 +1,6 @@
 import crypto from "node:crypto";
+import { Readable } from "node:stream";
+import { buffer } from "node:stream/consumers";
 import {
   PLAN_QUOTAS,
   type CreateScopedProxyLeaseInput,
@@ -6,6 +8,7 @@ import {
 import { prisma } from "../../config/prisma";
 import { redis, registerActiveLeaseInRedis } from "../../config/redis";
 import { HttpError } from "../../utils/http-error";
+import { requireApprovedHttpDestination, requestApprovedHttpDestination } from "../../utils/http-egress";
 import { recordAuditEvent } from "../audit/audit.service";
 import {
   assertOrgRole,
@@ -20,6 +23,20 @@ import { scheduleLeaseExpiryJob } from "../reaper/reaper.queue";
 
 const PROXY_REDIS_PREFIX = "aegis:proxy:token:";
 const REVOKED_LEASE_PREFIX = "aegis:revoked:lease:";
+const routingHeaders = new Set([
+  "host", "connection", "proxy-connection", "keep-alive", "transfer-encoding", "te", "trailer",
+  "upgrade", "expect", "content-length", "accept-encoding", "forwarded", "x-original-url", "x-rewrite-url",
+]);
+
+function isRoutingHeader(name: string) {
+  return routingHeaders.has(name) || name.startsWith("x-forwarded-") || name.startsWith("proxy-");
+}
+
+function requireProxyCredentialHeader(name: string) {
+  if (isRoutingHeader(name.toLowerCase())) {
+    throw new HttpError(400, "Proxy credentials require an application header", "INVALID_PROXY_HEADER");
+  }
+}
 
 /**
  * Policy-Aware AI-Agent & Contractor API Firewall executed atomically in Redis Lua:
@@ -210,6 +227,8 @@ export async function issueScopedProxyLease(
   const proxyRedisKey = getProxyRedisKey(rawProxyToken);
 
   const normalizedBaseUrl = proxyBase(input.upstreamBaseUrl).href.replace(/\/+$/, "");
+  requireProxyCredentialHeader(input.headerName);
+  requireApprovedHttpDestination(normalizedBaseUrl, { kind: "proxy", projectId: project.id, environment: environment.name });
   const normalizedMethods = Array.from(
     new Set(input.allowedMethods.map((m) => m.toUpperCase()))
   );
@@ -456,6 +475,17 @@ export async function consumeAndForwardScopedProxy(params: {
     throw new HttpError(404, "Backing secret no longer exists", "SECRET_NOT_FOUND");
   }
 
+  const targetUrl = proxyBase(upstreamBaseUrl);
+  targetUrl.pathname = targetUrl.pathname.replace(/\/+$/, "") + normalizedSubPath.split("/").map(encodeURIComponent).join("/");
+  targetUrl.search = params.queryString;
+  const destination = {
+    kind: "proxy" as const,
+    projectId: secret.environment.project.id,
+    environment: secret.environment.name,
+  };
+  requireProxyCredentialHeader(headerName);
+  requireApprovedHttpDestination(targetUrl, destination);
+
   const secretVersion = await prisma.secretVersion.findUnique({
     where: {
       secretId_version: {
@@ -484,25 +514,12 @@ export async function consumeAndForwardScopedProxy(params: {
     )
   );
 
-  const targetUrl = proxyBase(upstreamBaseUrl);
-  targetUrl.pathname = targetUrl.pathname.replace(/\/+$/, "") + normalizedSubPath.split("/").map(encodeURIComponent).join("/");
-  targetUrl.search = params.queryString;
-
   const outboundHeaders: Record<string, string> = {};
-  const blockedIncomingHeaders = new Set([
-    "host",
-    "connection",
-    "cookie",
-    "proxy-authorization",
-    "forwarded",
-    "transfer-encoding",
-    "content-length",
-    "authorization",
-    "x-api-key",
-  ]);
+  const blockedIncomingHeaders = new Set(["cookie", "authorization", "x-api-key", headerName.toLowerCase()]);
 
   for (const [key, val] of Object.entries(params.incomingHeaders)) {
-    if (!val || blockedIncomingHeaders.has(key.toLowerCase()) || key.toLowerCase().startsWith("x-forwarded-")) continue;
+    const name = key.toLowerCase();
+    if (!val || blockedIncomingHeaders.has(name) || isRoutingHeader(name)) continue;
     outboundHeaders[key] = Array.isArray(val) ? val.join(", ") : val;
   }
 
@@ -514,11 +531,10 @@ export async function consumeAndForwardScopedProxy(params: {
     params.rawBody &&
     params.rawBody.length > 0;
 
-  const upstreamResponse = await fetch(targetUrl, {
-    redirect: "error",
+  const upstreamResponse = await requestApprovedHttpDestination(targetUrl, destination, {
     method: methodUpper,
     headers: outboundHeaders,
-    body: hasBody ? new Uint8Array(params.rawBody!) : undefined,
+    body: hasBody ? params.rawBody : undefined,
   });
 
   const responseHeaders: Record<string, string> = {
@@ -527,29 +543,27 @@ export async function consumeAndForwardScopedProxy(params: {
 
   const passthroughHeaders = ["content-type", "x-request-id", "retry-after"];
   for (const h of passthroughHeaders) {
-    const val = upstreamResponse.headers.get(h);
-    if (val) responseHeaders[h] = val;
+    const val = upstreamResponse.headers[h];
+    if (typeof val === "string") responseHeaders[h] = val;
   }
 
   // SSE / streaming upstreams pass through incrementally — buffering would
   // destroy the token-by-token streaming experience AI clients depend on.
-  const contentType = upstreamResponse.headers.get("content-type") ?? "";
-  if (contentType.includes("text/event-stream") && upstreamResponse.body) {
+  const status = upstreamResponse.statusCode ?? 502;
+  if (responseHeaders["content-type"]?.includes("text/event-stream")) {
     return {
-      status: upstreamResponse.status,
+      status,
       headers: responseHeaders,
       bodyBuffer: undefined,
-      bodyStream: upstreamResponse.body,
+      bodyStream: Readable.toWeb(upstreamResponse) as ReadableStream<Uint8Array>,
       remainingRequests: codeOrRemaining,
     };
   }
 
-  const arrayBuffer = await upstreamResponse.arrayBuffer();
-
   return {
-    status: upstreamResponse.status,
+    status,
     headers: responseHeaders,
-    bodyBuffer: Buffer.from(arrayBuffer),
+    bodyBuffer: await buffer(upstreamResponse),
     bodyStream: undefined,
     remainingRequests: codeOrRemaining,
   };
