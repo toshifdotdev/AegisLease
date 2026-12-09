@@ -159,14 +159,7 @@ Prisma schema push, and non-root, multi-stage images built from `apps/*/Dockerfi
 
 ### 2. Run any command with ephemeral secrets — RAM only, never on disk
 
-```bash
-npx @aegislease/cli login --token agl_pat_xxxxxxxx --url http://localhost:4000
-
-# Injects dev secrets (personal overrides + ${VAR} interpolation applied) and an
-# optional dynamic Postgres lease directly into the child process environment:
-npx @aegislease/cli run -p <projectId> -e dev --db --db-scope READ_ONLY --ttl 1800 \
-  --heartbeat 30 -- node server.js
-```
+Use the checkout-backed CLI from your application directory and assign the PostgreSQL target to the environment you select. [Clean-consumer quickstart](docs/CONSUMER_QUICKSTART.md)
 
 - Secrets exist **only in the child process RAM** — no `.env` files are written.
 - The CLI pipes `stdout`/`stderr` and scrubs any accidental leak of every leased
@@ -179,7 +172,7 @@ npx @aegislease/cli run -p <projectId> -e dev --db --db-scope READ_ONLY --ttl 18
 curl -X POST http://localhost:4000/api/leases \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{ "projectId": "...", "environment": "prod", "scope": "READ_ONLY", "ttlSeconds": 900 }'
+  -d '{ "projectId": "...", "environment": "staging", "databaseTargetId": "...", "scope": "READ_ONLY", "ttlSeconds": 900 }'
 # -> { lease: {...}, credentials: { username: "lease_ab12cd34ef56", password: "...", connectionUrl: "...", expiresAt: "..." } }
 ```
 

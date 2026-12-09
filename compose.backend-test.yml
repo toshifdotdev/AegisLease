@@ -58,6 +58,7 @@ services:
       - ./apps/api/test:/app/apps/api/test:ro
       - ./apps/api/vitest.config.ts:/app/apps/api/vitest.config.ts:ro
       - ./docs/openapi.json:/app/docs/openapi.json:ro
+      - ./integrations/github-action:/app/integrations/github-action:ro
     command:
       - sh
       - -ec
