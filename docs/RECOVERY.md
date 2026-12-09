@@ -101,6 +101,16 @@ Run `npm run test:restore:docker` from the repository root. On Windows PowerShel
 
 The rehearsal compares the restored audit head, entry count and lease count with the backup checkpoint. It verifies both directions of target drift, a restored login and secret reveal, and denial of access from a second workspace. It uses the separately recorded fixture identity to remove the post-backup role, verifies the open connection ends, and runs a fresh issue/revoke cycle before checking the inventory again. The transcript `aegis-restore-<run-id>.log` records timings and cleanup. The checkpoint interval measures the fixture's changes after backup. Production recovery times, archived key versions and failover to a different host need separate evidence.
 
+### Roll back application code across the target environment migration
+
+Before migration, pause vault writes and lease issuance and take a native vault backup. Record its audit head, row counts and recovery point separately and keep the KEKs needed to read it. Drain or inventory target grants before opening a restored application to traffic.
+
+Use an application-only rollback only for a version verified against the current schema and its stored enum values. An additive migration can leave new values in old columns, which an older Prisma client may be unable to read. An app that predates environment bindings also lacks the current PostgreSQL access boundary.
+
+For a version that cannot read the migrated schema, stop API writes and lease workers, preserve the upgraded database for investigation and replay, and restore the pre-migration dump into a separate vault. Start the matching old app against the restored vault with isolated Redis state. Verify migration/schema parity, sign-in, representative secret decryption and the original audit checkpoint. Reconcile live target roles and any grants created after the backup before reopening access. Writes after the backup are absent from the restored vault and require separate reconciliation.
+
+The local drill uses `node scripts/rehearse-release-rollback.mjs` with `AEGIS_CHECKS_IMAGE`, `AEGIS_RC_IMAGE`, `AEGIS_PREVIOUS_IMAGE`, and `AEGIS_LEGACY_IMAGE` set to locally built images. The script starts fresh internal-network fixtures with synthetic credentials. [Local release evidence](LOCAL_RELEASE_VERIFICATION.md)
+
 ### 2.3 Redis persistence
 
 `docker-compose.prod.yml` runs Redis with `--appendonly yes`. On Redis loss you
