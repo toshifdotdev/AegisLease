@@ -329,7 +329,7 @@ export default function PricingPage() {
                     ? "/dashboard"
                     : "/register"
                   : loggedIn
-                    ? `/dashboard?tab=billing&upgrade=${t.tier}&interval=${intervalParam}`
+                    ? `/dashboard/billing?upgrade=${t.tier}&interval=${intervalParam}`
                     : `/register?plan=${t.tier}&interval=${intervalParam}`;
 
               return (

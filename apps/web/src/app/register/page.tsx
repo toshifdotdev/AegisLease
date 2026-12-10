@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { ArrowRight, Check, Mail, Sparkles } from "lucide-react";
 import { ApiError, apiFetch, saveStoredSession } from "@/lib/api";
 import { AegisLogoMark } from "@/components/aegis-logos";
+import { AuthMobileHero } from "@/components/auth-mobile-hero";
 import { InteractiveHeroField } from "@/components/visual-effects";
 
 function GoogleMonochromeIcon() {
@@ -71,7 +72,7 @@ export default function RegisterPage() {
   }, [password]);
 
   const destination = selectedPlan && ["WARD", "SHIELD", "CITADEL"].includes(selectedPlan)
-    ? `/dashboard?tab=billing&upgrade=${selectedPlan}&interval=${selectedInterval}`
+    ? `/dashboard/billing?upgrade=${selectedPlan}&interval=${selectedInterval}`
     : nextPath;
 
   const handleSocialOAuth = async (
@@ -179,17 +180,9 @@ export default function RegisterPage() {
       </div>
 
       {/* Right Registration Surface */}
-      <div className="flex flex-col items-center justify-center px-4 py-10 sm:px-8 lg:col-span-7">
+      <div className="flex flex-col items-center justify-start px-4 pb-10 pt-4 sm:px-8 lg:col-span-7 lg:justify-center lg:py-10">
         <div className="w-full max-w-md">
-          <Link
-            href="/"
-            className="mb-8 inline-flex items-center gap-2.5 lg:hidden"
-          >
-            <span className="flex h-7 w-7 items-center justify-center rounded-md border border-white/15 bg-white/4">
-              <AegisLogoMark className="h-4 w-4" />
-            </span>
-            <span className="text-sm font-semibold text-white">AegisLease</span>
-          </Link>
+          <AuthMobileHero title="Access that" emphasis="ends itself," rest="and proves it did." />
 
           <div className="specular-card rounded-2xl border border-white/11 bg-[#08080b] p-7 sm:p-8">
             {inviteToken && (

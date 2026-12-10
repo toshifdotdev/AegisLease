@@ -39,7 +39,7 @@ for (const [name, path] of publicPages) {
 
 const consoleTabs: Array<[string, string]> = [
   ["overview", "/dashboard"],
-  ["leases", "/dashboard?tab=leases"],
+  ["leases", "/dashboard/leases"],
 ];
 
 for (const [name, path] of consoleTabs) {

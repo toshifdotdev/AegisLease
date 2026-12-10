@@ -36,15 +36,16 @@ Each phase ends in a working app that can ship; nothing waits on the phase after
 
 **Result:** all 14 visual tests pass with no differences from the Next 14 baselines. Typecheck is clean across every workspace, and the production build succeeds.
 
-## Phase 1: Console shell
+## Phase 1: Console shell · ✅ done 10 Dec 2026
 
-1. Give each section its own URL (`/console/overview`, `/console/access/leases`, …) under one shared layout, replacing today's single page with `?tab=`. Old links, including `?tab=billing&upgrade=…`, redirect.
-2. Sidebar: nested groups, collapse to the icon rail, drag to resize (200–340 px, snaps to the rail), width remembered, `[` shortcut.
-3. Top bar: project switcher, ⌘K search, Inbox with count, kill switch (power icon).
-4. Inbox drawer, toasts, and the ⌘K palette with navigation and the main actions.
-5. The existing section screens render inside the new shell unchanged for now.
+1. ✅ Each section has its own URL under one shared layout: `/dashboard` for the Overview and `/dashboard/<section>` for the rest (`leases`, `access-requests`, `ai-proxy`, `secrets`, `drift`, `canaries`, `webhooks`, `audit`, `team`, `security`, `billing`). We kept `/dashboard` because emails, the billing return URL and the docs already link to it. Old `?tab=` links, including `?tab=billing&upgrade=…`, redirect and keep their other parameters.
+2. ✅ Sidebar (`src/components/console/sidebar.tsx`): nested groups, collapse to the icon rail with hover menus, drag to resize (200–340 px, snaps to the rail under 140 px), width remembered, `[` shortcut. On phones it slides in over the page.
+3. ✅ Top bar: project switcher, environment switch (only on sections that use it; its own row on phones), ⌘K search, Inbox with count, and the kill switch with the broken-key mark.
+4. ✅ Inbox drawer (canary trips, access requests with Approve/Deny, unconfirmed revocations), HeroUI toasts, and the ⌘K palette with page keywords and the main actions. The kill switch confirm shows what it revokes by environment and needs the project name typed.
+5. ✅ The existing section screens render inside the new shell unchanged.
+6. ✅ Sign-in and sign-up on phones get a short hero: the brand glow and a demo lease that counts down, ends and is confirmed revoked. It is static when reduced motion is on.
 
-**Done when:** every section is reachable through the new shell, by mouse and by keyboard.
+**Result:** `tests/visual/console.spec.ts` covers legacy redirects, sidebar groups, resize and collapse, the Inbox approve flow, the kill switch confirm, ⌘K and the environment memory. Screenshot baselines for the console and mobile sign-in were updated on purpose.
 
 ## Phase 2: Overview dashboard
 
@@ -100,6 +101,6 @@ Each one swaps the old components for HeroUI plus our tokens and deletes the old
 
 ## Open decisions
 
-1. Font: Geist (round 7) or Inter (round 6)?
-2. How strong should the color be? Round 7 uses the logo colors for interactive and selected states only.
-3. URL scheme: `/console/...` or keep `/dashboard/...`?
+1. How strong should the color be? Round 7 uses the logo colors for interactive and selected states only.
+
+Settled: Geist for the console (Phase 0), and `/dashboard/...` URLs (Phase 1).

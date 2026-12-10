@@ -20,8 +20,9 @@ const target = (id: string, name: string, env: string) => ({
   maxLeaseTtlSeconds: 14400, isSandbox: false, createdAt: at(-86400 * 30), updatedAt: at(-86400 * 3),
 });
 
+export const PROJECT_NAME = "payments-core";
 const project = {
-  id: "prj_payments", name: "payments-core", description: "Core billing API & RDS cluster",
+  id: "prj_payments", name: PROJECT_NAME, description: "Core billing API & RDS cluster",
   environments: ["dev", "staging", "prod"].map((name, i) => ({ id: `env_${name}`, name, maxLeaseTtlSeconds: 14400, _count: { secrets: 48 - i, leases: 3 } })),
   databaseTargets: [
     target("tgt_prod_replica", "payments-prod-replica", "prod"),
@@ -32,11 +33,11 @@ const project = {
   _count: { databaseTargets: 4, leases: 9 },
 };
 
-const lease = (id: string, env: string, scope: string, issuedTo: string, ttl: number, left: number) => ({
+const lease = (id: string, env: string, scope: string, issuedTo: string, ttl: number, left: number, extra: Record<string, unknown> = {}) => ({
   id, type: "POSTGRES_DYNAMIC", scope, status: "ACTIVE", verification: null,
   pgRoleName: `lease_${id.slice(-6)}`, issuedTo, agentIdentityId: null, ttlSeconds: ttl,
   heartbeatIntervalSeconds: null, lastHeartbeatAt: null, expiresAt: at(left), revokedAt: null,
-  revocationReason: null, createdAt: at(left - ttl), environment: { name: env },
+  revocationReason: null, createdAt: at(left - ttl), environment: { name: env }, ...extra,
 });
 
 const leases = [
@@ -44,19 +45,45 @@ const leases = [
   lease("lse_7f3a2c", "prod", "READ_ONLY", "ci:deploy-api", 1800, 760),
   lease("lse_b91e04", "prod", "READ_WRITE", "clara@kestrel.systems", 3600, 2478),
   lease("lse_e44a90", "prod", "READ_ONLY", "agent:revenue-analyst", 14400, 11520),
+  lease("lse_5c0e33", "staging", "READ_ONLY", "ci:integration-tests", 1800, 291),
+  lease("lse_0d4c12", "prod", "READ_WRITE", "marcus.lee@kestrel.systems", 3600, -1980, {
+    status: "REVOKED", revokedAt: at(-1980), revocationReason: "ttl_expired",
+    verification: { state: "PENDING", requestedAt: at(-1980), lastAttemptAt: at(-60), verifiedAt: null },
+  }),
 ];
+
+const accessRequests = [{
+  id: "req_inc2304", projectId: project.id, environmentName: "prod", leaseType: "POSTGRES_DYNAMIC", scope: "READ_WRITE",
+  requestedTtlSeconds: 1800, databaseTargetId: "tgt_prod_primary", reason: "INC-2304: reconcile failed payout batch",
+  status: "PENDING", reviewNote: null, reviewedAt: null, issuedLeaseId: null, createdAt: at(-360),
+  requestedBy: { id: "usr_marcus", email: "marcus.lee@kestrel.systems", name: "Marcus Lee" },
+}];
+
+const canaries = [{
+  id: "can_stripe", keyName: "STRIPE_SECRET_KEY_LEGACY", tokenPrefix: "sk_live_", autoKillSwitch: false, triggeredCount: 1,
+  lastTriggeredAt: at(-2280), lastAttackerIp: "185.220.101.47", lastUserAgent: "python-requests/2.32",
+  createdAt: at(-86400 * 20), environment: { name: "staging" },
+}];
 
 // Path → JSON body. Anything unlisted answers 503, the same as an unreachable
 // API, which every view already handles (an empty 200 crashes some of them).
-const routes: Array<[RegExp, unknown]> = [
-  [/^\/api\/auth\/me$/, profile],
-  [/^\/api\/orgs\/[^/]+\/projects$/, { projects: [project] }],
-  [/^\/api\/projects\/[^/]+\/leases$/, { leases }],
-  [/^\/api\/projects\/[^/]+\/agents$/, { agents: [] }],
-  [/^\/api\/projects\/[^/]+\/agent-usage$/, { agents: [], generatedAt: NOW.toISOString() }],
+const routes: Array<[string, RegExp, unknown]> = [
+  ["GET", /^\/api\/auth\/me$/, profile],
+  ["GET", /^\/api\/orgs\/[^/]+\/projects$/, { projects: [project] }],
+  ["GET", /^\/api\/projects\/[^/]+\/leases$/, { leases }],
+  ["GET", /^\/api\/projects\/[^/]+\/access-requests$/, { requests: accessRequests }],
+  ["GET", /^\/api\/projects\/[^/]+\/canaries$/, { canaries }],
+  ["GET", /^\/api\/projects\/[^/]+\/agents$/, { agents: [] }],
+  ["GET", /^\/api\/projects\/[^/]+\/agent-usage$/, { agents: [], generatedAt: NOW.toISOString() }],
+  ["POST", /^\/api\/access-requests\/[^/]+\/review$/, { ok: true }],
+  ["POST", /^\/api\/projects\/[^/]+\/kill-switch$/, { revokedCount: 5 }],
 ];
 
+export interface ApiCall { method: string; path: string; body: unknown }
+
+/** Mocks the API. Returns the list of non-GET calls so tests can assert on them. */
 export async function mockApi(page: Page, { signedIn }: { signedIn: boolean }) {
+  const calls: ApiCall[] = [];
   await page.clock.setFixedTime(NOW);
   if (signedIn) {
     await page.addInitScript(() => {
@@ -65,13 +92,17 @@ export async function mockApi(page: Page, { signedIn }: { signedIn: boolean }) {
     });
   }
   await page.route("http://127.0.0.1:4999/**", async (route: Route) => {
-    const { pathname } = new URL(route.request().url());
-    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
+    const req = route.request();
+    const { pathname } = new URL(req.url());
+    const method = req.method();
+    if (method === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
     if (!signedIn && pathname === "/api/auth/me") return route.fulfill({ status: 401, headers: cors, json: { message: "Unauthorized" } });
-    const hit = routes.find(([re]) => re.test(pathname));
+    if (method !== "GET") calls.push({ method, path: pathname, body: req.postDataJSON() });
+    const hit = routes.find(([m, re]) => m === method && re.test(pathname));
     if (!hit) return route.fulfill({ status: 503, headers: cors, json: { message: "Service unavailable in visual tests" } });
-    return route.fulfill({ status: 200, headers: cors, json: hit[1] });
+    return route.fulfill({ status: 200, headers: cors, json: hit[2] });
   });
+  return calls;
 }
 
 const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" };

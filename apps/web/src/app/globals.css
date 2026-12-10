@@ -3,6 +3,7 @@
    mapped to the AegisLease palette in ../styles/console-theme.css. */
 @import '../styles/heroui.css';
 @import '../styles/console-theme.css';
+@import '../styles/console.css';
 
 /* Marketing-site tokens. accent/surface are left to HeroUI, which owns those
    names; the marketing pages never used them as utilities. */
