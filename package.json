@@ -25,5 +25,9 @@
     "test": "npm --workspace=@aegislease/api run test",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "build": "npm run build --workspaces --if-present"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0"
   }
 }
