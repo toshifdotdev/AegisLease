@@ -217,3 +217,59 @@ test("leases page filters live and ended leases and manages approved roles", asy
   await roles.getByRole("button", { name: "Save roles" }).click();
   await expect.poll(() => calls.find((c) => c.method === "PUT")?.body).toEqual({ roles: [{ roleName: "support_rw", access: "READ_ONLY" }] });
 });
+
+test("access requests page reviews inline and hands over an approved credential", async ({ page }) => {
+  const calls = await mockApi(page, { signedIn: true, readyToClaim: true });
+  await page.goto("/dashboard/access-requests");
+  const table = page.getByRole("table", { name: "Access requests" });
+  const marcus = table.getByRole("row").filter({ hasText: "marcus.lee@kestrel.systems" });
+  await expect(marcus).toContainText("Waiting");
+  await marcus.getByRole("button", { name: /Approve for/ }).click();
+  await page.getByRole("option", { name: "5 min" }).click();
+  await marcus.getByRole("button", { name: "Approve", exact: true }).click();
+  await expect.poll(() => calls.find((c) => c.path === "/api/access-requests/req_inc2304/review")?.body)
+    .toEqual({ decision: "APPROVED", approvedTtlSeconds: 300 });
+
+  await page.getByRole("radiogroup", { name: "Request status" }).getByRole("radio", { name: /Approved/ }).click();
+  const mine = table.getByRole("row").filter({ hasText: "replay the stuck refunds" });
+  await expect(mine).toContainText("15 min of 1 h asked");
+  await expect(mine).toContainText("Not collected yet");
+  // The older approval was collected, so it offers nothing.
+  await expect(table.getByRole("row").filter({ hasText: "Q4 report" })).toContainText("Collected");
+  await mine.getByRole("button", { name: "Collect credential" }).click();
+  await expect.poll(() => calls.some((c) => c.path === "/api/access-requests/req_clara01/claim")).toBe(true);
+  await expect(page.getByRole("dialog", { name: "Credential collected" })).toBeVisible();
+
+  await page.getByRole("dialog", { name: "Credential collected" }).getByRole("button", { name: "Done" }).click();
+  await page.getByRole("radiogroup", { name: "Request status" }).getByRole("radio", { name: /Denied/ }).click();
+  await expect(table.getByRole("row").filter({ hasText: "migration lock" })).toContainText("Use the runbook job instead");
+});
+
+test("AI proxy page shows token usage, creates a token and revokes an agent with its tokens", async ({ page }) => {
+  const calls = await openConsole(page, "/dashboard/ai-proxy");
+  const tokens = page.getByRole("table", { name: "Live proxy tokens" });
+  const row = tokens.getByRole("row").filter({ hasText: "support-triage" });
+  await expect(row).toContainText("186 of 200");
+  await expect(row).toContainText("$3.72 of $5.00");
+
+  await page.getByRole("button", { name: "Create proxy token" }).click();
+  const dialog = page.getByRole("dialog", { name: "Create proxy token" });
+  await expect(dialog.getByRole("button", { name: /OPENAI_API_KEY/ })).toBeVisible();
+  await dialog.getByRole("button", { name: "Create token" }).click();
+  await expect.poll(() => calls.find((c) => c.path === "/api/leases/scoped-proxy")?.body).toMatchObject({
+    secretKey: "OPENAI_API_KEY", upstreamBaseUrl: "https://api.openai.com", headerName: "Authorization", headerPrefix: "Bearer ",
+    allowedMethods: ["POST"], allowedPathPrefixes: ["/v1/chat/completions"], maxRequests: 200, maxRequestsPerMinute: 60, ttlSeconds: 3600,
+  });
+  await expect(dialog.getByText("lse_pxy_test0000only").first()).toBeVisible();
+  await dialog.getByRole("button", { name: "Done" }).click();
+
+  await page.getByRole("tab", { name: /Agents/ }).click();
+  const agent = page.getByRole("table", { name: "Agents" }).getByRole("row").filter({ hasText: "support-triage" });
+  await agent.getByRole("button", { name: "Revoke" }).click();
+  await agent.getByRole("button", { name: "Revoke agent and 1 token" }).click();
+  await expect.poll(() => calls.some((c) => c.method === "DELETE" && c.path.endsWith("/agents/agt_support"))).toBe(true);
+  await expect(page.getByText("Revoked support-triage and its 1 live token.")).toBeVisible();
+
+  await page.getByRole("tab", { name: "Connect an agent" }).click();
+  await expect(page.getByRole("table", { name: "MCP tools" })).toContainText("aegis_query");
+});

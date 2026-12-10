@@ -48,13 +48,13 @@ export const SECTIONS: Record<ConsoleSection, SectionDef> = {
   },
   jit: {
     id: "jit", slug: "access-requests", label: "Access requests", title: "Access requests",
-    description: "Ask for temporary access during an incident, or approve someone else's request.",
-    icon: UserCheck, usesEnvironment: true, keywords: ["break-glass", "jit", "approve", "review"],
+    description: "Ask for more access than your role allows, review other people's requests, and collect what was approved for you.",
+    icon: UserCheck, usesEnvironment: false, keywords: ["break-glass", "jit", "approve", "review", "claim"],
   },
   proxy: {
     id: "proxy", slug: "ai-proxy", label: "AI proxy & MCP", title: "AI proxy & MCP",
-    description: "Let agents call APIs through capped, revocable tokens without ever seeing the real key.",
-    icon: Bot, usesEnvironment: true, keywords: ["agent", "llm", "spend", "budget", "mcp"],
+    description: "Let agents call APIs through limited, revocable tokens without ever seeing the real key, and connect them over MCP.",
+    icon: Bot, usesEnvironment: false, keywords: ["agent", "llm", "spend", "budget", "mcp", "token", "claude", "cursor"],
   },
   vault: {
     id: "vault", slug: "secrets", label: "Secrets", title: "Secrets",

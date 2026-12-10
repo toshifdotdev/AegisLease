@@ -60,14 +60,40 @@ const leases = [
   lease("lse_0d4c12", "tgt_prod_primary", "READ_WRITE", "marcus.lee@kestrel.systems", 3600, -1980, ended("PENDING", 1980, "ttl_expired")),
   lease("lse_6f20b8", "tgt_dev", "READ_ONLY", "query:clara@kestrel.systems", 60, -4210, ended("CONFIRMED", 4210, "query_complete")),
   lease("lse_a1c9e5", "tgt_prod_replica", "READ_ONLY", "agent:support-triage", 300, -7300, ended("CONFIRMED", 7300, "mcp_session_ended")),
+  {
+    id: "lse_pxy771", type: "SCOPED_PROXY", scope: "READ_ONLY", status: "ACTIVE", verification: null, pgRoleName: null, grantedRole: null,
+    issuedTo: "agent:support-triage", agentIdentityId: "agt_support", ttlSeconds: 3600, heartbeatIntervalSeconds: 60, lastHeartbeatAt: at(-25),
+    expiresAt: at(2140), revokedAt: null, revocationReason: null, createdAt: at(-1460), environment: { name: "prod" }, databaseTargetId: null, databaseTarget: null,
+  },
 ];
 
-const accessRequests = [{
-  id: "req_inc2304", projectId: project.id, environmentName: "prod", leaseType: "POSTGRES_DYNAMIC", scope: "READ_WRITE",
+const agents = [
+  { id: "agt_support", name: "support-triage", description: "Answers billing tickets from the replica", revokedAt: null, createdAt: at(-86400 * 9) },
+  { id: "agt_revenue", name: "revenue-analyst", description: null, revokedAt: null, createdAt: at(-86400 * 2) },
+];
+const agentUsage = {
+  generatedAt: NOW.toISOString(),
+  agents: [{
+    agentId: "agt_support", name: "support-triage", totalUsed: 186, totalRemaining: 14, activeLeases: 1,
+    leases: [{ leaseId: "lse_pxy771", usedRequests: 186, remainingRequests: 14, maxRequests: 200, spentUsd: 3.72, spendCapUsd: 5, expiresAt: at(2140) }],
+  }],
+};
+
+const accessRequest = (id: string, extra: Record<string, unknown>) => ({
+  id, projectId: project.id, environmentName: "prod", leaseType: "POSTGRES_DYNAMIC", scope: "READ_WRITE",
   requestedTtlSeconds: 1800, databaseTargetId: "tgt_prod_primary", reason: "INC-2304: reconcile failed payout batch",
-  status: "PENDING", reviewNote: null, reviewedAt: null, issuedLeaseId: null, createdAt: at(-360),
-  requestedBy: { id: "usr_marcus", email: "marcus.lee@kestrel.systems", name: "Marcus Lee" },
-}];
+  status: "PENDING", reviewNote: null, reviewedAt: null, approvedTtlSeconds: null, issuedLeaseId: null, claimedAt: null, createdAt: at(-360),
+  requestedBy: { id: "usr_marcus", email: "marcus.lee@kestrel.systems", name: "Marcus Lee" }, reviewedBy: null, ...extra,
+});
+const amara = { id: "usr_amara", email: "amara.osei@kestrel.systems", name: "Amara Osei" };
+const accessRequests = [
+  accessRequest("req_inc2304", {}),
+  accessRequest("req_old0091", { scope: "READ_ONLY", databaseTargetId: "tgt_prod_replica", reason: "Check refund totals for the Q4 report",
+    requestedTtlSeconds: 3600, approvedTtlSeconds: 900, status: "APPROVED", reviewedAt: at(-86400), reviewedBy: amara, issuedLeaseId: "lse_gone01",
+    claimedAt: at(-86300), createdAt: at(-86500), requestedBy: { id: "usr_clara", email: "clara@kestrel.systems", name: "Clara Okafor" } }),
+  accessRequest("req_old0090", { environmentName: "staging", databaseTargetId: "tgt_staging", reason: "Drop the stale migration lock",
+    status: "DENIED", reviewNote: "Use the runbook job instead", reviewedAt: at(-172000), reviewedBy: amara, createdAt: at(-172800) }),
+];
 
 const canaries = [{
   id: "can_stripe", keyName: "STRIPE_SECRET_KEY_LEGACY", tokenPrefix: "sk_live_", autoKillSwitch: false, triggeredCount: 1,
@@ -93,6 +119,12 @@ export const READY_TO_CLAIM = {
     approvedTtlSeconds: 900, reviewedBy: person("usr_amara", "Amara Osei", "amara.osei@kestrel.systems"), reviewNote: null, expiresAt: at(840) },
 };
 
+const CLAIMABLE_REQUEST = accessRequest("req_clara01", {
+  requestedTtlSeconds: 3600, approvedTtlSeconds: 900, status: "APPROVED", reviewedAt: at(-120), reviewedBy: amara, issuedLeaseId: "lse_jit001",
+  reason: "INC-2311: replay the stuck refunds", createdAt: at(-600), requestedBy: { id: "usr_clara", email: "clara@kestrel.systems", name: "Clara Okafor" },
+});
+const JIT_LEASE = lease("lse_jit001", "tgt_prod_primary", "READ_WRITE", "jit:clara@kestrel.systems", 900, 780);
+
 const killPreview = {
   projectId: project.id, total: 8, holderCount: 7, canRun: true,
   byEnvironment: { prod: { database: 5, bundle: 0, proxy: 0 }, staging: { database: 1, bundle: 0, proxy: 0 }, dev: { database: 2, bundle: 0, proxy: 0 } },
@@ -115,8 +147,14 @@ const routes: Array<[string, RegExp, unknown]> = [
   ["GET", /^\/api\/projects\/[^/]+\/leases$/, { leases, serverTime: NOW.toISOString() }],
   ["GET", /^\/api\/projects\/[^/]+\/access-requests$/, { requests: accessRequests }],
   ["GET", /^\/api\/projects\/[^/]+\/canaries$/, { canaries }],
-  ["GET", /^\/api\/projects\/[^/]+\/agents$/, { agents: [] }],
-  ["GET", /^\/api\/projects\/[^/]+\/agent-usage$/, { agents: [], generatedAt: NOW.toISOString() }],
+  ["GET", /^\/api\/projects\/[^/]+\/agents$/, { agents }],
+  ["GET", /^\/api\/projects\/[^/]+\/agent-usage$/, agentUsage],
+  ["DELETE", /^\/api\/projects\/[^/]+\/agents\/[^/]+$/, { revoked: true, revokedLeases: 1 }],
+  ["GET", /^\/api\/projects\/[^/]+\/environments\/[^/]+\/secrets$/, { secrets: [{ key: "DATABASE_URL" }, { key: "OPENAI_API_KEY" }], pagination: { total: 2 } }],
+  ["POST", /^\/api\/leases\/scoped-proxy$/, {
+    lease: { id: "lse_pxy900", issuedTo: "clara@kestrel.systems" },
+    proxy: { proxyToken: "lse_pxy_test0000only", proxyUrlPath: "/api/proxy", tokenHeader: "X-Aegis-Proxy-Token" },
+  }],
   ["POST", /^\/api\/access-requests\/[^/]+\/review$/, { ok: true }],
   ["POST", /^\/api\/leases$/, {
     lease: { id: "lse_new001" },
@@ -155,6 +193,13 @@ export async function mockApi(page: Page, { signedIn, readyToClaim = false }: { 
     if (!signedIn && pathname === "/api/auth/me") return route.fulfill({ status: 401, headers: cors, json: { message: "Unauthorized" } });
     if (method !== "GET") calls.push({ method, path: pathname, body: req.postDataJSON() });
     if (method === "GET" && /^\/api\/projects\/[^/]+\/inbox$/.test(pathname)) return route.fulfill({ status: 200, headers: cors, json: inbox });
+    // With readyToClaim, Clara also has an approved request whose lease is still running.
+    if (readyToClaim && method === "GET" && /^\/api\/projects\/[^/]+\/access-requests$/.test(pathname)) {
+      return route.fulfill({ status: 200, headers: cors, json: { requests: [CLAIMABLE_REQUEST, ...accessRequests] } });
+    }
+    if (readyToClaim && method === "GET" && /^\/api\/projects\/[^/]+\/leases$/.test(pathname)) {
+      return route.fulfill({ status: 200, headers: cors, json: { leases: [...leases, JIT_LEASE], serverTime: NOW.toISOString() } });
+    }
     const hit = routes.find(([m, re]) => m === method && re.test(pathname));
     if (!hit) return route.fulfill({ status: 503, headers: cors, json: { message: "Service unavailable in visual tests" } });
     return route.fulfill({ status: 200, headers: cors, json: hit[2] });

@@ -2,15 +2,14 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
-import { Button, Drawer } from "@heroui/react";
+import { Drawer } from "@heroui/react";
 import { AlertTriangle, CheckCircle2, Flame, GitCompare, Inbox, KeyRound, UserCheck, Webhook, Bot, X } from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import { ClaimButton, ReviewControls, useAccessRefresh } from "./access/review-controls";
 import { useConsole } from "./console-context";
-import { CredentialDialog, credentialRows, type ShownCredential } from "./credential-dialog";
+import { CredentialDialog, type ShownCredential } from "./credential-dialog";
 import { sectionHref } from "./sections";
-import { ConsoleSelect } from "./ui";
 import { type AttentionItem, timeAgo, useAttention } from "./use-attention";
 
 const ICON: Record<AttentionItem["kind"], React.ComponentType<{ className?: string }>> = {
@@ -20,8 +19,6 @@ const ICON: Record<AttentionItem["kind"], React.ComponentType<{ className?: stri
 const TONE = {
   critical: "text-[var(--al-red)]", review: "text-[var(--al-accent)]", warning: "text-brand-amber", info: "text-console-ink-3",
 } as const;
-const LENGTHS = [4 * 3600, 3600, 1800, 900, 300];
-const minutes = (s: number) => (s < 3600 ? `${Math.round(s / 60)} min` : `${+(s / 3600).toFixed(1)} h`);
 
 export function InboxDrawer() {
   const { overlay, setOverlay } = useConsole();
@@ -91,8 +88,8 @@ function InboxItem({ item, onNavigate, onClaimed }: { item: AttentionItem; onNav
           </div>
           <p className="mt-0.5 text-console-ink-3">{item.detail}</p>
           {item.request?.reason && <p className="mt-1.5 text-console-ink-2">“{item.request.reason}”</p>}
-          {item.request && <ReviewActions request={item.request} />}
-          {item.claim && <ClaimAction requestId={item.claim.id} onClaimed={onClaimed} />}
+          {item.request && <ReviewControls requestId={item.request.id} requestedTtlSeconds={item.request.requestedTtlSeconds} />}
+          {item.claim && <ClaimButton requestId={item.claim.id} onClaimed={onClaimed} className="mt-3 w-full" />}
           {item.leaseId && <RetryCleanup leaseId={item.leaseId} />}
         </div>
       </div>
@@ -100,85 +97,9 @@ function InboxItem({ item, onNavigate, onClaimed }: { item: AttentionItem; onNav
   );
 }
 
-function useRefresh() {
-  const { activeProject } = useConsole();
-  const queryClient = useQueryClient();
-  return async () => {
-    await Promise.all(["inbox", "access-requests", "leases"].map((k) => queryClient.invalidateQueries({ queryKey: [k, activeProject?.id] })));
-  };
-}
-
-function ReviewActions({ request }: { request: NonNullable<AttentionItem["request"]> }) {
-  const { notify } = useConsole();
-  const refresh = useRefresh();
-  const [busy, setBusy] = useState<"APPROVED" | "DENIED" | null>(null);
-  const requested = request.requestedTtlSeconds;
-  const options = [requested, ...LENGTHS.filter((l) => l < requested)];
-  const [ttl, setTtl] = useState(String(requested));
-
-  const review = async (decision: "APPROVED" | "DENIED") => {
-    setBusy(decision);
-    try {
-      const shorter = decision === "APPROVED" && Number(ttl) < requested;
-      await apiFetch(`/api/access-requests/${request.id}/review`, {
-        method: "POST",
-        body: JSON.stringify({ decision, ...(shorter && { approvedTtlSeconds: Number(ttl) }) }),
-      });
-      notify("ok", decision === "APPROVED"
-        ? `Approved for ${minutes(shorter ? Number(ttl) : requested)}. The requester collects the credential once from their Inbox.`
-        : "Request denied.");
-      await refresh();
-    } catch (err) {
-      notify("err", (err as Error).message);
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  return (
-    <div className="mt-3 space-y-2">
-      <ConsoleSelect label="Approve for" value={ttl} onChange={setTtl} className="[&_label]:text-xs"
-        options={options.map((s, i) => ({ id: String(s), textValue: minutes(s), label: i === 0 ? `${minutes(s)} (as requested)` : minutes(s) }))} />
-      <div className="grid grid-cols-2 gap-2">
-        <Button size="sm" variant="secondary" isDisabled={busy !== null} onPress={() => review("DENIED")}>{busy === "DENIED" ? "Denying…" : "Deny"}</Button>
-        <Button size="sm" variant="primary" isDisabled={busy !== null} onPress={() => review("APPROVED")}>{busy === "APPROVED" ? "Approving…" : "Approve"}</Button>
-      </div>
-    </div>
-  );
-}
-
-function ClaimAction({ requestId, onClaimed }: { requestId: string; onClaimed: (c: ShownCredential) => void }) {
-  const { notify } = useConsole();
-  const refresh = useRefresh();
-  const [busy, setBusy] = useState(false);
-  const claim = async () => {
-    setBusy(true);
-    try {
-      const res = await apiFetch<{ leaseType: string; credentials?: { connectionUrl: string; username: string }; secrets?: Record<string, string> }>(
-        `/api/access-requests/${requestId}/claim`, { method: "POST" });
-      onClaimed({
-        title: "Credential collected",
-        subtitle: res.credentials ? `${res.credentials.username}, approved for you` : "Environment bundle, approved for you",
-        rows: credentialRows(res),
-      });
-      await refresh();
-    } catch (err) {
-      notify("err", (err as Error).message);
-      await refresh();
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <Button size="sm" variant="primary" className="mt-3 w-full" isDisabled={busy} onPress={() => void claim()}>
-      <KeyRound className="h-3.5 w-3.5" />{busy ? "Collecting…" : "Collect credential"}
-    </Button>
-  );
-}
-
 function RetryCleanup({ leaseId }: { leaseId: string }) {
   const { notify } = useConsole();
-  const refresh = useRefresh();
+  const refresh = useAccessRefresh();
   const [busy, setBusy] = useState(false);
   const retry = async () => {
     setBusy(true);

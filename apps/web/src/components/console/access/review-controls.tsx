@@ -1,0 +1,101 @@
+"use client";
+
+import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { Button } from "@heroui/react";
+import { KeyRound } from "lucide-react";
+import { apiFetch } from "@/lib/api";
+import { useConsole } from "../console-context";
+import { credentialRows, type ShownCredential } from "../credential-dialog";
+import { ConsoleSelect } from "../ui";
+
+const SHORTER = [4 * 3600, 3600, 1800, 900, 300];
+export const minutes = (s: number) => (s < 3600 ? `${Math.round(s / 60)} min` : `${+(s / 3600).toFixed(1)} h`);
+
+/** Refreshes everything an access decision can change. */
+export function useAccessRefresh() {
+  const { activeProject } = useConsole();
+  const queryClient = useQueryClient();
+  return async () => {
+    await Promise.all(["inbox", "access-requests", "leases"].map((k) => queryClient.invalidateQueries({ queryKey: [k, activeProject?.id] })));
+  };
+}
+
+/** Approve (for the requested time or less) or deny one access request. */
+export function ReviewControls({ requestId, requestedTtlSeconds, layout = "stacked" }: {
+  requestId: string; requestedTtlSeconds: number; layout?: "stacked" | "inline";
+}) {
+  const { notify } = useConsole();
+  const refresh = useAccessRefresh();
+  const [busy, setBusy] = useState<"APPROVED" | "DENIED" | null>(null);
+  const options = [requestedTtlSeconds, ...SHORTER.filter((l) => l < requestedTtlSeconds)];
+  const [ttl, setTtl] = useState(String(requestedTtlSeconds));
+
+  const review = async (decision: "APPROVED" | "DENIED") => {
+    setBusy(decision);
+    try {
+      const shorter = decision === "APPROVED" && Number(ttl) < requestedTtlSeconds;
+      await apiFetch(`/api/access-requests/${requestId}/review`, {
+        method: "POST",
+        body: JSON.stringify({ decision, ...(shorter && { approvedTtlSeconds: Number(ttl) }) }),
+      });
+      notify("ok", decision === "APPROVED"
+        ? `Approved for ${minutes(shorter ? Number(ttl) : requestedTtlSeconds)}. The requester collects the credential once from their Inbox.`
+        : "Request denied.");
+      await refresh();
+    } catch (err) {
+      notify("err", (err as Error).message);
+      await refresh();
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const select = (
+    <ConsoleSelect label="Approve for" hideLabel={layout === "inline"} value={ttl} onChange={setTtl}
+      className={layout === "inline" ? "w-48" : "[&_label]:text-xs"}
+      options={options.map((s, i) => ({ id: String(s), textValue: minutes(s), label: i === 0 ? `${minutes(s)} (as asked)` : minutes(s) }))} />
+  );
+  const buttons = (
+    <>
+      <Button size="sm" variant="secondary" isDisabled={busy !== null} onPress={() => review("DENIED")}>{busy === "DENIED" ? "Denying…" : "Deny"}</Button>
+      <Button size="sm" variant="primary" isDisabled={busy !== null} onPress={() => review("APPROVED")}>{busy === "APPROVED" ? "Approving…" : "Approve"}</Button>
+    </>
+  );
+  return layout === "inline" ? (
+    <div className="flex items-center justify-end gap-2">{select}{buttons}</div>
+  ) : (
+    <div className="mt-3 space-y-2">{select}<div className="grid grid-cols-2 gap-2">{buttons}</div></div>
+  );
+}
+
+/** Collects an approved credential, which the API hands over exactly once. */
+export function ClaimButton({ requestId, onClaimed, className = "" }: {
+  requestId: string; onClaimed: (c: ShownCredential) => void; className?: string;
+}) {
+  const { notify } = useConsole();
+  const refresh = useAccessRefresh();
+  const [busy, setBusy] = useState(false);
+  const claim = async () => {
+    setBusy(true);
+    try {
+      const res = await apiFetch<{ credentials?: { connectionUrl: string; username: string }; secrets?: Record<string, string> }>(
+        `/api/access-requests/${requestId}/claim`, { method: "POST" });
+      onClaimed({
+        title: "Credential collected",
+        subtitle: res.credentials ? `${res.credentials.username}, approved for you` : "Environment bundle, approved for you",
+        rows: credentialRows(res),
+      });
+    } catch (err) {
+      notify("err", (err as Error).message);
+    } finally {
+      setBusy(false);
+      await refresh();
+    }
+  };
+  return (
+    <Button size="sm" variant="primary" className={className} isDisabled={busy} onPress={() => void claim()}>
+      <KeyRound className="h-3.5 w-3.5" />{busy ? "Collecting…" : "Collect credential"}
+    </Button>
+  );
+}

@@ -70,8 +70,8 @@ Each phase ends in a working app that can ship; nothing waits on the phase after
 Move them one at a time, most-used first:
 
 1. ✅ Database leases and targets (10 Dec 2026): one ledger across environments with live/ended, environment, database and text filters; a Databases tab with register, environment assignment, admin password rotation and approved existing roles; an issue dialog that shows the credential once. The old `LeasesAndTargetsView` is deleted.
-2. Break-glass requests
-3. AI proxy and MCP
+2. ✅ Access requests (11 Dec 2026): one table with Waiting / Approved / Denied / All and "only mine"; admins approve inline for the requested time or less; requesters collect approved credentials from the row; each row shows who decided, any note, and whether the credential was collected. The old `JitBreakGlassView` is deleted.
+3. ✅ AI proxy and MCP (11 Dec 2026): tabs for live proxy tokens (requests and estimated spend against their limits, time left, revoke), agents (live tokens, requests used, revoke), and connecting an agent (local and hosted MCP config, the tool list). A create dialog picks the vault key from a list, the key header, allowed methods and paths, limits, agent and length, and shows the token once. **API:** revoking an agent identity now also revokes its live leases (it used to leave them running), and the usage report carries estimated spend per lease. The old `AiProxyAndAgentsView` is deleted.
 4. Secrets explorer
 5. Drift matrix
 6. Canary traps

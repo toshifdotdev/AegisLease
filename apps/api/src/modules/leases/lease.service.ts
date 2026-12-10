@@ -1156,13 +1156,17 @@ export async function getProjectAgentUsage(
         usedRequests: number | null;
         remainingRequests: number | null;
         maxRequests: number | null;
+        /** Estimated: requests used × the price per request set at issue. */
+        spentUsd: number | null;
+        spendCapUsd: number | null;
         expiresAt: Date;
       }>;
     }
   >();
 
-  for (const lease of leases) {
-    const usage = await getScopedProxyUsage(lease.id);
+  const usages = await Promise.all(leases.map((lease) => getScopedProxyUsage(lease.id)));
+  for (const [i, lease] of leases.entries()) {
+    const usage = usages[i];
     const identity = lease.agentIdentityId
       ? identityById.get(lease.agentIdentityId)
       : undefined;
@@ -1181,6 +1185,8 @@ export async function getProjectAgentUsage(
       usedRequests: usage?.usedRequests ?? null,
       remainingRequests: usage?.remainingRequests ?? null,
       maxRequests: usage?.maxRequests ?? null,
+      spentUsd: usage?.spentUsd ?? null,
+      spendCapUsd: usage?.spendCapUsd ?? null,
       expiresAt: lease.expiresAt,
     });
     if (usage) {

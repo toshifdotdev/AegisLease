@@ -157,6 +157,16 @@ export interface AgentUsageReport {
     totalUsed: number;
     totalRemaining: number;
     activeLeases: number;
+    leases?: Array<{
+      leaseId: string;
+      usedRequests: number | null;
+      remainingRequests: number | null;
+      maxRequests: number | null;
+      /** Estimated: requests used × the price per request set at issue. */
+      spentUsd?: number | null;
+      spendCapUsd?: number | null;
+      expiresAt: string;
+    }>;
   }>;
   generatedAt: string;
 }
@@ -173,7 +183,11 @@ export interface AccessRequestRecord {
   status: "PENDING" | "APPROVED" | "DENIED" | "EXPIRED";
   reviewNote: string | null;
   reviewedAt: string | null;
+  /** Set when the reviewer approved for less time than requested. */
+  approvedTtlSeconds?: number | null;
   issuedLeaseId: string | null;
+  /** When the requester collected the one-time credential. */
+  claimedAt?: string | null;
   createdAt: string;
   requestedBy: { id: string; email: string; name: string };
   reviewedBy?: { id: string; email: string; name: string } | null;

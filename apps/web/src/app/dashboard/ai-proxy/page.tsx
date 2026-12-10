@@ -1,7 +1,7 @@
 "use client";
 
-import { SectionPage } from "@/components/console/section-page";
+import { ProxyPage } from "@/components/console/proxy/proxy-page";
 
 export default function Page() {
-  return <SectionPage id="proxy" />;
+  return <ProxyPage />;
 }

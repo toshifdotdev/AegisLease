@@ -551,11 +551,21 @@ describe("Agentic vault — MCP server, verified rotation, dead-man proxies, usa
     expect(registered.agentId).toBe(agent.body.id);
     expect(registered.totalUsed).toBeGreaterThanOrEqual(1);
 
-    // Revoked identity can't get new leases
-    await request(app)
+    // The usage report carries the estimated spend fields per lease.
+    expect(registered.leases[0]).toHaveProperty("spentUsd");
+    expect(registered.leases[0]).toHaveProperty("spendCapUsd");
+
+    // Revoking the identity also ends the agent's live proxy token…
+    const revoked = await request(app)
       .delete(`/api/projects/${projectId}/agents/${agent.body.id}`)
       .set("Authorization", `Bearer ${ownerToken}`)
       .expect(200);
+    expect(revoked.body.revokedLeases).toBe(1);
+    await request(app)
+      .post(`/api/proxy/${proxyRes.body.proxy.proxyToken}/v1/chat/completions`)
+      .send({ model: "gpt-x" })
+      .expect(403);
+    // …and the identity can't get new leases.
     await request(app)
       .post("/api/leases/scoped-proxy")
       .set("Authorization", `Bearer ${ownerToken}`)

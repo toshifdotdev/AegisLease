@@ -7,6 +7,7 @@ import {
   type AuthenticatedPrincipal,
 } from "../auth/auth.middleware";
 import type { CreateAgentIdentityInput } from "@aegislease/shared";
+import { reapOrRevokeLease } from "../leases/lease.service";
 
 /**
  * Agent registry: named, persistent identities for AI agents. Proxy leases
@@ -94,7 +95,7 @@ export async function revokeAgentIdentity(
   principal: AuthenticatedPrincipal,
   projectId: string,
   agentId: string
-): Promise<{ revoked: boolean }> {
+): Promise<{ revoked: boolean; revokedLeases: number }> {
   const project = await prisma.project.findUnique({ where: { id: projectId } });
   if (!project) {
     throw new HttpError(404, "Project not found", "NOT_FOUND");
@@ -113,14 +114,24 @@ export async function revokeAgentIdentity(
     data: { revokedAt: new Date() },
   });
 
+  // An agent that is no longer trusted keeps nothing it was given.
+  const live = await prisma.lease.findMany({
+    where: { projectId, agentIdentityId: agent.id, status: { in: ["ACTIVE", "PROVISIONING"] } },
+    select: { id: true },
+  });
+  const results = await Promise.allSettled(
+    live.map(({ id }) => reapOrRevokeLease(id, "REVOKED", principal.email, "agent_identity_revoked"))
+  );
+  const revokedLeases = results.filter((r) => r.status === "fulfilled").length;
+
   await recordAuditEvent({
     organizationId: project.organizationId,
     projectId,
     actor: principal.email,
     action: "AGENT_IDENTITY_REVOKED",
     targetId: agent.id,
-    metadata: { agentName: agent.name },
+    metadata: { agentName: agent.name, revokedLeases, failedLeases: live.length - revokedLeases },
   });
 
-  return { revoked: true };
+  return { revoked: true, revokedLeases };
 }

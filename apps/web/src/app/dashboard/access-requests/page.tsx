@@ -1,7 +1,7 @@
 "use client";
 
-import { SectionPage } from "@/components/console/section-page";
+import { AccessRequestsPage } from "@/components/console/access/access-requests-page";
 
 export default function Page() {
-  return <SectionPage id="jit" />;
+  return <AccessRequestsPage />;
 }
