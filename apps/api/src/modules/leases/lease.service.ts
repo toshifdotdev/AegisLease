@@ -9,8 +9,10 @@ import {
   type EnvironmentName,
   type CreateLeaseInput,
   type CreateProjectInput,
+  type LeaseScope,
   type RegisterDatabaseTargetInput,
   type RenewLeaseInput,
+  type SetDatabaseTargetRolesInput,
 } from "@aegislease/shared";
 import crypto from "node:crypto";
 import { targetClient } from "./target-egress";
@@ -45,6 +47,7 @@ import {
   quoteLiteral,
 } from "./pg-provisioner";
 import {
+  checkGrantableRoles,
   extendDynamicPostgresRoleExpiry,
   revokeDynamicPostgresRole,
   verifyTargetDatabaseConnectivity,
@@ -260,6 +263,77 @@ export async function assignDatabaseTargetEnvironment(
   });
 }
 
+/**
+ * Replaces the set of existing roles that leases on a target may be granted.
+ * Newly added roles are checked on the database first: they must exist, carry no
+ * admin powers (directly or inherited) and be grantable by the connector role.
+ */
+export async function setDatabaseTargetRoles(
+  principal: AuthenticatedPrincipal,
+  projectId: string,
+  targetId: string,
+  input: SetDatabaseTargetRolesInput,
+) {
+  if (principal.authType === "SERVICE_TOKEN") {
+    throw new HttpError(403, "Service tokens cannot change lease roles", "FORBIDDEN");
+  }
+  const project = await prisma.project.findUnique({ where: { id: projectId } });
+  if (!project) throw new HttpError(404, "Project not found", "NOT_FOUND");
+  await assertOrgRole(principal, project.organizationId, "ADMIN");
+  const target = await prisma.databaseTarget.findFirst({
+    where: { id: targetId, projectId, isSandbox: false },
+    include: { roles: true },
+  });
+  if (!target) throw new HttpError(404, "Customer database target not found", "NOT_FOUND");
+  if (target.disconnectRequestedAt) throw new HttpError(409, "PostgreSQL target is disconnecting", "TARGET_UNAVAILABLE");
+
+  const existing = new Map(target.roles.map((r) => [r.roleName, r]));
+  const added = input.roles.filter((r) => !existing.has(r.roleName)).map((r) => r.roleName);
+  if (added.length) {
+    let problems: Record<string, string>;
+    try {
+      problems = await checkGrantableRoles(await databaseTargetUrl(target, project.organizationId), added);
+    } catch (err) {
+      if (err instanceof HttpError) throw err;
+      throw new HttpError(400, `Could not check roles on ${target.name}: ${(err as Error).message}`, "DB_TARGET_UNREACHABLE");
+    }
+    const listed = Object.entries(problems);
+    if (listed.length) {
+      throw new HttpError(400, listed.map(([name, why]) => `${name} ${why}`).join("; "), "ROLE_NOT_GRANTABLE");
+    }
+  }
+
+  const wanted = new Set(input.roles.map((r) => r.roleName));
+  const removed = target.roles.filter((r) => !wanted.has(r.roleName)).map((r) => r.roleName);
+  const changed = input.roles.filter((r) => {
+    const prev = existing.get(r.roleName);
+    return prev && (prev.access !== r.access || (prev.description ?? "") !== (r.description ?? ""));
+  }).map((r) => r.roleName);
+
+  return prisma.$transaction(async (tx) => {
+    await tx.databaseTargetRole.deleteMany({ where: { databaseTargetId: target.id, roleName: { notIn: [...wanted] } } });
+    for (const role of input.roles) {
+      await tx.databaseTargetRole.upsert({
+        where: { databaseTargetId_roleName: { databaseTargetId: target.id, roleName: role.roleName } },
+        create: { databaseTargetId: target.id, roleName: role.roleName, access: role.access, description: role.description ?? null },
+        update: { access: role.access, description: role.description ?? null },
+      });
+    }
+    if (added.length || removed.length || changed.length) {
+      await recordAuditEvent({
+        organizationId: project.organizationId, projectId, actor: principal.email,
+        action: "DB_TARGET_ROLES_UPDATED", targetId: target.id,
+        metadata: { targetName: target.name, added, removed, changed },
+      }, tx);
+    }
+    const roles = await tx.databaseTargetRole.findMany({
+      where: { databaseTargetId: target.id }, orderBy: { roleName: "asc" },
+      select: { roleName: true, access: true, description: true },
+    });
+    return { targetId: target.id, roles };
+  });
+}
+
 export async function issueDynamicPostgresLease(
   principal: AuthenticatedPrincipal,
   input: CreateLeaseInput,
@@ -283,34 +357,23 @@ export async function issueDynamicPostgresLease(
     "READER"
   );
 
-  if (principal.authType === "SERVICE_TOKEN" && input.scope !== "READ_ONLY") {
-    throw new HttpError(
-      403,
-      "CI/CD service tokens can only provision READ_ONLY database leases",
-      "FORBIDDEN_SERVICE_TOKEN_SCOPE"
-    );
-  }
-
-  if (!options?.bypassProdWriteRbac) {
-    if (membership.role === "READER" && input.scope !== "READ_ONLY") {
+  const assertScopeAllowed = (scope: LeaseScope) => {
+    if (principal.authType === "SERVICE_TOKEN" && scope !== "READ_ONLY") {
+      throw new HttpError(403, "CI/CD service tokens can only provision READ_ONLY database leases", "FORBIDDEN_SERVICE_TOKEN_SCOPE");
+    }
+    if (options?.bypassProdWriteRbac) return;
+    if (membership.role === "READER" && scope !== "READ_ONLY") {
+      throw new HttpError(403, "READER role can only request READ_ONLY database leases", "INSUFFICIENT_ROLE");
+    }
+    if (input.environment === "prod" && scope === "READ_WRITE" && membership.role === "DEVELOPER") {
       throw new HttpError(
         403,
-        "READER role can only request READ_ONLY database leases",
+        "DEVELOPER role cannot request READ_WRITE leases in prod directly. Submit an access request instead.",
         "INSUFFICIENT_ROLE"
       );
     }
-    if (
-      input.environment === "prod" &&
-      input.scope === "READ_WRITE" &&
-      membership.role === "DEVELOPER"
-    ) {
-      throw new HttpError(
-        403,
-        "DEVELOPER role cannot request READ_WRITE leases in prod directly â€” submit a JIT Access Request instead",
-        "INSUFFICIENT_ROLE"
-      );
-    }
-  }
+  };
+  assertScopeAllowed(input.scope);
 
   const environment = project.environments.find(
     (e) => e.name === input.environment
@@ -320,6 +383,21 @@ export async function issueDynamicPostgresLease(
   }
 
   const target = await findDatabaseTargetForEnvironment(project.id, environment.name, input.databaseTargetId);
+
+  // An approved existing role brings its own declared access level.
+  let scope = input.scope;
+  let grantedRole: string | null = null;
+  if (input.grantRole) {
+    const approved = await prisma.databaseTargetRole.findUnique({
+      where: { databaseTargetId_roleName: { databaseTargetId: target.id, roleName: input.grantRole } },
+    });
+    if (!approved) {
+      throw new HttpError(400, `Role ${input.grantRole} is not approved for leases on ${target.name}`, "ROLE_NOT_APPROVED");
+    }
+    scope = approved.access;
+    grantedRole = approved.roleName;
+    assertScopeAllowed(scope);
+  }
 
   const planQuota = PLAN_QUOTAS[organization.planTier];
   const effectiveTtlSeconds = Math.min(
@@ -336,7 +414,7 @@ export async function issueDynamicPostgresLease(
   const { lease, creds, provisioned } = await issueTrackedPostgresLease({
     organizationId: organization.id, projectId: project.id, environmentId: environment.id,
     databaseTargetId: target.id, createdByUserId: principal.userId,
-    issuedByServiceTokenId: principal.serviceTokenId, scope: input.scope,
+    issuedByServiceTokenId: principal.serviceTokenId, scope, grantedRole,
     issuedTo: input.issuedTo ?? principal.email, ttlSeconds: effectiveTtlSeconds,
     heartbeatIntervalSeconds: input.heartbeatIntervalSeconds ?? null,
     lastHeartbeatAt: input.heartbeatIntervalSeconds ? new Date() : null, expiresAt,

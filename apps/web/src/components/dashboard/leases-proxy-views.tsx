@@ -687,6 +687,7 @@ export function AiProxyAndAgentsView({
   const [mintedProxy, setMintedProxy] = useState<{
     proxyToken: string;
     proxyBaseUrl: string;
+    tokenHeader: string;
   } | null>(null);
 
   const loadData = useCallback(async () => {
@@ -762,8 +763,7 @@ export function AiProxyAndAgentsView({
     e.preventDefault();
     try {
       const res = await apiFetch<{
-        proxyToken: string;
-        proxyBaseUrl: string;
+        proxy: { proxyToken: string; proxyUrlPath: string; tokenHeader: string };
       }>("/api/leases/scoped-proxy", {
         method: "POST",
         body: JSON.stringify({
@@ -784,9 +784,13 @@ export function AiProxyAndAgentsView({
           ttlSeconds: 3600,
         }),
       });
-      setMintedProxy(res);
+      setMintedProxy({
+        proxyToken: res.proxy.proxyToken,
+        proxyBaseUrl: `${API_BASE_URL}${res.proxy.proxyUrlPath}`,
+        tokenHeader: res.proxy.tokenHeader,
+      });
       await loadData();
-      notify("ok", "Minted policy-enforced AI proxy handle");
+      notify("ok", "Proxy token created");
     } catch (err) {
       notify("err", (err as Error).message);
     }
@@ -816,20 +820,19 @@ export function AiProxyAndAgentsView({
         <div className="specular-card rounded-2xl border border-white/30 bg-[#08080b] p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-mono text-xs font-semibold text-white">
-              Zero-Exposure AI Proxy Handle Ready (Real {secretKey} stays in
-              Vault RAM)
+              Proxy token ready. The real {secretKey} stays in the vault. Copy the token now; it is shown once.
             </span>
             <button
               type="button"
-              onClick={() => copyText(mintedProxy.proxyBaseUrl, "Proxy URL")}
+              onClick={() => copyText(mintedProxy.proxyToken, "Proxy token")}
               className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-neutral-950"
             >
               <Copy className="h-3.5 w-3.5" />
-              Copy Proxy Base URL
+              Copy token
             </button>
           </div>
           <pre className="mt-3 overflow-x-auto rounded-xl border border-white/10 bg-black/70 p-3.5 font-mono text-xs text-neutral-100">
-            {`curl -X POST "${mintedProxy.proxyBaseUrl}/v1/chat/completions" -H "Content-Type: application/json"`}
+            {`curl -X POST "${mintedProxy.proxyBaseUrl}/v1/chat/completions" \\\n  -H "${mintedProxy.tokenHeader}: ${mintedProxy.proxyToken}" \\\n  -H "Content-Type: application/json"`}
           </pre>
         </div>
       )}
@@ -845,9 +848,9 @@ export function AiProxyAndAgentsView({
               Mint Policy-Aware AI / Contractor API Proxy ({selectedEnv})
             </h3>
             <p className="text-xs text-neutral-400">
-              Enforced atomically in single-threaded Redis Lua: HTTP verb
-              allowlist, URL prefix firewall, RPM sliding window, and micro-USD
-              spend cap.
+              Checked in one Redis Lua call before every request: allowed
+              methods, allowed paths, requests per minute, total requests and
+              an estimated spend limit (requests × your price per call).
             </p>
           </div>
 
@@ -946,7 +949,7 @@ export function AiProxyAndAgentsView({
               </div>
               <div>
                 <label className="block font-mono text-[10px] uppercase text-neutral-400">
-                  Spend Cap ($)
+                  Est. limit ($)
                 </label>
                 <input
                   value={spendCap}
@@ -978,7 +981,7 @@ export function AiProxyAndAgentsView({
             type="submit"
             className="w-full rounded-xl bg-white py-2.5 text-xs font-semibold text-neutral-950 transition hover:bg-neutral-200"
           >
-            Mint Spend-Capped Proxy Handle
+            Create proxy token
           </button>
         </form>
 

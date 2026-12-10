@@ -21,7 +21,13 @@ leaseRouter.post(
   requireAuth,
   asyncHandler(leaseController.handleDisconnectDatabaseTarget)
 );
+leaseRouter.put(
+  "/projects/:projectId/db-targets/:targetId/roles",
+  requireAuth,
+  asyncHandler(leaseController.handleSetDatabaseTargetRoles)
+);
 leaseRouter.post("/leases", requireAuthOrServiceToken, asyncHandler(leaseController.handleIssueDynamicLease));
+leaseRouter.post("/leases/query", requireAuthOrServiceToken, asyncHandler(leaseController.handleRunLeaseQuery));
 leaseRouter.post(
   "/leases/:leaseId/heartbeat",
   requireAuthOrServiceToken,

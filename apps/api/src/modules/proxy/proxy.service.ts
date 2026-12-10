@@ -133,6 +133,9 @@ local headerPrefix = redis.call("HGET", proxyKey, "headerPrefix")
 return { after, "OK", secretId, upstreamBaseUrl, headerName, headerPrefix, leaseId }
 `;
 
+/** Header that carries the scoped proxy token. It is never forwarded upstream. */
+export const PROXY_TOKEN_HEADER = "X-Aegis-Proxy-Token";
+
 function getProxyRedisKey(rawToken: string): string {
   return `${PROXY_REDIS_PREFIX}${sha256Hex(rawToken)}`;
 }
@@ -332,6 +335,10 @@ export async function issueScopedProxyLease(
     lease,
     proxy: {
       proxyToken: rawProxyToken,
+      // Call `${proxyUrlPath}/<upstream path>` with the token in `tokenHeader`.
+      proxyUrlPath: "/api/proxy",
+      tokenHeader: PROXY_TOKEN_HEADER,
+      /** @deprecated puts the token in the URL path; use proxyUrlPath + tokenHeader. */
       proxyBasePath: `/api/proxy/${rawProxyToken}`,
       secretKey: secret.key,
       upstreamBaseUrl: normalizedBaseUrl,
@@ -515,7 +522,9 @@ export async function consumeAndForwardScopedProxy(params: {
   );
 
   const outboundHeaders: Record<string, string> = {};
-  const blockedIncomingHeaders = new Set(["cookie", "authorization", "x-api-key", headerName.toLowerCase()]);
+  const blockedIncomingHeaders = new Set([
+    "cookie", "authorization", "x-api-key", PROXY_TOKEN_HEADER.toLowerCase(), headerName.toLowerCase(),
+  ]);
 
   for (const [key, val] of Object.entries(params.incomingHeaders)) {
     const name = key.toLowerCase();

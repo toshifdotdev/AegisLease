@@ -9,7 +9,7 @@ import { lockBoundDatabaseTarget } from "./target-environment";
 
 type Intent = Pick<Lease, "organizationId" | "projectId" | "environmentId" | "scope" |
   "issuedTo" | "expiresAt" | "ttlSeconds"> & { databaseTargetId: string } &
-  Partial<Pick<Lease, "createdByUserId" | "issuedByServiceTokenId" | "heartbeatIntervalSeconds" | "lastHeartbeatAt">>;
+  Partial<Pick<Lease, "createdByUserId" | "issuedByServiceTokenId" | "heartbeatIntervalSeconds" | "lastHeartbeatAt" | "grantedRole">>;
 
 export async function issueTrackedPostgresLease(
   data: Intent, adminUrl: string, defaultSchema: string, actor: string,
@@ -29,7 +29,7 @@ export async function issueTrackedPostgresLease(
   try {
     const provisioned = await provisionDynamicPostgresRole({
       ...creds, adminUrl, defaultSchema, sandbox, scope: data.scope, expiresAt: data.expiresAt,
-      ownershipMarker: pgOwnershipMarker,
+      ownershipMarker: pgOwnershipMarker, grantRole: data.grantedRole ?? null,
     }, async () => {
       // Check AFTER acquiring the target DDL lock. A delayed issuer must not
       // recreate a role that another worker has already finished cleaning up.
@@ -50,6 +50,7 @@ export async function issueTrackedPostgresLease(
         organizationId: data.organizationId, projectId: data.projectId, actor,
         action: "LEASE_ISSUED", targetId: intent.id,
         metadata: { ...auditMetadata, pgRoleName: creds.roleName, scope: data.scope,
+          ...(data.grantedRole && { grantedRole: data.grantedRole }),
           ttlSeconds: data.ttlSeconds, expiresAt: data.expiresAt.toISOString() },
       }, tx);
       return tx.lease.findUniqueOrThrow({ where: { id: intent.id } });

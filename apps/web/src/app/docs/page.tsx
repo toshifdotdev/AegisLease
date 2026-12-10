@@ -183,11 +183,13 @@ await aegis.revokeLease(lease.lease.id);`}
                 </h2>
               </div>
               <p className="text-xs leading-relaxed text-neutral-400 sm:text-sm sm:leading-5">
-                Expose <code className="font-mono text-white">aegis_lease_database</code>,{" "}
+                Expose <code className="font-mono text-white">aegis_query</code> (read-only
+                SQL run server-side, so no database password reaches the model),{" "}
                 <code className="font-mono text-white">aegis_list_secret_keys</code>{" "}
                 (metadata only, never plaintext values), and{" "}
                 <code className="font-mono text-white">aegis_proxy_call</code> over
-                stdio or hosted <code className="font-mono">POST /api/mcp</code>:
+                stdio or hosted <code className="font-mono">POST /api/mcp</code>. Leases a
+                session issued are revoked when it ends:
               </p>
               <pre className="overflow-x-auto rounded-xl border border-white/8 bg-[#040406] p-4 font-mono text-xs leading-relaxed text-neutral-200">
 {`{

@@ -346,17 +346,66 @@ describe("Agentic vault — MCP server, verified rotation, dead-man proxies, usa
       .set("x-api-key", ownerPat)
       .send({ jsonrpc: "2.0", id: 2, method: "tools/list" })
       .expect(200);
-    expect(
-      tools.body.result.tools.some(
-        (t: { name: string }) => t.name === "aegis_lease_database"
-      )
-    ).toBe(true);
+    const hosted = tools.body.result.tools.map((t: { name: string }) => t.name);
+    expect(hosted).toContain("aegis_query");
+    // The hosted transport never offers the tool that returns a database password.
+    expect(hosted).not.toContain("aegis_lease_database");
 
     // Unauthenticated requests are rejected by the normal auth stack.
     await request(app)
       .post("/api/mcp")
       .send({ jsonrpc: "2.0", id: 3, method: "tools/list" })
       .expect(401);
+  });
+
+  it("takes the proxy token from a header, never forwards it, and marks the path form deprecated", async () => {
+    let seen: http.IncomingHttpHeaders = {};
+    const echo = http.createServer((req, res) => {
+      seen = req.headers;
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ path: req.url }));
+    });
+    await new Promise<void>((resolve) => echo.listen(0, "127.0.0.1", () => resolve()));
+    const echoUrl = `http://127.0.0.1:${(echo.address() as { port: number }).port}`;
+    approveFixtureHttpDestination(projectId, echoUrl, { kind: "proxy", environment: "dev" });
+    try {
+      const lease = await request(app)
+        .post("/api/leases/scoped-proxy")
+        .set("Authorization", `Bearer ${ownerToken}`)
+        .send({
+          projectId, environment: "dev", secretKey: "AGENTIC_UPSTREAM_KEY", upstreamBaseUrl: echoUrl,
+          headerName: "Authorization", headerPrefix: "Bearer ", maxRequests: 5, ttlSeconds: 120,
+        })
+        .expect(201);
+      const token = lease.body.proxy.proxyToken as string;
+      expect(lease.body.proxy.tokenHeader).toBe("X-Aegis-Proxy-Token");
+      expect(lease.body.proxy.proxyUrlPath).toBe("/api/proxy");
+
+      const viaHeader = await request(app)
+        .post("/api/proxy/v1/chat/completions")
+        .set("X-Aegis-Proxy-Token", token)
+        .send({ model: "gpt-x" })
+        .expect(200);
+      expect(viaHeader.body.path).toBe("/v1/chat/completions");
+      expect(viaHeader.headers.deprecation).toBeUndefined();
+      expect(seen["x-aegis-proxy-token"]).toBeUndefined();
+      expect(seen.authorization).toBe("Bearer sk_live_agentic_upstream_key");
+
+      const viaPath = await request(app)
+        .post(`/api/proxy/${token}/v1/chat/completions`)
+        .send({ model: "gpt-x" })
+        .expect(200);
+      expect(viaPath.body.path).toBe("/v1/chat/completions");
+      expect(viaPath.headers.deprecation).toBe("true");
+
+      // The SDK (and so the MCP proxy tool) uses the header form.
+      const sdk = new AegisApiClient({ apiUrl: `http://127.0.0.1:${(server.address() as { port: number }).port}`, apiToken: ownerPat });
+      const viaSdk = await sdk.proxyRequest({ proxyToken: token, path: "/v1/models", method: "GET" });
+      expect(viaSdk.status).toBe(200);
+      expect(JSON.parse(viaSdk.bodyText).path).toBe("/v1/models");
+    } finally {
+      await new Promise<void>((resolve) => echo.close(() => resolve()));
+    }
   });
 
   it("enforces currency spend caps atomically in the Lua firewall", async () => {
@@ -581,7 +630,8 @@ describe("Agentic vault — MCP server, verified rotation, dead-man proxies, usa
       method: "tools/list",
     })) as { result: { tools: Array<{ name: string }> } };
     const names = tools.result.tools.map((t) => t.name);
-    expect(names).toContain("aegis_lease_database");
+    expect(names).toContain("aegis_query");
+    expect(names).not.toContain("aegis_lease_database");
     expect(names).toContain("aegis_revoke_lease");
     expect(names).toContain("aegis_list_secret_keys");
     expect(names).toContain("aegis_share_burn_link");

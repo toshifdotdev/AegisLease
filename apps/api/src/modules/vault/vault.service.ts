@@ -77,6 +77,7 @@ export async function listOrganizationProjects(
             isSandbox: true,
             createdAt: true,
             updatedAt: true,
+            roles: { select: { roleName: true, access: true, description: true }, orderBy: { roleName: "asc" } },
           },
           orderBy: { createdAt: "desc" },
         },

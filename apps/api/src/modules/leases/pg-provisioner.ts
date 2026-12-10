@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import type { Client } from "pg";
 import { targetClient } from "./target-egress";
 import type { LeaseScope } from "@aegislease/shared";
+import { HttpError } from "../../utils/http-error";
 
 const ROLE_NAME_REGEX = /^lease_[a-z0-9]{12}$/;
 export const IDENTIFIER_REGEX = /^[a-zA-Z_][a-zA-Z0-9_-]*$/;
@@ -71,6 +72,90 @@ export interface ProvisionPgRoleParams {
   defaultSchema?: string;
   ownershipMarker?: string | null;
   sandbox?: boolean;
+  /** Grant this existing role instead of the built-in schema grants. */
+  grantRole?: string | null;
+}
+
+// Predefined roles that reach the server's file system or other sessions.
+const UNSAFE_PREDEFINED_ROLES = new Set([
+  "pg_execute_server_program", "pg_read_server_files", "pg_write_server_files",
+  "pg_signal_backend", "pg_database_owner",
+]);
+
+/**
+ * Explains why `roleName` must not be granted to a lease, or returns null.
+ * A lease must never gain role-management, replication or superuser powers,
+ * directly or through any role it inherits from or could SET ROLE to.
+ */
+async function grantableRoleProblem(client: Client, roleName: string): Promise<string | null> {
+  if (roleName.startsWith("lease_")) return "is a lease role";
+  const { rows } = await client.query<{
+    name: string; super: boolean; createrole: boolean; replication: boolean; bypassrls: boolean; me: boolean;
+  }>(`
+    WITH RECURSIVE chain(oid) AS (
+      SELECT oid FROM pg_catalog.pg_roles WHERE rolname = $1
+      UNION
+      SELECT m.roleid FROM pg_catalog.pg_auth_members m JOIN chain c ON m.member = c.oid
+    )
+    SELECT r.rolname AS name, r.rolsuper AS super, r.rolcreaterole AS createrole,
+           r.rolreplication AS replication, r.rolbypassrls AS bypassrls, r.rolname = current_user AS me
+      FROM pg_catalog.pg_roles r JOIN chain c ON c.oid = r.oid
+  `, [roleName]);
+  if (!rows.some((r) => r.name === roleName)) return "does not exist on this database";
+  for (const r of rows) {
+    const via = r.name === roleName ? "" : ` through ${r.name}`;
+    if (r.me) return "is the connector role itself";
+    if (r.super) return `has SUPERUSER${via}`;
+    if (r.createrole) return `has CREATEROLE${via}`;
+    if (r.replication) return `has REPLICATION${via}`;
+    if (r.bypassrls) return `has BYPASSRLS${via}`;
+    if (UNSAFE_PREDEFINED_ROLES.has(r.name)) return `includes ${r.name}${via}`;
+  }
+  return null;
+}
+
+/**
+ * Checks that each role exists, carries no admin powers and that the
+ * connector can grant it. Nothing is changed on the target.
+ * Returns a problem per role name; roles that are fine are absent.
+ */
+export async function checkGrantableRoles(adminUrl: string, roleNames: string[]): Promise<Record<string, string>> {
+  const problems: Record<string, string> = {};
+  if (!roleNames.length) return problems;
+  for (const name of roleNames) quoteIdent(name);
+  const client = await targetClient(adminUrl);
+  await client.connect();
+  try {
+    await client.query("SELECT pg_advisory_lock($1);", [DDL_ADVISORY_LOCK_KEY]);
+    for (const name of roleNames) {
+      const problem = await grantableRoleProblem(client, name);
+      if (problem) problems[name] = problem;
+    }
+    const candidates = roleNames.filter((n) => !problems[n]);
+    if (candidates.length) {
+      const probe = quoteIdent(`aegis_probe_${crypto.randomBytes(6).toString("hex")}`);
+      await client.query("BEGIN");
+      try {
+        await client.query(`CREATE ROLE ${probe} NOLOGIN`);
+        for (const name of candidates) {
+          await client.query("SAVEPOINT grant_probe");
+          try {
+            await client.query(`GRANT ${quoteIdent(name)} TO ${probe}`);
+            await client.query("RELEASE SAVEPOINT grant_probe");
+          } catch {
+            await client.query("ROLLBACK TO SAVEPOINT grant_probe");
+            problems[name] = "cannot be granted by the connector role (it needs ADMIN OPTION on this role)";
+          }
+        }
+      } finally {
+        await client.query("ROLLBACK").catch(() => undefined);
+      }
+    }
+  } finally {
+    await client.query("SELECT pg_advisory_unlock($1);", [DDL_ADVISORY_LOCK_KEY]).catch(() => undefined);
+    await client.end().catch(() => undefined);
+  }
+  return problems;
 }
 
 /**
@@ -88,7 +173,8 @@ export async function provisionDynamicPostgresRole(
   const schemaName = params.defaultSchema ?? "public";
   const dbName = parseDatabaseName(params.adminUrl);
   const quotedRole = quoteIdent(params.roleName);
-  const quotedSchema = quoteIdent(schemaName);
+  quoteIdent(schemaName); // reject unsafe names before connecting
+  if (params.grantRole) quoteIdent(params.grantRole);
   const quotedDb = quoteIdent(dbName);
   const validUntilLiteral = quoteLiteral(params.expiresAt.toISOString());
   const passwordLiteral = quoteLiteral(params.password);
@@ -106,42 +192,20 @@ export async function provisionDynamicPostgresRole(
       SELECT pg_catalog.set_config(name, 'inherit, set', true)
       FROM pg_catalog.pg_settings WHERE name = 'createrole_self_grant'
     `);
+    // Existing-role leases inherit that role's privileges; built-in scopes get direct grants only.
+    const inherit = params.grantRole ? "INHERIT" : "NOINHERIT";
     await client.query(
-      `CREATE ROLE ${quotedRole} WITH LOGIN PASSWORD ${passwordLiteral} VALID UNTIL ${validUntilLiteral} CONNECTION LIMIT 3 NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;`
+      `CREATE ROLE ${quotedRole} WITH LOGIN PASSWORD ${passwordLiteral} VALID UNTIL ${validUntilLiteral} CONNECTION LIMIT 3 NOSUPERUSER NOCREATEDB NOCREATEROLE ${inherit};`
     );
     await client.query(
       `ALTER ROLE ${quotedRole} SET statement_timeout = '5s';`
     );
     await client.query(`GRANT CONNECT ON DATABASE ${quotedDb} TO ${quotedRole};`);
-    await client.query(`GRANT USAGE ON SCHEMA ${quotedSchema} TO ${quotedRole};`);
 
-    const readOnly = params.scope === "READ_ONLY";
-    const tableRights = readOnly ? ["SELECT"] : ["SELECT", "INSERT", "UPDATE", "DELETE"];
-    const sequenceRights = readOnly ? ["SELECT"] : ["USAGE", "SELECT"];
-    await client.query(`GRANT ${tableRights.join(", ")} ON ALL TABLES IN SCHEMA ${quotedSchema} TO ${quotedRole}`);
-    await client.query(`GRANT ${sequenceRights.join(", ")} ON ALL SEQUENCES IN SCHEMA ${quotedSchema} TO ${quotedRole}`);
-
-    // GRANT can succeed with a warning after granting only some of the requested rights.
-    // Inspect direct ACL entries before returning credentials, independently of client warning settings.
-    const grants = await client.query<{ complete: boolean }>(`
-      WITH objects(acl, required) AS (
-        SELECT datacl, ARRAY['CONNECT'] FROM pg_catalog.pg_database WHERE datname = current_database()
-        UNION ALL
-        SELECT nspacl, ARRAY['USAGE'] FROM pg_catalog.pg_namespace WHERE nspname = $2
-        UNION ALL
-        SELECT c.relacl, CASE WHEN c.relkind = 'S' THEN $4::text[] ELSE $3::text[] END
-          FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
-         WHERE n.nspname = $2 AND c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S')
-      )
-      SELECT NOT EXISTS (
-        SELECT FROM objects WHERE NOT required <@ ARRAY(
-          SELECT a.privilege_type FROM pg_catalog.aclexplode(acl) a
-           WHERE a.grantee = (SELECT oid FROM pg_catalog.pg_roles WHERE rolname = $1)
-        )
-      ) AS complete
-    `, [params.roleName, schemaName, tableRights, sequenceRights]);
-    if (!grants.rows[0]?.complete) {
-      throw new Error("The target connector cannot grant all permissions requested for this lease");
+    if (params.grantRole) {
+      await grantExistingRole(client, params.roleName, params.grantRole);
+    } else {
+      await grantBuiltInScope(client, params.roleName, schemaName, params.scope);
     }
     if (params.ownershipMarker) {
       await client.query(`COMMENT ON ROLE ${quotedRole} IS ${quoteLiteral(params.ownershipMarker)}`);
@@ -164,6 +228,62 @@ export async function provisionDynamicPostgresRole(
       params.password
     ),
   };
+}
+
+const PERMISSIONS_INCOMPLETE = "The target connector cannot grant all permissions requested for this lease";
+
+async function grantExistingRole(client: Client, roleName: string, grantRole: string) {
+  // Re-check at issue time: the role may have changed since an admin approved it.
+  const problem = await grantableRoleProblem(client, grantRole);
+  if (problem) {
+    throw new HttpError(409, `Role ${grantRole} can no longer be granted: it ${problem}`, "ROLE_NOT_GRANTABLE");
+  }
+  const version = await client.query<{ server_version_num: string }>("SHOW server_version_num");
+  // PostgreSQL 16+ can grant the privileges without allowing SET ROLE to the granted role.
+  const options = Number(version.rows[0]?.server_version_num) >= 160000 ? " WITH INHERIT TRUE, SET FALSE" : "";
+  await client.query(`GRANT ${quoteIdent(grantRole)} TO ${quoteIdent(roleName)}${options};`);
+  const check = await client.query<{ ok: boolean }>(`
+    SELECT pg_catalog.pg_has_role($1, $2, 'USAGE')
+       AND 'CONNECT' = ANY(ARRAY(
+         SELECT a.privilege_type FROM pg_catalog.pg_database d, pg_catalog.aclexplode(d.datacl) a
+          WHERE d.datname = current_database()
+            AND a.grantee = (SELECT oid FROM pg_catalog.pg_roles WHERE rolname = $1)
+       )) AS ok
+  `, [roleName, grantRole]);
+  if (!check.rows[0]?.ok) throw new Error(PERMISSIONS_INCOMPLETE);
+}
+
+async function grantBuiltInScope(client: Client, roleName: string, schemaName: string, scope: LeaseScope) {
+  const quotedRole = quoteIdent(roleName);
+  const quotedSchema = quoteIdent(schemaName);
+  await client.query(`GRANT USAGE ON SCHEMA ${quotedSchema} TO ${quotedRole};`);
+
+  const readOnly = scope === "READ_ONLY";
+  const tableRights = readOnly ? ["SELECT"] : ["SELECT", "INSERT", "UPDATE", "DELETE"];
+  const sequenceRights = readOnly ? ["SELECT"] : ["USAGE", "SELECT"];
+  await client.query(`GRANT ${tableRights.join(", ")} ON ALL TABLES IN SCHEMA ${quotedSchema} TO ${quotedRole}`);
+  await client.query(`GRANT ${sequenceRights.join(", ")} ON ALL SEQUENCES IN SCHEMA ${quotedSchema} TO ${quotedRole}`);
+
+  // GRANT can succeed with a warning after granting only some of the requested rights.
+  // Inspect direct ACL entries before returning credentials, independently of client warning settings.
+  const grants = await client.query<{ complete: boolean }>(`
+    WITH objects(acl, required) AS (
+      SELECT datacl, ARRAY['CONNECT'] FROM pg_catalog.pg_database WHERE datname = current_database()
+      UNION ALL
+      SELECT nspacl, ARRAY['USAGE'] FROM pg_catalog.pg_namespace WHERE nspname = $2
+      UNION ALL
+      SELECT c.relacl, CASE WHEN c.relkind = 'S' THEN $4::text[] ELSE $3::text[] END
+        FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+       WHERE n.nspname = $2 AND c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S')
+    )
+    SELECT NOT EXISTS (
+      SELECT FROM objects WHERE NOT required <@ ARRAY(
+        SELECT a.privilege_type FROM pg_catalog.aclexplode(acl) a
+         WHERE a.grantee = (SELECT oid FROM pg_catalog.pg_roles WHERE rolname = $1)
+      )
+    ) AS complete
+  `, [roleName, schemaName, tableRights, sequenceRights]);
+  if (!grants.rows[0]?.complete) throw new Error(PERMISSIONS_INCOMPLETE);
 }
 
 export interface RevokePgRoleParams {
@@ -193,7 +313,7 @@ async function readLeaseRole(client: Client, roleName: string, expectedMarker?: 
  */
 export async function revokeDynamicPostgresRole(
   params: RevokePgRoleParams
-): Promise<{ dropped: boolean; terminatedSessions: number }> {
+): Promise<{ dropped: boolean; terminatedSessions: number; keptObjects: number }> {
   if (!ROLE_NAME_REGEX.test(params.roleName)) {
     throw new Error(`Invalid dynamic lease role name: ${params.roleName}`);
   }
@@ -225,7 +345,7 @@ export async function revokeDynamicPostgresRole(
     }
     if (!role) {
       await verifyAbsent();
-      return { dropped: false, terminatedSessions: 0 };
+      return { dropped: false, terminatedSessions: 0, keptObjects: 0 };
     }
 
     // Commit NOLOGIN before draining connections so reconnects cannot race cleanup.
@@ -243,7 +363,22 @@ export async function revokeDynamicPostgresRole(
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
 
-    // 2. Revoke ACL dependencies and drop owned objects so DROP ROLE never fails
+    // A lease can own objects when the target lets every role create them
+    // (PostgreSQL 14 and older, or upgraded clusters that kept PUBLIC CREATE).
+    // Keep that data: hand it to the connector role before any privilege changes.
+    const owned = await client.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM pg_catalog.pg_shdepend d
+         JOIN pg_catalog.pg_roles r ON r.oid = d.refobjid
+        WHERE r.rolname = $1 AND d.deptype = 'o'
+          AND d.dbid = (SELECT oid FROM pg_catalog.pg_database WHERE datname = current_database())`,
+      [params.roleName]
+    );
+    const keptObjects = owned.rows[0]?.n ?? 0;
+    if (keptObjects > 0) {
+      await client.query(`REASSIGN OWNED BY ${quotedRole} TO CURRENT_USER;`);
+    }
+
+    // 2. Revoke ACL dependencies so DROP ROLE never fails
     await client.query(
       `REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA ${quotedSchema} FROM ${quotedRole};`
     );
@@ -256,11 +391,12 @@ export async function revokeDynamicPostgresRole(
     await client.query(
       `REVOKE CONNECT ON DATABASE ${quotedDb} FROM ${quotedRole};`
     );
+    // With ownership moved, this only removes the remaining privileges.
     await client.query(`DROP OWNED BY ${quotedRole};`);
     await client.query(`DROP ROLE IF EXISTS ${quotedRole};`);
 
     await verifyAbsent();
-    return { dropped: true, terminatedSessions };
+    return { dropped: true, terminatedSessions, keptObjects };
   } finally {
     await client
       .query("SELECT pg_advisory_unlock($1);", [DDL_ADVISORY_LOCK_KEY])

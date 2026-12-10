@@ -219,6 +219,8 @@ export const AuditActionSchema = z.enum([
   "SCIM_USER_UPDATED",
   "SCIM_USER_DEACTIVATED",
   "BILLING_SUBSCRIPTION_UPDATED",
+  "LEASE_QUERY_EXECUTED",
+  "DB_TARGET_ROLES_UPDATED",
 ]);
 export type AuditAction = z.infer<typeof AuditActionSchema>;
 
@@ -443,6 +445,14 @@ export const RotateMasterKekSchema = z.object({
 });
 export type RotateMasterKekInput = z.infer<typeof RotateMasterKekSchema>;
 
+/** Matches the identifiers the provisioner is willing to quote. */
+export const PgRoleNameSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(63)
+  .regex(/^[a-zA-Z_][a-zA-Z0-9_-]*$/, "Use a PostgreSQL role name made of letters, digits, _ or -");
+
 export const CreateLeaseSchema = z.object({
   projectId: z.string().uuid(),
   environment: EnvironmentNameSchema.default("dev"),
@@ -452,8 +462,46 @@ export const CreateLeaseSchema = z.object({
   heartbeatIntervalSeconds: z.number().int().min(5).max(3600).optional(),
   issuedTo: z.string().trim().min(1).max(120).optional(),
   databaseTargetId: z.string().uuid().optional(),
+  /**
+   * Grant one of the target's approved existing roles instead of the built-in
+   * scope grants. The role's declared access level replaces `scope`.
+   */
+  grantRole: PgRoleNameSchema.optional(),
 });
 export type CreateLeaseInput = z.infer<typeof CreateLeaseSchema>;
+
+/** An existing PostgreSQL role that leases on a target may be granted. */
+export const DatabaseTargetRoleSchema = z.object({
+  roleName: PgRoleNameSchema,
+  /** What the role can do. Used for RBAC: READ_WRITE roles follow the same rules as READ_WRITE leases. */
+  access: LeaseScopeSchema,
+  description: z.string().trim().max(200).optional(),
+});
+export type DatabaseTargetRoleInput = z.infer<typeof DatabaseTargetRoleSchema>;
+
+export const SetDatabaseTargetRolesSchema = z.object({
+  roles: z.array(DatabaseTargetRoleSchema).max(50),
+}).refine(
+  (v) => new Set(v.roles.map((r) => r.roleName)).size === v.roles.length,
+  { message: "Each role can be listed once", path: ["roles"] }
+);
+export type SetDatabaseTargetRolesInput = z.infer<typeof SetDatabaseTargetRolesSchema>;
+
+/**
+ * Run one read-only statement on a target without handing out its credential.
+ * The server issues a short READ_ONLY lease, runs the statement in a read-only
+ * transaction, returns at most `maxRows` rows and revokes the lease.
+ */
+export const RunLeaseQuerySchema = z.object({
+  projectId: z.string().uuid(),
+  environment: EnvironmentNameSchema.default("dev"),
+  databaseTargetId: z.string().uuid().optional(),
+  grantRole: PgRoleNameSchema.optional(),
+  sql: z.string().trim().min(1).max(20000),
+  maxRows: z.number().int().min(1).max(1000).default(100),
+  issuedTo: z.string().trim().min(1).max(120).optional(),
+});
+export type RunLeaseQueryInput = z.infer<typeof RunLeaseQuerySchema>;
 
 export const RenewLeaseSchema = z.object({
   additionalSeconds: z.number().int().min(10).max(86400).default(1800),

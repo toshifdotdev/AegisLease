@@ -6,10 +6,13 @@ import {
   RegisterDatabaseTargetSchema,
   RenewLeaseSchema,
   LeaseStatusSchema,
+  RunLeaseQuerySchema,
+  SetDatabaseTargetRolesSchema,
 } from "@aegislease/shared";
 import { z } from "zod";
 import { parseListPagination, buildPagination } from "../../utils/pagination";
 import { getRequiredPrincipal } from "../auth/auth.middleware";
+import { runReadOnlyQuery } from "./lease-query";
 import * as leaseService from "./lease.service";
 
 export async function handleCreateProject(req: Request, res: Response) {
@@ -46,6 +49,20 @@ export async function handleIssueDynamicLease(req: Request, res: Response) {
     input
   );
   res.status(201).json(issued);
+}
+
+export async function handleRunLeaseQuery(req: Request, res: Response) {
+  const result = RunLeaseQuerySchema.safeParse(req.body);
+  if (!result.success) throw new z.ZodError(result.error.issues);
+  res.json(await runReadOnlyQuery(getRequiredPrincipal(req), result.data));
+}
+
+export async function handleSetDatabaseTargetRoles(req: Request, res: Response) {
+  const projectId = z.string().uuid().parse(req.params.projectId);
+  const targetId = z.string().uuid().parse(req.params.targetId);
+  const result = SetDatabaseTargetRolesSchema.safeParse(req.body);
+  if (!result.success) throw new z.ZodError(result.error.issues);
+  res.json(await leaseService.setDatabaseTargetRoles(getRequiredPrincipal(req), projectId, targetId, result.data));
 }
 
 export async function handleAssignDatabaseTargetEnvironment(req: Request, res: Response) {

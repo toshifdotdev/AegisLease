@@ -20,11 +20,21 @@ export async function handleIssueScopedProxyLease(req: Request, res: Response) {
 }
 
 export async function handleProxyForward(req: Request, res: Response) {
-  const rawProxyToken = ProxyTokenParamSchema.parse(req.params.proxyToken);
-  const subPath = ((req.params as Record<string, string>)["0"] ?? "").replace(
-    /^\/+/,
-    ""
-  );
+  const wildcard = ((req.params as Record<string, string>)["0"] ?? "").replace(/^\/+/, "");
+  const headerToken = req.get(proxyService.PROXY_TOKEN_HEADER)?.trim();
+  let rawProxyToken: string;
+  let subPath: string;
+  if (headerToken) {
+    rawProxyToken = ProxyTokenParamSchema.parse(headerToken);
+    subPath = wildcard;
+  } else {
+    // Legacy form: the first path segment is the token.
+    const [first = "", ...rest] = wildcard.split("/");
+    rawProxyToken = ProxyTokenParamSchema.parse(first);
+    subPath = rest.join("/");
+    res.setHeader("Deprecation", "true");
+    res.setHeader("Warning", `299 - "Send the proxy token in the ${proxyService.PROXY_TOKEN_HEADER} header instead of the URL path"`);
+  }
   const queryIndex = req.originalUrl.indexOf("?");
   const queryString =
     queryIndex >= 0 ? req.originalUrl.slice(queryIndex + 1) : "";

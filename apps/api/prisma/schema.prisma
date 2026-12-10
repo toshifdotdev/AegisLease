@@ -110,6 +110,8 @@ enum AuditAction {
   SCIM_USER_UPDATED
   SCIM_USER_DEACTIVATED
   BILLING_SUBSCRIPTION_UPDATED
+  LEASE_QUERY_EXECUTED
+  DB_TARGET_ROLES_UPDATED
 }
 
 model User {
@@ -387,9 +389,25 @@ model DatabaseTarget {
   project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
   environment Environment? @relation(fields: [projectId, environmentName], references: [projectId, name], onDelete: NoAction, onUpdate: NoAction)
   leases  Lease[]
+  roles   DatabaseTargetRole[]
 
   @@unique([projectId, name])
   @@index([projectId, environmentName])
+}
+
+/// An existing role on the customer database that a lease may be granted.
+/// Admins approve each one; `access` is what the role can do and drives RBAC.
+model DatabaseTargetRole {
+  id               String     @id @default(uuid())
+  databaseTargetId String
+  roleName         String
+  access           LeaseScope
+  description      String?
+  createdAt        DateTime   @default(now())
+
+  databaseTarget DatabaseTarget @relation(fields: [databaseTargetId], references: [id], onDelete: Cascade)
+
+  @@unique([databaseTargetId, roleName])
 }
 
 model Lease {
@@ -410,6 +428,8 @@ model Lease {
   pgOwnershipMarker        String?
   cleanupActor             String?
   pgRoleName               String?     @unique
+  /// Existing target role granted to the lease role, when one was requested.
+  grantedRole              String?
   issuedTo                 String
   agentIdentityId          String?
   ttlSeconds               Int

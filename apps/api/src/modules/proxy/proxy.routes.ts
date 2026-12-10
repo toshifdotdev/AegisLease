@@ -11,11 +11,7 @@ proxyRouter.post(
   asyncHandler(proxyController.handleIssueScopedProxyLease)
 );
 
-proxyRouter.all(
-  "/proxy/:proxyToken",
-  asyncHandler(proxyController.handleProxyForward)
-);
-proxyRouter.all(
-  "/proxy/:proxyToken/*",
-  asyncHandler(proxyController.handleProxyForward)
-);
+// Preferred: the token travels in the X-Aegis-Proxy-Token header and the whole
+// path goes upstream. Deprecated: /proxy/<token>/<path>, which leaves the token
+// in load-balancer and ingress access logs.
+proxyRouter.all(["/proxy", "/proxy/*"], asyncHandler(proxyController.handleProxyForward));
