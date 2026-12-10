@@ -345,3 +345,26 @@ test("secrets import checks keys before upload, and production deletes need the 
   await page.getByRole("region", { name: "Settings" }).getByRole("button", { name: "Save" }).click();
   await expect.poll(() => calls.find((c) => c.method === "PATCH")).toMatchObject({ path: "/api/projects/prj_payments/environments/prod", body: { maxLeaseTtlSeconds: 3600 } });
 });
+
+test("drift page shows where keys are missing, adds one there and opens the others in Secrets", async ({ page }) => {
+  const calls = await openConsole(page, "/dashboard/drift");
+  await expect(page.getByText("3 of 8 keys are missing somewhere: 2 not in Production, 1 not in Staging.")).toBeVisible();
+  const table = page.getByRole("table", { name: "Keys by environment" });
+  await expect(table.getByRole("row")).toHaveCount(4); // header + 3 with gaps
+
+  await table.getByRole("button", { name: "Add STRIPE_WEBHOOK_SECRET to Production" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add a secret to Production" });
+  await expect(dialog.getByLabel("Key")).toHaveValue("STRIPE_WEBHOOK_SECRET");
+  await dialog.getByLabel("Value").fill("whsec_prod_test_only");
+  await dialog.getByRole("button", { name: "Add secret" }).click();
+  await expect.poll(() => calls.find((c) => c.path === "/api/secrets")?.body).toEqual({
+    projectId: "prj_payments", environment: "prod", key: "STRIPE_WEBHOOK_SECRET", value: "whsec_prod_test_only", tags: [],
+  });
+
+  await page.getByRole("radiogroup", { name: "Which keys" }).getByRole("radio", { name: /All keys/ }).click();
+  await expect(table.getByRole("row")).toHaveCount(9);
+  await table.getByRole("button", { name: "Open REDIS_URL in Staging" }).click();
+  await expect(page).toHaveURL(/\/dashboard\/secrets\?q=REDIS_URL$/);
+  await expect(page.getByPlaceholder("Key, folder or tag")).toHaveValue("REDIS_URL");
+  await expect(page.getByRole("table", { name: "Secrets in Staging" }).getByRole("row")).toHaveCount(2);
+});

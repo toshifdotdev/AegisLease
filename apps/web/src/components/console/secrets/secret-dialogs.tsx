@@ -16,8 +16,10 @@ const toKey = (s: string) => s.toUpperCase().replace(/[\s.-]+/g, "_").replace(/[
 const areaClass = `${fieldClass} h-auto min-h-[84px] py-2 font-console-mono text-xs leading-relaxed`;
 
 /** Adds a secret, or stores a new value for one as the next version. */
-export function SecretDialog({ env, editing, existing, open, onClose }: {
+export function SecretDialog({ env, editing, existing, open, onClose, initialKey }: {
   env: EnvironmentName; editing: SecretMetadata | null; existing: SecretMetadata[]; open: boolean; onClose: () => void;
+  /** Fills in the key when adding, for example a key that is missing here. */
+  initialKey?: string;
 }) {
   const { activeProject, notify } = useConsole();
   const refresh = useSecretsRefresh();
@@ -29,11 +31,11 @@ export function SecretDialog({ env, editing, existing, open, onClose }: {
 
   useEffect(() => {
     if (!open) return;
-    setKey(editing?.key ?? "");
+    setKey(editing?.key ?? initialKey ?? "");
     setValue("");
     setFolder(editing?.folder ?? "");
     setTags(editing?.tags.join(", ") ?? "");
-  }, [open, editing]);
+  }, [open, editing, initialKey]);
 
   const clash = !editing ? existing.find((s) => s.key === key) : undefined;
   const target = editing ?? clash;
@@ -80,13 +82,13 @@ export function SecretDialog({ env, editing, existing, open, onClose }: {
         : "The API encrypts the value with its own data key before storing it. Use ${OTHER_KEY} to build it from another secret in this environment."}>
       {!editing && (
         <label className="block">Key
-          <input autoFocus required value={key} onChange={(e) => setKey(toKey(e.target.value))} placeholder="STRIPE_SECRET_KEY" spellCheck={false} autoComplete="off"
+          <input autoFocus={!initialKey} required value={key} onChange={(e) => setKey(toKey(e.target.value))} placeholder="STRIPE_SECRET_KEY" spellCheck={false} autoComplete="off"
             className={`mt-1.5 ${fieldClass} font-console-mono text-xs`} />
           {clash && <span className="mt-1.5 block text-xs text-brand-amber">{key} already exists here. Saving adds v{latestVersionOf(clash) + 1}{clash.folder || clash.tags.length ? " and keeps its folder and tags unless you set new ones" : ""}.</span>}
         </label>
       )}
       <label className="block">Value
-        <textarea autoFocus={!!editing} required value={value} onChange={(e) => setValue(e.target.value)} rows={3} spellCheck={false} autoComplete="off" data-1p-ignore
+        <textarea autoFocus={!!editing || !!initialKey} required value={value} onChange={(e) => setValue(e.target.value)} rows={3} spellCheck={false} autoComplete="off" data-1p-ignore
           placeholder={editing ? "Paste the new value" : "sk_live_…"} className={`mt-1.5 ${areaClass}`} />
       </label>
       <div className="grid gap-4 sm:grid-cols-2">

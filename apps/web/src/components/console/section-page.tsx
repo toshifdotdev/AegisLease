@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { BillingInterval, PaidPlanTier } from "@aegislease/shared";
 import type { ConsoleSection } from "@/components/dashboard/types";
-import { DriftMatrixView } from "@/components/dashboard/vault-views";
 import { CanariesAndTrapsView, SignedWebhooksView } from "@/components/dashboard/defense-views";
 import { AuditAndSiemView, BillingAndQuotasView, SecurityAndSsoView, TeamAndTokensView } from "@/components/dashboard/governance-views";
 import { useConsole } from "./console-context";
@@ -27,7 +26,7 @@ export function PageHeader({ id, actions }: { id: ConsoleSection; actions?: Reac
 }
 
 /** Renders one console section inside the shell. The views themselves are unchanged in Phase 1. */
-export function SectionPage({ id }: { id: Exclude<ConsoleSection, "overview" | "leases" | "jit" | "proxy" | "vault"> }) {
+export function SectionPage({ id }: { id: Exclude<ConsoleSection, "overview" | "leases" | "jit" | "proxy" | "vault" | "drift"> }) {
   const router = useRouter();
   const c = useConsole();
   const { profile, activeOrg, activeProject: project, env, notify, copyText, reloadProjects, projectsStatus, projectsError } = c;
@@ -46,7 +45,6 @@ export function SectionPage({ id }: { id: Exclude<ConsoleSection, "overview" | "
 
   const view = (() => {
     switch (id) {
-      case "drift": return <DriftMatrixView project={project} notify={notify} onJumpToVaultEnv={(e) => { c.setEnv(e); router.push(sectionHref("vault")); }} />;
       case "canaries": return <CanariesAndTrapsView project={project} selectedEnv={env} notify={notify} copyText={copyText} />;
       case "webhooks": return <SignedWebhooksView project={project} notify={notify} copyText={copyText} />;
       case "audit": return <AuditAndSiemView orgId={orgId} notify={notify} />;

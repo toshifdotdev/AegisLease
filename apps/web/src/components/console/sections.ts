@@ -63,7 +63,7 @@ export const SECTIONS: Record<ConsoleSection, SectionDef> = {
   },
   drift: {
     id: "drift", slug: "drift", label: "Drift", title: "Drift between environments",
-    description: "Which secrets are missing or out of date in dev, staging or production. Values are never shown.",
+    description: "Which secrets are missing in dev, staging or production, and when each last changed. Values are never decrypted.",
     icon: GitCompare, usesEnvironment: false, keywords: ["compare", "parity", "missing"],
   },
   canaries: {

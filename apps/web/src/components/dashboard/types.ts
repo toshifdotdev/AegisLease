@@ -99,6 +99,9 @@ export interface PersonalOverrideRecord {
   updatedAt: string;
 }
 
+/** One key in one environment. Version numbers count each environment's own changes, so they don't compare across environments. */
+export interface DriftCell { exists: boolean; version?: number; updatedAt?: string }
+
 export interface DriftComparisonReport {
   projectId: string;
   totalUniqueKeys: number;
@@ -108,9 +111,9 @@ export interface DriftComparisonReport {
   matrix: Array<{
     key: string;
     presentInAll: boolean;
-    dev: { exists: boolean; version?: number };
-    staging: { exists: boolean; version?: number };
-    prod: { exists: boolean; version?: number };
+    dev: DriftCell;
+    staging: DriftCell;
+    prod: DriftCell;
   }>;
 }
 

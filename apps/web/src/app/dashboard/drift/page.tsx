@@ -1,7 +1,5 @@
 "use client";
-
-import { SectionPage } from "@/components/console/section-page";
-
+import { DriftPage } from "@/components/console/drift/drift-page";
 export default function Page() {
-  return <SectionPage id="drift" />;
+  return <DriftPage />;
 }

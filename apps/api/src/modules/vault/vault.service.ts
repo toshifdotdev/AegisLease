@@ -640,16 +640,14 @@ export async function compareProjectEnvironments(
     const presentInAll = Boolean(devInfo && stagingInfo && prodInfo);
     if (presentInAll) inSyncCount++;
 
+    const cell = (info: { version: number; updatedAt: Date } | null) =>
+      info ? { exists: true, version: info.version, updatedAt: info.updatedAt } : { exists: false };
     return {
       key,
       presentInAll,
-      dev: devInfo ? { exists: true, version: devInfo.version } : { exists: false },
-      staging: stagingInfo
-        ? { exists: true, version: stagingInfo.version }
-        : { exists: false },
-      prod: prodInfo
-        ? { exists: true, version: prodInfo.version }
-        : { exists: false },
+      dev: cell(devInfo),
+      staging: cell(stagingInfo),
+      prod: cell(prodInfo),
     };
   });
 

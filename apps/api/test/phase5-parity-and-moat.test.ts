@@ -281,6 +281,10 @@ describe("Phase 5 — Competitor Parity Suite & Category-Defining Zero-Trust Moa
     expect(compareRes.body.missingByEnvironment.prod).toContain(
       "OPENAI_API_KEY"
     );
+    const openaiRow = compareRes.body.matrix.find((r: { key: string }) => r.key === "OPENAI_API_KEY");
+    expect(openaiRow.dev).toMatchObject({ exists: true, version: 1 });
+    expect(Date.parse(openaiRow.dev.updatedAt)).not.toBeNaN();
+    expect(openaiRow.prod).toEqual({ exists: false });
     expect(JSON.stringify(compareRes.body)).not.toContain(
       "sk_live_phase5_secret_98765"
     );

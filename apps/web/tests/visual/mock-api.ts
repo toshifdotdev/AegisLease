@@ -164,6 +164,25 @@ const SECRET_VALUES: Record<string, string> = {
 };
 const overrides = [{ id: "ovr_db", key: "DATABASE_URL", kekVersion: 2, updatedAt: at(-86400 * 5) }];
 
+// Matches the Inbox drift item: 3 keys, 2 not in prod and 1 not in staging.
+const has = (version: number, days: number) => ({ exists: true, version, updatedAt: at(-86400 * days) });
+const MISSING = { exists: false };
+const driftRows = [
+  ["DATABASE_URL", has(6, 9), has(5, 4), has(4, 3)],
+  ["JWT_SIGNING_KEY", has(2, 80), has(3, 30), has(3, 21)],
+  ["LAUNCHDARKLY_SDK_KEY", has(1, 15), MISSING, has(2, 6)],
+  ["OPENAI_API_KEY", MISSING, has(1, 8), has(2, 1)],
+  ["REDIS_URL", has(1, 120), has(1, 40), has(1, 40)],
+  ["SENTRY_DSN", has(1, 64), has(1, 64), has(1, 64)],
+  ["STRIPE_SECRET_KEY", has(9, 2), has(4, 11), has(7, 2)],
+  ["STRIPE_WEBHOOK_SECRET", MISSING, has(1, 12), has(2, 12)],
+] as const;
+const drift = {
+  projectId: project.id, totalUniqueKeys: driftRows.length, inSyncCount: 5, driftCount: 3,
+  missingByEnvironment: { prod: ["OPENAI_API_KEY", "STRIPE_WEBHOOK_SECRET"], staging: ["LAUNCHDARKLY_SDK_KEY"], dev: [] },
+  matrix: driftRows.map(([key, prod, staging, dev]) => ({ key, presentInAll: prod.exists && staging.exists && dev.exists, prod, staging, dev })),
+};
+
 // Path → JSON body. Anything unlisted answers 503, the same as an unreachable
 // API, which every view already handles (an empty 200 crashes some of them).
 const routes: Array<[string, RegExp, unknown]> = [
@@ -177,6 +196,7 @@ const routes: Array<[string, RegExp, unknown]> = [
   ["DELETE", /^\/api\/projects\/[^/]+\/agents\/[^/]+$/, { revoked: true, revokedLeases: 1 }],
   ["GET", /^\/api\/projects\/[^/]+\/environments\/[^/]+\/secrets$/, { secrets, pagination: { total: secrets.length, offset: 0, limit: 200, hasMore: false } }],
   ["GET", /^\/api\/projects\/[^/]+\/environments\/[^/]+\/personal-overrides$/, { overrides }],
+  ["GET", /^\/api\/projects\/[^/]+\/secrets\/compare$/, drift],
   ["GET", /^\/api\/projects\/[^/]+\/environments\/[^/]+\/export$/, {
     environment: "prod", format: "dotenv", secretCount: 2, secrets: { API_HOST: "api.kestrel.internal", API_URL: "https://api.kestrel.internal/v1" },
     dotenv: "API_HOST=api.kestrel.internal\nAPI_URL=https://api.kestrel.internal/v1\n",

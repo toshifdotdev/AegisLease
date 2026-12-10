@@ -2014,7 +2014,7 @@
           "Vault"
         ],
         "summary": "Cross-environment secret drift matrix (metadata only — READER safe)",
-        "description": "Compares dev / staging / prod side-by-side: per-key existence, version deltas, `missingByEnvironment`, and a total `driftCount`.",
+        "description": "Compares dev / staging / prod side by side without decrypting anything: for each key and environment, whether it exists, its current version and when it last changed (`updatedAt`), plus `missingByEnvironment` and a total `driftCount`. Versions count each environment's own changes, so they are not comparable across environments.",
         "parameters": [
           {
             "$ref": "#/components/parameters/ProjectId"

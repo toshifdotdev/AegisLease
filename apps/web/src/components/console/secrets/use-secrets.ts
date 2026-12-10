@@ -48,6 +48,7 @@ export function useSecretsRefresh() {
       queryClient.invalidateQueries({ queryKey: ["secrets", id] }),
       queryClient.invalidateQueries({ queryKey: ["secret-overrides", id] }),
       queryClient.invalidateQueries({ queryKey: ["secret-keys", id] }),
+      queryClient.invalidateQueries({ queryKey: ["secret-drift", id] }),
       queryClient.invalidateQueries({ queryKey: ["inbox", id] }),
     ]);
   };

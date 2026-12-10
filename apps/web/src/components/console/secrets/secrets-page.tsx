@@ -94,6 +94,11 @@ export function SecretsPage() {
   const reveal = useReveal(env);
   const [view, setView] = useState<View>("shared");
   const [search, setSearch] = useState("");
+  // ?q= (links such as the Drift page's "open this key") is read once after mount.
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search).get("q");
+    if (q) setSearch(q);
+  }, []);
   const [folder, setFolder] = useState("");
   const [openHistory, setOpenHistory] = useState<string | null>(null);
   const [dialog, setDialog] = useState<{ kind: "add" | "import" | "override" } | { kind: "edit" | "delete"; secret: SecretMetadata } | { kind: "override"; key: string } | null>(null);
