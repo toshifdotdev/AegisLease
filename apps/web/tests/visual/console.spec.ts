@@ -67,7 +67,7 @@ test("Inbox lists what needs attention and approves a request", async ({ page })
   await expect(inbox.getByText("Canary key used in staging")).toBeVisible();
   await expect(inbox.getByText("Marcus Lee is requesting access")).toBeVisible();
   await expect(inbox.getByText("Revocation not confirmed yet")).toBeVisible();
-  await inbox.getByRole("button", { name: "Approve" }).click();
+  await inbox.getByRole("button", { name: "Approve", exact: true }).click();
   await expect.poll(() => calls.find((c) => c.path === "/api/access-requests/req_inc2304/review")?.body).toEqual({ decision: "APPROVED" });
   await expect(page.getByText(/Approved for 30 min/)).toBeVisible();
 });
@@ -78,7 +78,7 @@ test("Inbox approves a request for less time than asked", async ({ page }) => {
   const inbox = page.getByRole("dialog", { name: "Inbox" });
   await inbox.getByRole("button", { name: /Approve for/ }).click();
   await page.getByRole("option", { name: "15 min" }).click();
-  await inbox.getByRole("button", { name: "Approve" }).click();
+  await inbox.getByRole("button", { name: "Approve", exact: true }).click();
   await expect.poll(() => calls.find((c) => c.path.endsWith("/review"))?.body).toEqual({ decision: "APPROVED", approvedTtlSeconds: 900 });
   await expect(page.getByText(/Approved for 15 min/)).toBeVisible();
 });
