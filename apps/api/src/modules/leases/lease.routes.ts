@@ -48,6 +48,11 @@ leaseRouter.post(
   requireAuthOrServiceToken,
   asyncHandler(leaseController.handleRevokeSingleLease)
 );
+leaseRouter.get(
+  "/projects/:projectId/kill-switch/preview",
+  requireAuth,
+  asyncHandler(leaseController.handlePreviewKillSwitch)
+);
 leaseRouter.post(
   "/projects/:projectId/kill-switch",
   requireAuth,

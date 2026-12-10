@@ -622,6 +622,8 @@ export type CreateAccessRequestInput = z.infer<
 export const ReviewAccessRequestSchema = z.object({
   decision: z.enum(["APPROVED", "DENIED"]),
   reviewNote: z.string().trim().max(300).optional(),
+  /** Approve for less time than was requested. Ignored when denying. */
+  approvedTtlSeconds: z.number().int().min(60).max(86400).optional(),
 });
 export type ReviewAccessRequestInput = z.infer<
   typeof ReviewAccessRequestSchema

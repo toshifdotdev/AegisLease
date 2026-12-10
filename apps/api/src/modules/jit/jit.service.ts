@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import type {
   CreateAccessRequestInput,
   ReviewAccessRequestInput,
@@ -19,6 +20,7 @@ import { findDatabaseTargetForEnvironment } from "../leases/target-environment";
 import { issueStaticEnvBundleLease } from "../vault/vault.service";
 
 const JIT_CLAIM_REDIS_PREFIX = "aegis:jit:claim:";
+const JIT_REVIEW_LOCK_PREFIX = "aegis:jit:review-lock:";
 
 export async function createAccessRequest(
   principal: AuthenticatedPrincipal,
@@ -155,6 +157,52 @@ export async function reviewAccessRequest(
     );
   }
 
+  const approvedTtlSeconds = input.decision === "APPROVED" ? input.approvedTtlSeconds : undefined;
+  if (approvedTtlSeconds !== undefined && approvedTtlSeconds > accessReq.requestedTtlSeconds) {
+    throw new HttpError(400, "An approval can shorten the requested time, not extend it", "APPROVAL_LONGER_THAN_REQUEST");
+  }
+
+  if (input.decision === "APPROVED") {
+    if (accessReq.requestedBy.deactivatedAt !== null) {
+      throw new HttpError(403, "The requester account is deactivated", "FORBIDDEN");
+    }
+    await assertOrgRole(principalFor(accessReq), accessReq.organizationId, "READER");
+  }
+
+  // One reviewer at a time: a second concurrent review must not mint a second lease.
+  const lockKey = `${JIT_REVIEW_LOCK_PREFIX}${accessReq.id}`;
+  if ((await redis.set(lockKey, principal.userId ?? principal.email, "EX", 60, "NX")) !== "OK") {
+    throw new HttpError(409, "Another reviewer is deciding this request right now", "ALREADY_REVIEWED");
+  }
+  try {
+    return await decideAccessRequest(principal, accessReq, input, approvedTtlSeconds);
+  } finally {
+    await redis.del(lockKey).catch(() => undefined);
+  }
+}
+
+type RequestWithRequester = Prisma.AccessRequestGetPayload<{ include: { requestedBy: true } }>;
+
+/** The requester as a principal, so the approved lease is attributed to them. */
+const principalFor = (accessReq: RequestWithRequester): AuthenticatedPrincipal => ({
+  userId: accessReq.requestedBy.id,
+  email: accessReq.requestedBy.email,
+  name: accessReq.requestedBy.name,
+  authType: "JWT",
+  scopedOrgId: accessReq.organizationId,
+});
+
+async function decideAccessRequest(
+  principal: AuthenticatedPrincipal,
+  accessReq: RequestWithRequester,
+  input: ReviewAccessRequestInput,
+  approvedTtlSeconds: number | undefined,
+) {
+  const fresh = await prisma.accessRequest.findUnique({ where: { id: accessReq.id }, select: { status: true } });
+  if (fresh?.status !== "PENDING") {
+    throw new HttpError(409, `Access request has already been ${String(fresh?.status ?? "removed").toLowerCase()}`, "ALREADY_REVIEWED");
+  }
+
   if (input.decision === "DENIED") {
     const denied = await prisma.accessRequest.update({
       where: { id: accessReq.id },
@@ -182,17 +230,7 @@ export async function reviewAccessRequest(
   }
 
   // APPROVED: Provision lease attributed to the requester, bypassing normal dev RBAC block
-  const requesterPrincipal: AuthenticatedPrincipal = {
-    userId: accessReq.requestedBy.id,
-    email: accessReq.requestedBy.email,
-    name: accessReq.requestedBy.name,
-    authType: "JWT",
-    scopedOrgId: accessReq.organizationId,
-  };
-  if (accessReq.requestedBy.deactivatedAt !== null) {
-    throw new HttpError(403, "The requester account is deactivated", "FORBIDDEN");
-  }
-  await assertOrgRole(requesterPrincipal, accessReq.organizationId, "READER");
+  const requesterPrincipal = principalFor(accessReq);
 
   let issuedLeaseId: string;
   let claimPayloadJson: string;
@@ -206,7 +244,7 @@ export async function reviewAccessRequest(
         environment: accessReq.environmentName,
         type: "POSTGRES_DYNAMIC",
         scope: accessReq.scope,
-        ttlSeconds: accessReq.requestedTtlSeconds,
+        ttlSeconds: approvedTtlSeconds ?? accessReq.requestedTtlSeconds,
         databaseTargetId: accessReq.databaseTargetId ?? undefined,
         issuedTo: `jit:${accessReq.requestedBy.email}`,
       },
@@ -224,7 +262,7 @@ export async function reviewAccessRequest(
     const bundle = await issueStaticEnvBundleLease({ ...principal, scopedOrgId: accessReq.organizationId }, {
       projectId: accessReq.projectId,
       environment: accessReq.environmentName,
-      ttlSeconds: accessReq.requestedTtlSeconds,
+      ttlSeconds: approvedTtlSeconds ?? accessReq.requestedTtlSeconds,
       interpolate: true,
       includePersonalOverrides: false,
       issuedTo: `jit:${accessReq.requestedBy.email}`,
@@ -266,6 +304,7 @@ export async function reviewAccessRequest(
       reviewedByUserId: principal.userId,
       reviewNote: input.reviewNote ?? null,
       reviewedAt: new Date(),
+      approvedTtlSeconds: approvedTtlSeconds ?? null,
       issuedLeaseId,
     },
   });
@@ -280,6 +319,8 @@ export async function reviewAccessRequest(
       requestedBy: accessReq.requestedBy.email,
       environment: accessReq.environmentName,
       scope: accessReq.scope,
+      requestedTtlSeconds: accessReq.requestedTtlSeconds,
+      ...(approvedTtlSeconds !== undefined && { approvedTtlSeconds }),
       issuedLeaseId,
     },
   });
@@ -347,6 +388,8 @@ export async function claimApprovedAccessRequestCredentials(
       "JIT_CREDENTIALS_ALREADY_CLAIMED"
     );
   }
+
+  await prisma.accessRequest.update({ where: { id: accessReq.id }, data: { claimedAt: new Date() } });
 
   const envelope = JSON.parse(rawRedis) as {
     ciphertext: string;

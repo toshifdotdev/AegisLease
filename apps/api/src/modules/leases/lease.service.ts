@@ -751,6 +751,46 @@ export async function revokeSingleLeaseByUser(
  * Internal reusable Kill-Switch engine invoked by manual Admin action
  * OR automatically by Canary Tripwire intrusion detection.
  */
+/** Every lease the kill switch acts on: live, or ending but not yet confirmed. */
+const KILL_SWITCH_STATUSES: Lease["status"][] = ["ACTIVE", "PROVISIONING", "REVOKING", "EXPIRING"];
+
+/**
+ * Dry run of the kill switch: exactly what it would revoke, by environment,
+ * kind and holder. Changes nothing. Any member can look; running it needs ADMIN.
+ */
+export async function previewProjectKillSwitch(principal: AuthenticatedPrincipal, projectId: string) {
+  assertServiceTokenScope(principal, projectId);
+  const project = await prisma.project.findUnique({ where: { id: projectId } });
+  if (!project) throw new HttpError(404, "Project not found", "NOT_FOUND");
+  const { membership } = await assertOrgRole(principal, project.organizationId, "READER");
+
+  const leases = await prisma.lease.findMany({
+    where: { projectId, status: { in: KILL_SWITCH_STATUSES } },
+    select: { type: true, issuedTo: true, environment: { select: { name: true } }, agentIdentity: { select: { name: true } } },
+  });
+  const kinds = { POSTGRES_DYNAMIC: "database", STATIC_ENV_BUNDLE: "bundle", SCOPED_PROXY: "proxy" } as const;
+  const byEnvironment = Object.fromEntries((["prod", "staging", "dev"] as const).map((e) => [e, { database: 0, bundle: 0, proxy: 0 }]));
+  const holders = new Map<string, { holder: string; database: number; bundle: number; proxy: number; total: number }>();
+  for (const l of leases) {
+    const kind = kinds[l.type];
+    const env = byEnvironment[l.environment.name];
+    if (env) env[kind] += 1;
+    const holder = l.agentIdentity ? `agent:${l.agentIdentity.name}` : l.issuedTo;
+    const h = holders.get(holder) ?? { holder, database: 0, bundle: 0, proxy: 0, total: 0 };
+    h[kind] += 1;
+    h.total += 1;
+    holders.set(holder, h);
+  }
+  return {
+    projectId,
+    total: leases.length,
+    byEnvironment,
+    holders: [...holders.values()].sort((a, b) => b.total - a.total || a.holder.localeCompare(b.holder)).slice(0, 20),
+    holderCount: holders.size,
+    canRun: membership.role === "ADMIN" || membership.role === "OWNER",
+  };
+}
+
 export async function executeProjectKillSwitchInternal(
   projectId: string,
   organizationId: string,
@@ -758,7 +798,7 @@ export async function executeProjectKillSwitchInternal(
   reason: string
 ) {
   const activeLeases = await prisma.lease.findMany({
-    where: { projectId, status: { in: ["ACTIVE", "PROVISIONING", "REVOKING", "EXPIRING"] } },
+    where: { projectId, status: { in: KILL_SWITCH_STATUSES } },
     select: { id: true, type: true },
   });
   const redisIds = activeLeases.filter((lease) => lease.type !== "POSTGRES_DYNAMIC").map((lease) => lease.id);

@@ -141,6 +141,11 @@ export async function handleTriggerProjectKillSwitch(
   res.json(result);
 }
 
+export async function handlePreviewKillSwitch(req: Request, res: Response) {
+  const projectId = z.string().uuid().parse(req.params.projectId);
+  res.json(await leaseService.previewProjectKillSwitch(getRequiredPrincipal(req), projectId));
+}
+
 export async function handleRotateDatabaseTarget(req: Request, res: Response) {
   const projectId = z.string().uuid().parse(req.params.projectId);
   const targetId = z.string().uuid().parse(req.params.targetId);

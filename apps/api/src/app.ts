@@ -22,6 +22,7 @@ import {
 import { burnRouter } from "./modules/burn/burn.routes";
 import { canaryRouter } from "./modules/canary/canary.routes";
 import { jitRouter } from "./modules/jit/jit.routes";
+import { inboxRouter } from "./modules/inbox/inbox.routes";
 import { leaseRouter } from "./modules/leases/lease.routes";
 import { proxyRouter } from "./modules/proxy/proxy.routes";
 import { sandboxRouter } from "./modules/sandbox/sandbox.routes";
@@ -133,6 +134,7 @@ export function createApp() {
   app.use("/api", auditRouter);
   app.use("/api", webhookRouter);
   app.use("/api", jitRouter);
+  app.use("/api", inboxRouter);
   app.use("/api", vaultRouter);
   app.use("/api", leaseRouter);
 

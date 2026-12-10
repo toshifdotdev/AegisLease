@@ -468,7 +468,11 @@ model AccessRequest {
   reviewedByUserId     String?
   reviewNote           String?
   reviewedAt           DateTime?
+  /// Set when the reviewer approved for less time than requested.
+  approvedTtlSeconds   Int?
   issuedLeaseId        String?
+  /// When the requester collected the one-time credential.
+  claimedAt            DateTime?
   createdAt            DateTime            @default(now())
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)

@@ -3435,6 +3435,12 @@
                   "reviewNote": {
                     "type": "string",
                     "maxLength": 300
+                  },
+                  "approvedTtlSeconds": {
+                    "type": "integer",
+                    "minimum": 60,
+                    "maximum": 86400,
+                    "description": "Approve for less time than requested. Must not exceed requestedTtlSeconds (400 APPROVAL_LONGER_THAN_REQUEST)."
                   }
                 },
                 "required": [
@@ -3462,7 +3468,8 @@
           "404": {
             "$ref": "#/components/responses/NotFound"
           }
-        }
+        },
+        "description": "Only one review can run at a time; a concurrent second review answers 409 ALREADY_REVIEWED."
       }
     },
     "/api/access-requests/{requestId}/claim": {
@@ -4872,6 +4879,196 @@
                     "targetId",
                     "roles"
                   ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/projects/{projectId}/inbox": {
+      "get": {
+        "tags": [
+          "Access requests"
+        ],
+        "summary": "Everything in a project that needs a person",
+        "description": "One call for the console Inbox: canary trips in the last 7 days, pending access requests (with reviewable for the caller), the caller's approved credentials not yet collected, revocations the database hasn't confirmed, webhooks whose deliveries used every retry in the last day, proxy leases at 90% of their request quota or estimated spend limit, and secrets missing from some environments. Sorted critical, review, warning, info. READER and above.",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Inbox items",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "projectId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "canReview": {
+                      "type": "boolean"
+                    },
+                    "serverTime": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "kind",
+                          "severity"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "canary_trip",
+                              "access_request",
+                              "ready_to_claim",
+                              "unconfirmed_revocation",
+                              "webhook_failing",
+                              "proxy_limit",
+                              "secret_drift"
+                            ]
+                          },
+                          "severity": {
+                            "type": "string",
+                            "enum": [
+                              "critical",
+                              "review",
+                              "warning",
+                              "info"
+                            ]
+                          },
+                          "at": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "date-time"
+                          }
+                        },
+                        "additionalProperties": true
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/projects/{projectId}/kill-switch/preview": {
+      "get": {
+        "tags": [
+          "Leases"
+        ],
+        "summary": "Dry run of the kill switch",
+        "description": "Counts exactly what the kill switch would revoke (ACTIVE, PROVISIONING, REVOKING and EXPIRING leases) by environment, kind and holder. Changes nothing. READER and above; canRun says whether the caller may run it (ADMIN or OWNER).",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What would be revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "projectId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "total": {
+                      "type": "integer"
+                    },
+                    "holderCount": {
+                      "type": "integer"
+                    },
+                    "canRun": {
+                      "type": "boolean"
+                    },
+                    "byEnvironment": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "object",
+                        "properties": {
+                          "database": {
+                            "type": "integer"
+                          },
+                          "bundle": {
+                            "type": "integer"
+                          },
+                          "proxy": {
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    },
+                    "holders": {
+                      "type": "array",
+                      "maxItems": 20,
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "holder": {
+                            "type": "string"
+                          },
+                          "database": {
+                            "type": "integer"
+                          },
+                          "bundle": {
+                            "type": "integer"
+                          },
+                          "proxy": {
+                            "type": "integer"
+                          },
+                          "total": {
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    }
+                  }
                 }
               }
             }
