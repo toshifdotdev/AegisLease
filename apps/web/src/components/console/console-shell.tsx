@@ -12,6 +12,7 @@ import { CommandMenu } from "./command-menu";
 import { CreateProjectDialog, CreateWorkspaceDialog } from "./create-dialogs";
 import { InboxDrawer } from "./inbox-drawer";
 import { KillSwitchDialog } from "./kill-switch-dialog";
+import { RequestAccessDialog } from "./access/request-access-dialog";
 import { SIDEBAR, Sidebar, type SidebarLayout } from "./sidebar";
 import { Topbar } from "./topbar";
 
@@ -87,6 +88,7 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
       <CommandMenu onToggleSidebar={toggleSidebar} />
       <InboxDrawer />
       <KillSwitchDialog />
+      <RequestAccessDialog />
       <CreateProjectDialog />
       <CreateWorkspaceDialog />
       <Toast.Provider placement="bottom end" width={380} />

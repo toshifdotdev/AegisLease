@@ -56,14 +56,14 @@ Each phase ends in a working app that can ship; nothing waits on the phase after
 
 **Result:** `console.spec.ts` covers the strip, the shared timeline order, revoking from the Overview and the banner.
 
-## Phase 3: Daily actions without leaving the Overview
+## Phase 3: Daily actions without leaving the Overview · ✅ done 11 Dec 2026
 
-1. **Request access:** a form plus ⌘K typing like "read-only prod replica 30m".
-2. **Inbox:** approve or deny, including approving for a shorter time than asked. **API:** one inbox summary endpoint (pending requests, canary trips, unconfirmed revocations, drift, webhook failures, budget warnings) so the drawer loads in a single call.
-3. **Row menu:** extend, revoke, copy connection string.
-4. **Kill switch:** blast radius by environment and agent, typed confirmation. **API:** a dry-run mode that returns counts without revoking anything.
+1. ✅ **Request access:** a dialog (database, access, length, reason) opened from ⌘K, from the Overview for non-admins, and from the issue dialog when policy blocks a choice ("Request it instead"). Typing "read-only prod replica 30m" in ⌘K reads the access, environment, database and length and opens it pre-filled (`components/console/access/intent.ts`).
+2. ✅ **Inbox:** approve for the requested time or less, or deny; the requester collects the approved credential once from their own Inbox. **API:** `GET /api/projects/:projectId/inbox` returns canary trips, pending requests (with `reviewable`), credentials waiting to be collected, unconfirmed revocations, webhooks that used every retry, proxy leases at 90% of a limit, and secret drift in one call. Reviews take `approvedTtlSeconds`; a lock stops two concurrent approvals from issuing two leases; claims are recorded (`claimedAt`).
+3. ✅ **Row actions:** extend and revoke (Phase 2), plus retry for unconfirmed revocations from the Inbox. Copying a connection string later isn't possible by design: credentials are shown once and never stored.
+4. ✅ **Kill switch:** `GET /api/projects/:projectId/kill-switch/preview` is a dry run by environment, kind and holder; the dialog shows it, lists who loses access, and tells members who can't run it.
 
-**Done when:** an engineer and an approver can each do a full day's work from the Overview.
+**Result:** `apps/api/test/phase3-daily-actions.test.ts` (CI) covers shorter approvals, concurrent approvals, the Inbox sources and the preview. `console.spec.ts` covers the ⌘K request, approving for less time, collecting a credential and the kill switch preview.
 
 ## Phase 4: Move the remaining sections onto the new design
 

@@ -86,13 +86,13 @@ export default function OverviewPage() {
 
 /** The single most urgent thing, if any. Everything else waits in the Inbox. */
 function AttentionBanner() {
-  const { items } = useAttention();
+  const { actionable } = useAttention();
   const { setOverlay } = useConsole();
-  const top = items.find((i) => i.severity === "critical") ?? items.find((i) => i.kind === "cleanup");
+  const top = actionable.find((i) => i.severity === "critical") ?? actionable.find((i) => i.kind === "unconfirmed_revocation");
   if (!top) return null;
   const critical = top.severity === "critical";
   const Icon = critical ? Flame : AlertTriangle;
-  const more = items.length - 1;
+  const more = actionable.length - 1;
   return (
     <div role="status" className={`mb-6 flex items-center gap-3 rounded-lg border px-4 py-2.5 ${critical ? "border-[var(--al-red)]/30 bg-[var(--al-red)]/[0.06]" : "border-brand-amber/25 bg-brand-amber/[0.05]"}`}>
       <Icon className={`h-4 w-4 shrink-0 ${critical ? "text-[var(--al-red)]" : "text-brand-amber"}`} aria-hidden />
@@ -143,6 +143,7 @@ function DatabaseStrip({ targets, selectedId, liveOn, now, onPick }: {
 function SelectedDatabase({ target, leases, now, loading, onIssue }: {
   target: DatabaseTargetSummary; leases: LeaseRecord[]; now: number; loading: boolean; onIssue: () => void;
 }) {
+  const { canManage, openRequestAccess } = useConsole();
   const horizon = horizonFor(Math.max(0, ...leases.map((l) => secondsLeft(l, now))));
   const roles = target.roles?.length ?? 0;
   return (
@@ -154,6 +155,12 @@ function SelectedDatabase({ target, leases, now, loading, onIssue }: {
         </p>
         <div className="flex items-center gap-2">
           <Link href={`${sectionHref("leases")}?target=${encodeURIComponent(target.id)}`} className="text-console-ink-2 hover:text-console-ink">History</Link>
+          {/* Admins issue directly; everyone else can also ask for more than their role allows. */}
+          {!canManage && (
+            <Button size="sm" variant="ghost" onPress={() => openRequestAccess({ environment: target.environmentName ?? undefined, databaseTargetId: target.id, leaseType: "POSTGRES_DYNAMIC" })}>
+              Request access
+            </Button>
+          )}
           <Button size="sm" variant="secondary" onPress={onIssue}><KeyRound className="h-3.5 w-3.5" />Issue lease</Button>
         </div>
       </div>

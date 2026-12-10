@@ -69,14 +69,63 @@ test("Inbox lists what needs attention and approves a request", async ({ page })
   await expect(inbox.getByText("Revocation not confirmed yet")).toBeVisible();
   await inbox.getByRole("button", { name: "Approve" }).click();
   await expect.poll(() => calls.find((c) => c.path === "/api/access-requests/req_inc2304/review")?.body).toEqual({ decision: "APPROVED" });
-  await expect(page.getByText(/Request approved/)).toBeVisible();
+  await expect(page.getByText(/Approved for 30 min/)).toBeVisible();
+});
+
+test("Inbox approves a request for less time than asked", async ({ page }) => {
+  const calls = await openConsole(page);
+  await page.getByRole("button", { name: /^Inbox/ }).click();
+  const inbox = page.getByRole("dialog", { name: "Inbox" });
+  await inbox.getByRole("button", { name: /Approve for/ }).click();
+  await page.getByRole("option", { name: "15 min" }).click();
+  await inbox.getByRole("button", { name: "Approve" }).click();
+  await expect.poll(() => calls.find((c) => c.path.endsWith("/review"))?.body).toEqual({ decision: "APPROVED", approvedTtlSeconds: 900 });
+  await expect(page.getByText(/Approved for 15 min/)).toBeVisible();
+});
+
+test("the requester collects an approved credential once from the Inbox", async ({ page }) => {
+  const calls = await mockApi(page, { signedIn: true, readyToClaim: true });
+  await page.goto("/dashboard");
+  await page.getByRole("button", { name: /^Inbox, 4 items$/ }).click();
+  const inbox = page.getByRole("dialog", { name: "Inbox" });
+  await expect(inbox.getByText("Your access request was approved")).toBeVisible();
+  await expect(inbox.getByText(/15 min \(you asked for 1 h\) · by Amara Osei/)).toBeVisible();
+  await inbox.getByRole("button", { name: "Collect credential" }).click();
+  await expect.poll(() => calls.some((c) => c.path === "/api/access-requests/req_clara01/claim")).toBe(true);
+  const shown = page.getByRole("dialog", { name: "Credential collected" });
+  await expect(shown.getByText(/lease_jit00001:Jt7-test-only@/).first()).toBeVisible();
+  await shown.getByRole("button", { name: "Done" }).click();
+  await expect(shown).toBeHidden();
+});
+
+test("⌘K turns a typed request into a pre-filled access request", async ({ page }) => {
+  const calls = await openConsole(page);
+  await page.keyboard.press("Control+k");
+  await page.getByPlaceholder(/Search, or type a request/).fill("read-only prod replica 30m");
+  await page.getByRole("option", { name: /Request read-only to payments-prod-replica for 30 min/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Request access" });
+  await expect(dialog.getByRole("radiogroup", { name: "Environment" }).getByRole("radio", { name: /Prod/ })).toHaveAttribute("aria-checked", "true");
+  await expect(dialog.getByRole("button", { name: /payments-prod-replica/ })).toBeVisible();
+  await expect(dialog.getByRole("radio", { name: /Read only/ })).toHaveAttribute("aria-checked", "true");
+  await expect(dialog.getByRole("radio", { name: "30 min" })).toHaveAttribute("aria-checked", "true");
+  await expect(dialog.getByRole("button", { name: "Send request" })).toBeDisabled();
+  await dialog.getByLabel("Why you need it").fill("INC-2311: check refund totals");
+  await dialog.getByRole("button", { name: "Send request" }).click();
+  await expect.poll(() => calls.find((c) => c.path === "/api/access-requests")?.body).toEqual({
+    projectId: "prj_payments", environment: "prod", leaseType: "POSTGRES_DYNAMIC", scope: "READ_ONLY",
+    requestedTtlSeconds: 1800, reason: "INC-2311: check refund totals", databaseTargetId: "tgt_prod_replica",
+  });
+  await expect(dialog).toBeHidden();
 });
 
 test("kill switch shows what it revokes and needs the project name", async ({ page }) => {
   const calls = await openConsole(page);
   await page.getByRole("button", { name: "Kill switch" }).click();
   const dialog = page.getByRole("alertdialog");
-  await expect(dialog.getByText("What will be revoked · 7 in total")).toBeVisible();
+  await expect(dialog.getByText("What will be revoked · 8 in total")).toBeVisible();
+  // The server dry run also names who loses access.
+  await expect(dialog.getByRole("list", { name: "Who loses access" }).getByRole("listitem")).toHaveCount(5);
+  await expect(dialog.getByText("and 2 more")).toBeVisible();
   const go = dialog.getByRole("button", { name: "Revoke everything" });
   await expect(go).toBeDisabled();
   await dialog.getByLabel("Project name").fill("payments");
@@ -91,7 +140,7 @@ test("kill switch shows what it revokes and needs the project name", async ({ pa
 test("⌘K finds pages by keyword and navigates", async ({ page }) => {
   await openConsole(page);
   await page.keyboard.press("Control+k");
-  const input = page.getByPlaceholder("Search pages and actions…");
+  const input = page.getByPlaceholder(/Search, or type a request/);
   await expect(input).toBeFocused();
   await input.fill("siem");
   await page.keyboard.press("Enter");

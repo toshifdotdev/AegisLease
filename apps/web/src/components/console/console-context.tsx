@@ -8,7 +8,17 @@ import type { EnvironmentName } from "@aegislease/shared";
 import { ApiError, apiFetch, clearStoredSession, getStoredSession } from "@/lib/api";
 import type { CopyFn, NotifyFn, OrgSummary, ProjectSummary, UserProfile } from "@/components/dashboard/types";
 
-export type Overlay = "palette" | "inbox" | "kill" | "newProject" | "newOrg" | null;
+export type Overlay = "palette" | "inbox" | "kill" | "newProject" | "newOrg" | "request" | null;
+
+/** What the Request access dialog opens with. Anything left out uses its default. */
+export interface AccessDraft {
+  environment?: EnvironmentName;
+  databaseTargetId?: string;
+  leaseType?: "POSTGRES_DYNAMIC" | "STATIC_ENV_BUNDLE";
+  scope?: "READ_ONLY" | "READ_WRITE";
+  ttlSeconds?: number;
+  reason?: string;
+}
 
 interface ConsoleState {
   profile: UserProfile;
@@ -28,6 +38,8 @@ interface ConsoleState {
   copyText: CopyFn;
   overlay: Overlay;
   setOverlay: (o: Overlay) => void;
+  requestDraft: AccessDraft;
+  openRequestAccess: (draft?: AccessDraft) => void;
   signOut: () => void;
 }
 
@@ -59,6 +71,7 @@ export function ConsoleProvider({ children, fallback }: { children: React.ReactN
   const [projectId, setProjectIdState] = useState("");
   const [env, setEnvState] = useState<EnvironmentName>("dev");
   const [overlay, setOverlay] = useState<Overlay>(null);
+  const [requestDraft, setRequestDraft] = useState<AccessDraft>({});
   const [hasSession, setHasSession] = useState<boolean | null>(null);
 
   const goToLogin = useCallback(() => {
@@ -155,8 +168,10 @@ export function ConsoleProvider({ children, fallback }: { children: React.ReactN
     copyText,
     overlay,
     setOverlay,
+    requestDraft,
+    openRequestAccess: (draft = {}) => { setRequestDraft(draft); setOverlay("request"); },
     signOut,
-  } : null, [profile, activeOrg, projects, projectsQuery, activeProject, me, env, copyText, overlay, signOut]);
+  } : null, [profile, activeOrg, projects, projectsQuery, activeProject, me, env, copyText, overlay, requestDraft, signOut]);
 
   if (!value) {
     const failed = me.isError && !(me.error instanceof ApiError && me.error.status === 401);

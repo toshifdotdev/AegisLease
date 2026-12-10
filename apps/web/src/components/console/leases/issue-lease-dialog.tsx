@@ -1,29 +1,27 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button, Modal } from "@heroui/react";
-import { Check, Copy, KeyRound, ShieldAlert } from "lucide-react";
+import { Check, KeyRound, ShieldAlert } from "lucide-react";
 import type { EnvironmentName, LeaseScope } from "@aegislease/shared";
 import { apiFetch } from "@/lib/api";
 import type { DatabaseTargetSummary } from "@/components/dashboard/types";
 import { useConsole } from "../console-context";
-import { sectionHref } from "../sections";
+import { credentialRows, ShownOnce, type ShownCredential } from "../credential-dialog";
 import { ConsoleSelect, EnvDot, Segmented } from "../ui";
 import { ENV_LABEL, formatLength } from "./lease-model";
 
 const LENGTHS = [300, 1800, 3600, 4 * 3600];
 type Kind = "db" | "bundle";
 type Choice = { kind: "scope"; scope: LeaseScope } | { kind: "role"; role: string; access: LeaseScope };
-type Issued = { title: string; value: string; secondary?: { label: string; value: string } };
 
 /** Databases a lease can be issued against in the selected environment. */
 export const eligibleTargets = (targets: DatabaseTargetSummary[] | undefined, env: string) =>
   (targets ?? []).filter((t) => !t.isSandbox && !t.disconnectRequestedAt && t.environmentName === env);
 
 export function IssueLeaseDialog({ open, onClose, initialTargetId }: { open: boolean; onClose: () => void; initialTargetId?: string }) {
-  const { activeProject, activeOrg, env: consoleEnv, notify, copyText } = useConsole();
+  const { activeProject, activeOrg, env: consoleEnv, notify, openRequestAccess } = useConsole();
   const queryClient = useQueryClient();
   const [env, setEnv] = useState<EnvironmentName>(consoleEnv);
   const targets = useMemo(() => eligibleTargets(activeProject?.databaseTargets, env), [activeProject, env]);
@@ -33,7 +31,7 @@ export function IssueLeaseDialog({ open, onClose, initialTargetId }: { open: boo
   const [length, setLength] = useState(1800);
   const [heartbeat, setHeartbeat] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [issued, setIssued] = useState<Issued | null>(null);
+  const [issued, setIssued] = useState<ShownCredential | null>(null);
 
   // Opening for a specific database starts in that database's environment.
   useEffect(() => {
@@ -80,19 +78,14 @@ export function IssueLeaseDialog({ open, onClose, initialTargetId }: { open: boo
             ...(heartbeat && { heartbeatIntervalSeconds: 60 }),
           }),
         });
-        setIssued({
-          title: `${res.credentials.username} on ${target.name}`,
-          value: res.credentials.connectionUrl,
-          secondary: { label: "psql", value: `psql "${res.credentials.connectionUrl}"` },
-        });
+        setIssued({ title: "Lease issued", subtitle: `${res.credentials.username} on ${target.name}`, rows: credentialRows(res) });
         notify("ok", res.credentials.cappedByPolicy ? `Lease issued for ${formatLength(res.credentials.ttlSeconds)}, the most this database allows.` : "Lease issued.");
       } else {
         const res = await apiFetch<{ bundle: Record<string, string> }>("/api/leases/env-bundle", {
           method: "POST",
           body: JSON.stringify({ projectId: activeProject.id, environment: env, ttlSeconds: length, interpolate: true, includePersonalOverrides: true }),
         });
-        const lines = Object.entries(res.bundle).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join("\n");
-        setIssued({ title: `${ENV_LABEL[env]} environment bundle`, value: lines || "# No secrets in this environment yet" });
+        setIssued({ title: "Lease issued", subtitle: `${ENV_LABEL[env]} environment bundle`, rows: credentialRows({ secrets: res.bundle }) });
         notify("ok", "Environment bundle issued.");
       }
       await queryClient.invalidateQueries({ queryKey: ["leases", activeProject.id] });
@@ -121,7 +114,7 @@ export function IssueLeaseDialog({ open, onClose, initialTargetId }: { open: boo
         <Modal.Container size="md">
           <Modal.Dialog aria-label="Issue a lease" className="font-console">
             {issued ? (
-              <Shown issued={issued} onCopy={copyText} onDone={close} />
+              <ShownOnce credential={issued} onDone={close} />
             ) : (
               <form onSubmit={(e) => { e.preventDefault(); void submit(); }}>
                 <Modal.Header className="flex flex-col items-start gap-1">
@@ -164,7 +157,15 @@ export function IssueLeaseDialog({ open, onClose, initialTargetId }: { open: boo
                           {blocked && (
                             <p className="flex items-start gap-2 pt-1 text-xs text-brand-amber">
                               <ShieldAlert className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
-                              <span>{blocked} {role === "DEVELOPER" && <Link href={sectionHref("jit")} onClick={close} className="underline">Request access</Link>}</span>
+                              <span>
+                                {blocked}{" "}
+                                {choice.kind === "scope" && (
+                                  <button type="button" className="font-medium underline" onClick={() => {
+                                    close();
+                                    openRequestAccess({ environment: env, databaseTargetId: target?.id, scope: choice.scope, ttlSeconds: length, leaseType: "POSTGRES_DYNAMIC" });
+                                  }}>Request it instead</button>
+                                )}
+                              </span>
                             </p>
                           )}
                         </div>
@@ -208,32 +209,3 @@ export function IssueLeaseDialog({ open, onClose, initialTargetId }: { open: boo
   );
 }
 
-function Shown({ issued, onCopy, onDone }: { issued: Issued; onCopy: (v: string, label?: string) => void; onDone: () => void }) {
-  return (
-    <>
-      <Modal.Header className="flex flex-col items-start gap-1">
-        <Modal.Heading className="flex items-center gap-2 text-[15px] font-semibold">
-          <span className="grid h-5 w-5 place-items-center rounded-full bg-[var(--al-green)]/15 text-[var(--al-green)]"><Check className="h-3 w-3" strokeWidth={3} /></span>
-          Lease issued
-        </Modal.Heading>
-        <p className="text-[13px] text-console-ink-3">{issued.title}. Copy it now: it is shown once and stops working when the lease ends.</p>
-      </Modal.Header>
-      <Modal.Body className="space-y-3 py-4 text-[13px]">
-        {[{ label: "Connection", value: issued.value }, ...(issued.secondary ? [issued.secondary] : [])].map((row) => (
-          <div key={row.label}>
-            <div className="mb-1.5 flex items-center justify-between">
-              <span className="text-console-ink-2">{row.label}</span>
-              <button type="button" onClick={() => onCopy(row.value, row.label)} className="flex items-center gap-1.5 text-xs text-[var(--al-accent)] hover:underline">
-                <Copy className="h-3 w-3" aria-hidden />Copy
-              </button>
-            </div>
-            <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-lg border border-console-line-strong bg-black/30 px-3 py-2.5 font-console-mono text-xs text-console-ink">{row.value}</pre>
-          </div>
-        ))}
-      </Modal.Body>
-      <Modal.Footer className="flex justify-end">
-        <Button variant="primary" size="sm" onPress={onDone}>Done</Button>
-      </Modal.Footer>
-    </>
-  );
-}

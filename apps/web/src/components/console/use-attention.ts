@@ -1,14 +1,14 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import type { EnvironmentName, LeaseScope } from "@aegislease/shared";
 import { apiFetch } from "@/lib/api";
 import { syncServerClock } from "@/lib/server-clock";
-import type { AccessRequestRecord, CanaryRecord, LeaseRecord } from "@/components/dashboard/types";
+import type { ConsoleSection, LeaseRecord } from "@/components/dashboard/types";
 import { useConsole } from "./console-context";
 
 const REFRESH_MS = 30_000;
 const LEASES_REFRESH_MS = 15_000;
-const RECENT_TRIP_MS = 7 * 24 * 3600_000;
 
 /** Leases for the selected project, newest first. Shared by every console view. */
 export function useProjectLeases() {
@@ -26,80 +26,106 @@ export function useProjectLeases() {
   });
 }
 
+type Person = { id: string; email: string; name: string };
+interface RequestSummary {
+  id: string; environment: EnvironmentName; leaseType: "POSTGRES_DYNAMIC" | "STATIC_ENV_BUNDLE"; scope: LeaseScope;
+  requestedTtlSeconds: number; databaseTargetId?: string | null; reason?: string; requestedBy?: Person;
+  approvedTtlSeconds?: number | null; reviewedBy?: Person | null; reviewNote?: string | null; expiresAt?: string | null;
+}
+/** One entry from GET /api/projects/:projectId/inbox. */
+export type InboxApiItem = { id: string; severity: "critical" | "review" | "warning" | "info"; at: string | null } & (
+  | { kind: "canary_trip"; canary: { id: string; keyName: string; environment: EnvironmentName; triggeredCount: number; lastAttackerIp: string | null; autoKillSwitch: boolean } }
+  | { kind: "access_request"; reviewable: boolean; mine: boolean; request: RequestSummary }
+  | { kind: "ready_to_claim"; request: RequestSummary }
+  | { kind: "unconfirmed_revocation"; lease: { id: string; pgRoleName: string | null; issuedTo: string; environment: EnvironmentName; databaseTarget: { id: string; name: string } | null } }
+  | { kind: "webhook_failing"; webhook: { id: string; url: string }; failedDeliveries: number; retrying: number; lastStatusCode: number | null; lastError: string | null }
+  | { kind: "proxy_limit"; lease: { id: string; issuedTo: string; expiresAt: string | null }; usedRequests: number; maxRequests: number; spentUsd: number; spendCapUsd: number }
+  | { kind: "secret_drift"; driftCount: number; missing: Record<EnvironmentName, number> }
+);
+
+export function useInbox() {
+  const { activeProject } = useConsole();
+  return useQuery({
+    queryKey: ["inbox", activeProject?.id],
+    enabled: Boolean(activeProject),
+    refetchInterval: REFRESH_MS,
+    queryFn: () => apiFetch<{ items: InboxApiItem[]; canReview: boolean }>(`/api/projects/${activeProject!.id}/inbox`),
+  });
+}
+
 export interface AttentionItem {
   id: string;
-  kind: "review" | "canary" | "cleanup";
-  severity: "critical" | "warning" | "review";
+  kind: InboxApiItem["kind"];
+  severity: InboxApiItem["severity"];
   title: string;
   detail: string;
   at: string | null;
-  request?: AccessRequestRecord;
+  /** Where to look closer. */
+  section?: ConsoleSection;
+  /** Present when the viewer can approve or deny. */
+  request?: RequestSummary;
+  /** Present when the viewer can collect an approved credential. */
+  claim?: RequestSummary;
+  /** Present for an unconfirmed revocation the viewer can retry. */
+  leaseId?: string;
+}
+
+const accessText = (r: RequestSummary) =>
+  r.leaseType === "STATIC_ENV_BUNDLE" ? "Environment bundle" : r.scope === "READ_WRITE" ? "Read & write" : "Read only";
+const minutes = (s: number) => (s < 3600 ? `${Math.round(s / 60)} min` : `${+(s / 3600).toFixed(1)} h`);
+const host = (url: string) => { try { return new URL(url).host; } catch { return url; } };
+
+function describe(i: InboxApiItem): AttentionItem {
+  const base = { id: i.id, kind: i.kind, severity: i.severity, at: i.at };
+  switch (i.kind) {
+    case "canary_trip":
+      return { ...base, section: "canaries", title: `Canary key used in ${i.canary.environment}`,
+        detail: `${i.canary.keyName}${i.canary.lastAttackerIp ? ` from ${i.canary.lastAttackerIp}` : ""}${i.canary.autoKillSwitch ? " · kill switch ran" : ""}` };
+    case "access_request": {
+      const r = i.request;
+      return { ...base, section: "jit", request: i.reviewable ? r : undefined,
+        title: i.mine ? "Your access request is waiting for review" : `${r.requestedBy?.name ?? "Someone"} is requesting access`,
+        detail: `${accessText(r)} in ${r.environment} · ${minutes(r.requestedTtlSeconds)}` };
+    }
+    case "ready_to_claim": {
+      const r = i.request;
+      const shorter = r.approvedTtlSeconds && r.approvedTtlSeconds < r.requestedTtlSeconds ? ` (you asked for ${minutes(r.requestedTtlSeconds)})` : "";
+      return { ...base, section: "jit", claim: r, title: "Your access request was approved",
+        detail: `${accessText(r)} in ${r.environment} · ${minutes(r.approvedTtlSeconds ?? r.requestedTtlSeconds)}${shorter}${r.reviewedBy ? ` · by ${r.reviewedBy.name}` : ""}` };
+    }
+    case "unconfirmed_revocation":
+      return { ...base, section: "leases", leaseId: i.lease.id, title: "Revocation not confirmed yet",
+        detail: `${i.lease.pgRoleName ?? i.lease.id} on ${i.lease.databaseTarget?.name ?? i.lease.environment} · the database hasn't confirmed the login is gone` };
+    case "webhook_failing":
+      return { ...base, section: "webhooks", title: "Webhook deliveries are failing",
+        detail: `${host(i.webhook.url)} · ${i.failedDeliveries} gave up in the last day${i.lastStatusCode ? ` (HTTP ${i.lastStatusCode})` : ""}` };
+    case "proxy_limit": {
+      const bySpend = i.spendCapUsd > 0 && i.spentUsd / i.spendCapUsd >= i.usedRequests / Math.max(1, i.maxRequests);
+      return { ...base, section: "proxy", title: "Agent proxy is close to its limit",
+        detail: `${i.lease.issuedTo} · ${bySpend ? `$${i.spentUsd.toFixed(2)} of $${i.spendCapUsd.toFixed(2)} estimated` : `${i.usedRequests} of ${i.maxRequests} requests`}` };
+    }
+    case "secret_drift":
+      return { ...base, section: "drift", title: `${i.driftCount} secret${i.driftCount === 1 ? " is" : "s are"} missing in some environments`,
+        detail: (["prod", "staging", "dev"] as const).filter((e) => i.missing[e]).map((e) => `${i.missing[e]} missing in ${e}`).join(" · ") };
+  }
 }
 
 /**
- * Everything that needs a person: access requests to review, canary keys that
- * were used in the last 7 days, and revocations the database hasn't confirmed.
- * A source that fails to load is skipped, so one outage doesn't empty the Inbox.
+ * Everything that needs a person, from one server call: canary trips, access
+ * requests, approved credentials to collect, unconfirmed revocations, failing
+ * webhooks, proxy leases near their limits and secrets missing somewhere.
  */
 export function useAttention() {
-  const { activeProject, canManage, profile } = useConsole();
-  const pid = activeProject?.id;
-
-  const requests = useQuery({
-    queryKey: ["access-requests", pid],
-    enabled: Boolean(pid),
-    refetchInterval: REFRESH_MS,
-    queryFn: () => apiFetch<{ requests: AccessRequestRecord[] }>(`/api/projects/${pid}/access-requests`).then((r) => r.requests ?? []),
-  });
-  const canaries = useQuery({
-    queryKey: ["canaries", pid],
-    enabled: Boolean(pid),
-    refetchInterval: REFRESH_MS,
-    queryFn: () => apiFetch<{ canaries: CanaryRecord[] }>(`/api/projects/${pid}/canaries`).then((r) => r.canaries ?? []),
-  });
-  const leases = useProjectLeases();
-
-  const now = Date.now();
-  const items: AttentionItem[] = [];
-
-  for (const c of canaries.data ?? []) {
-    if (!c.triggeredCount || !c.lastTriggeredAt || now - Date.parse(c.lastTriggeredAt) > RECENT_TRIP_MS) continue;
-    items.push({
-      id: `canary-${c.id}`, kind: "canary", severity: "critical",
-      title: `Canary key used in ${c.environment.name}`,
-      detail: `${c.keyName}${c.lastAttackerIp ? ` from ${c.lastAttackerIp}` : ""}`,
-      at: c.lastTriggeredAt,
-    });
-  }
-  for (const r of requests.data ?? []) {
-    if (r.status !== "PENDING") continue;
-    const mine = r.requestedBy.id === profile.id;
-    items.push({
-      id: `request-${r.id}`, kind: "review", severity: "review",
-      title: mine ? "Your access request is waiting for review" : `${r.requestedBy.name} is requesting access`,
-      detail: `${r.scope === "READ_WRITE" ? "Read & write" : "Read only"} in ${r.environmentName} · ${Math.round(r.requestedTtlSeconds / 60)} min`,
-      at: r.createdAt,
-      request: canManage && !mine ? r : undefined,
-    });
-  }
-  for (const l of leases.data ?? []) {
-    if (l.verification?.state !== "PENDING") continue;
-    items.push({
-      id: `cleanup-${l.id}`, kind: "cleanup", severity: "warning",
-      title: "Revocation not confirmed yet",
-      detail: `${l.pgRoleName ?? l.id} in ${l.environment.name} · the database hasn't confirmed the login is gone`,
-      at: l.verification.lastAttemptAt ?? l.verification.requestedAt,
-    });
-  }
-
-  const order = { critical: 0, review: 1, warning: 2 } as const;
-  items.sort((a, b) => order[a.severity] - order[b.severity] || Date.parse(b.at ?? "0") - Date.parse(a.at ?? "0"));
-
+  const inbox = useInbox();
+  const items = (inbox.data?.items ?? []).map(describe);
   return {
     items,
-    pendingReviews: items.filter((i) => i.kind === "review" && i.request).length,
-    recentTrips: items.filter((i) => i.kind === "canary").length,
-    isLoading: requests.isLoading || canaries.isLoading || leases.isLoading,
+    /** Items that ask for action. Drift is informational and not counted. */
+    actionable: items.filter((i) => i.severity !== "info"),
+    pendingReviews: items.filter((i) => i.kind === "access_request" && i.request).length,
+    recentTrips: items.filter((i) => i.kind === "canary_trip").length,
+    isLoading: inbox.isLoading,
+    isError: inbox.isError,
   };
 }
 

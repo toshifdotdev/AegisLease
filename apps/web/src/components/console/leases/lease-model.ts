@@ -48,7 +48,9 @@ export function accessLabel(l: Pick<LeaseRecord, "scope" | "grantedRole">) {
 export type IdentityKind = "agent" | "ci" | "query" | "person" | "other";
 /** Who holds the lease, from the issuedTo label the API records. */
 export function identity(issuedTo: string): { kind: IdentityKind; name: string } {
-  const m = /^(agent|ci|query|sandbox-visitor):(.*)$/.exec(issuedTo);
+  const m = /^(agent|ci|query|jit|sandbox-visitor):(.*)$/.exec(issuedTo);
+  // jit: leases come from an approved access request and belong to that person.
+  if (m?.[1] === "jit") return { kind: "person", name: m[2] || issuedTo };
   if (m) return { kind: m[1] === "sandbox-visitor" ? "other" : (m[1] as IdentityKind), name: m[2] || issuedTo };
   if (issuedTo.includes("@")) return { kind: "person", name: issuedTo };
   return { kind: "other", name: issuedTo };

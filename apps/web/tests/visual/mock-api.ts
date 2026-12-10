@@ -75,6 +75,38 @@ const canaries = [{
   createdAt: at(-86400 * 20), environment: { name: "staging" },
 }];
 
+const person = (id: string, name: string, email: string) => ({ id, name, email });
+const inboxItems = [
+  { id: "canary:can_stripe", kind: "canary_trip", severity: "critical", at: at(-2280),
+    canary: { id: "can_stripe", keyName: "STRIPE_SECRET_KEY_LEGACY", environment: "staging", triggeredCount: 1, lastAttackerIp: "185.220.101.47", autoKillSwitch: false } },
+  { id: "request:req_inc2304", kind: "access_request", severity: "review", at: at(-360), reviewable: true, mine: false,
+    request: { id: "req_inc2304", environment: "prod", leaseType: "POSTGRES_DYNAMIC", scope: "READ_WRITE", requestedTtlSeconds: 1800,
+      databaseTargetId: "tgt_prod_primary", reason: "INC-2304: reconcile failed payout batch", requestedBy: person("usr_marcus", "Marcus Lee", "marcus.lee@kestrel.systems") } },
+  { id: "cleanup:lse_0d4c12", kind: "unconfirmed_revocation", severity: "warning", at: at(-60),
+    lease: { id: "lse_0d4c12", pgRoleName: "lease_0d4c12", issuedTo: "marcus.lee@kestrel.systems", environment: "prod", databaseTarget: { id: "tgt_prod_primary", name: "payments-prod-primary" } } },
+  { id: "drift", kind: "secret_drift", severity: "info", at: null, driftCount: 3, missing: { prod: 2, staging: 1, dev: 0 } },
+];
+/** An approved request waiting for Clara to collect it. Tests opt in with mockApi({ readyToClaim: true }). */
+export const READY_TO_CLAIM = {
+  id: "claim:req_clara01", kind: "ready_to_claim", severity: "review", at: at(-120),
+  request: { id: "req_clara01", environment: "prod", leaseType: "POSTGRES_DYNAMIC", scope: "READ_WRITE", requestedTtlSeconds: 3600,
+    approvedTtlSeconds: 900, reviewedBy: person("usr_amara", "Amara Osei", "amara.osei@kestrel.systems"), reviewNote: null, expiresAt: at(840) },
+};
+
+const killPreview = {
+  projectId: project.id, total: 8, holderCount: 7, canRun: true,
+  byEnvironment: { prod: { database: 5, bundle: 0, proxy: 0 }, staging: { database: 1, bundle: 0, proxy: 0 }, dev: { database: 2, bundle: 0, proxy: 0 } },
+  holders: [
+    { holder: "agent:support-triage", database: 1, bundle: 0, proxy: 0, total: 1 },
+    { holder: "agent:revenue-analyst", database: 1, bundle: 0, proxy: 0, total: 1 },
+    { holder: "clara@kestrel.systems", database: 1, bundle: 0, proxy: 0, total: 1 },
+    { holder: "marcus.lee@kestrel.systems", database: 1, bundle: 0, proxy: 0, total: 1 },
+    { holder: "ci:deploy-api", database: 1, bundle: 0, proxy: 0, total: 1 },
+    { holder: "amara.osei@kestrel.systems", database: 1, bundle: 0, proxy: 0, total: 1 },
+    { holder: "agent:schema-review", database: 1, bundle: 0, proxy: 0, total: 1 },
+  ],
+};
+
 // Path → JSON body. Anything unlisted answers 503, the same as an unreachable
 // API, which every view already handles (an empty 200 crashes some of them).
 const routes: Array<[string, RegExp, unknown]> = [
@@ -94,12 +126,19 @@ const routes: Array<[string, RegExp, unknown]> = [
   ["POST", /^\/api\/leases\/[^/]+\/renew$/, { remainingSeconds: 1800 }],
   ["PUT", /^\/api\/projects\/[^/]+\/db-targets\/[^/]+\/roles$/, { roles: [] }],
   ["POST", /^\/api\/projects\/[^/]+\/kill-switch$/, { revokedCount: 5 }],
+  ["GET", /^\/api\/projects\/[^/]+\/kill-switch\/preview$/, killPreview],
+  ["POST", /^\/api\/access-requests$/, { id: "req_new001", status: "PENDING" }],
+  ["POST", /^\/api\/access-requests\/[^/]+\/claim$/, {
+    leaseType: "POSTGRES_DYNAMIC", leaseId: "lse_jit001",
+    credentials: { connectionUrl: "postgresql://lease_jit00001:Jt7-test-only@db.kestrel.internal:5432/payments", username: "lease_jit00001", ttlSeconds: 900 },
+  }],
 ];
 
 export interface ApiCall { method: string; path: string; body: unknown }
 
 /** Mocks the API. Returns the list of non-GET calls so tests can assert on them. */
-export async function mockApi(page: Page, { signedIn }: { signedIn: boolean }) {
+export async function mockApi(page: Page, { signedIn, readyToClaim = false }: { signedIn: boolean; readyToClaim?: boolean }) {
+  const inbox = { projectId: project.id, canReview: true, serverTime: NOW.toISOString(), items: readyToClaim ? [...inboxItems.slice(0, 2), READY_TO_CLAIM, ...inboxItems.slice(2)] : inboxItems };
   const calls: ApiCall[] = [];
   await page.clock.setFixedTime(NOW);
   if (signedIn) {
@@ -115,6 +154,7 @@ export async function mockApi(page: Page, { signedIn }: { signedIn: boolean }) {
     if (method === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
     if (!signedIn && pathname === "/api/auth/me") return route.fulfill({ status: 401, headers: cors, json: { message: "Unauthorized" } });
     if (method !== "GET") calls.push({ method, path: pathname, body: req.postDataJSON() });
+    if (method === "GET" && /^\/api\/projects\/[^/]+\/inbox$/.test(pathname)) return route.fulfill({ status: 200, headers: cors, json: inbox });
     const hit = routes.find(([m, re]) => m === method && re.test(pathname));
     if (!hit) return route.fulfill({ status: 503, headers: cors, json: { message: "Service unavailable in visual tests" } });
     return route.fulfill({ status: 200, headers: cors, json: hit[2] });

@@ -15,7 +15,8 @@ const ENVS: Array<[EnvironmentName, string, string]> = [["prod", "Production", "
 export function Topbar({ onOpenMobileNav }: { onOpenMobileNav: () => void }) {
   const section = SECTIONS[sectionFromPath(usePathname())];
   const { activeProject, setOverlay } = useConsole();
-  const { items } = useAttention();
+  // Informational items (such as drift) are listed in the Inbox but not counted.
+  const { actionable: items } = useAttention();
 
   const showEnv = section.usesEnvironment && !!activeProject;
 

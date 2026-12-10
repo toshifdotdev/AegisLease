@@ -1,10 +1,12 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Command } from "cmdk";
-import { Building2, FolderPlus, Inbox, Layers, LogOut, PanelLeft, Search } from "lucide-react";
+import { Building2, FolderPlus, Inbox, KeyRound, Layers, LogOut, PanelLeft, Search } from "lucide-react";
 import type { EnvironmentName } from "@aegislease/shared";
 import { KillSwitchMark } from "@/components/brand/kill-switch-mark";
+import { parseAccessIntent } from "./access/intent";
 import { useConsole } from "./console-context";
 import { NAV, SECTIONS, sectionHref } from "./sections";
 
@@ -16,8 +18,12 @@ const group = "px-1.5 pb-1 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]
 /** ⌘K: jump to any page, switch project or environment, and run common actions. */
 export function CommandMenu({ onToggleSidebar }: { onToggleSidebar: () => void }) {
   const router = useRouter();
-  const { overlay, setOverlay, projects, activeProject, setProjectId, setEnv, canManage, signOut } = useConsole();
+  const { overlay, setOverlay, projects, activeProject, setProjectId, setEnv, canManage, signOut, openRequestAccess } = useConsole();
   const run = (fn: () => void) => () => { setOverlay(null); fn(); };
+  const [search, setSearch] = useState("");
+  useEffect(() => { if (overlay !== "palette") setSearch(""); }, [overlay]);
+  // "read-only prod replica 30m" becomes a pre-filled access request.
+  const intent = activeProject ? parseAccessIntent(search, activeProject.databaseTargets ?? []) : null;
 
   return (
     <Command.Dialog
@@ -30,11 +36,21 @@ export function CommandMenu({ onToggleSidebar }: { onToggleSidebar: () => void }
     >
       <div className="flex h-12 items-center gap-3 border-b border-console-line px-4">
         <Search className="h-4 w-4 text-console-ink-3" aria-hidden />
-        <Command.Input placeholder="Search pages and actions…" className="flex-1 bg-transparent text-sm outline-none placeholder:text-console-ink-3" />
+        <Command.Input value={search} onValueChange={setSearch} placeholder="Search, or type a request like “read-only prod replica 30m”" className="flex-1 bg-transparent text-sm outline-none placeholder:text-console-ink-3" />
         <kbd className="rounded border border-console-line-strong px-1.5 text-[11px] text-console-ink-3">esc</kbd>
       </div>
       <Command.List className="max-h-[min(440px,60vh)] overflow-y-auto pb-2">
-        <Command.Empty className="py-10 text-center text-console-ink-3">No pages or actions match.</Command.Empty>
+        {!intent && <Command.Empty className="py-10 text-center text-console-ink-3">No pages or actions match.</Command.Empty>}
+
+        {intent && (
+          <Command.Group heading="Request access" className={group} forceMount>
+            <Command.Item forceMount value={`request-intent ${search}`} onSelect={run(() => openRequestAccess(intent))} className={item}>
+              <KeyRound className="h-4 w-4 text-[var(--al-accent)]" aria-hidden />
+              <span className="min-w-0 flex-1 truncate">Request {intent.summary.charAt(0).toLowerCase()}{intent.summary.slice(1)}</span>
+              <kbd className="text-[11px] text-console-ink-3">↵</kbd>
+            </Command.Item>
+          </Command.Group>
+        )}
 
         <Command.Group heading="Go to" className={group}>
           {NAV.flatMap((g) => g.items).map((id) => {
@@ -51,6 +67,11 @@ export function CommandMenu({ onToggleSidebar }: { onToggleSidebar: () => void }
           <Command.Item value="open inbox notifications" onSelect={run(() => setOverlay("inbox"))} className={item}>
             <Inbox className="h-4 w-4 text-console-ink-3" aria-hidden />Open Inbox
           </Command.Item>
+          {activeProject && (
+            <Command.Item value="request access break glass jit approval" onSelect={run(() => openRequestAccess())} className={item}>
+              <KeyRound className="h-4 w-4 text-console-ink-3" aria-hidden />Request access…
+            </Command.Item>
+          )}
           {canManage && (
             <Command.Item value="create new project" onSelect={() => setOverlay("newProject")} className={item}>
               <FolderPlus className="h-4 w-4 text-console-ink-3" aria-hidden />Create project
