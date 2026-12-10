@@ -89,4 +89,22 @@ node scripts/rehearse-release-rollback.mjs
 
 The earlier Docker storage interruption and restart attempts are recorded in `f6ed07c` and `5450648`. Docker Engine 29.5.3 was responsive for the completed runs. Container, network and volume checks confirmed cleanup for both interrupted fixture projects and both completed projects.
 
-The standard Dockerfile’s fresh `npm ci --omit=dev` runtime build remains unverified. The passing rehearsal used the cached, pruned production dependency layer. Dodo test-mode behavior, GitHub-hosted Action behavior and registry distribution remain open as described above. The next step is to review the local checkpoint and run a clean build of the archived candidate before proceeding to hosted verification.
+The suite and rollback transcript hashes were rechecked against `df18ba2` and matched. This was a review of recorded local evidence.
+
+## Deferred release checks
+
+| Check | Evidence to record |
+|---|---|
+| Standard Dockerfile from a clean archive | Extract a fresh `git archive` of `cbc5f6692299b738c1a448b710bfd59865d5b4d1`. In the extracted directory, run `docker build --no-cache --pull=false -f apps/api/Dockerfile -t aegislease-api:cbc5f66 .`. Capture the fresh `npm ci --omit=dev` result, image ID and startup smoke test. The verified local runtime used a cached, pruned dependency layer. |
+| Dodo test mode | Record checkout and portal redirects, product mapping, signed delivery and retries, and the event that restores entitlement after cancellation. Compare the provider subscription and resulting workspace entitlement at each transition. |
+| GitHub-hosted Action | Run the Action from a separate synthetic consumer repository on a hosted runner. Record checkout, Node setup, masking, API reachability and the PostgreSQL grant and revoke results. |
+| Registry distribution | Decide which packages to publish and how to handle private workspace dependencies. Verify packaged entry points and transitive dependencies in a clean consumer before authorizing publication. |
+| Integrated Frankfurt staging run | Use an isolated staging fixture. Record the candidate commit and image ID, migration path and schema parity, and an end-to-end workspace and PostgreSQL grant, connect, revoke and disconnect run. Retain the outcome and teardown evidence. The competitor draft reports that an earlier separate rehearsal finished. Its result and deletion evidence were unavailable in this checkout, so the integrated candidate run remains open. |
+
+## Production migration and rollback decisions
+
+The tracked Compose and Helm migration jobs currently run `prisma db push`. The local evidence used `prisma migrate deploy`. Before authorizing a rollout, decide which deployment migration path to use and verify it on a disposable restored copy with representative migration history. Reconcile installations that previously used `db push` before adopting tracked migrations. [Launch checklist](LAUNCH_CHECKLIST.md) · [Commercial audit](COMMERCIAL_AUDIT.md)
+
+Migration `20261209000000_database_target_environment` leaves existing customer PostgreSQL targets unassigned. Inventory targets and outstanding grants before rollout, pause issuance through the mixed-version window, and have workspace admins explicitly assign each verified target to `dev`, `staging`, or `prod`. New issuance requires a matching environment and returns `409 DB_TARGET_UNASSIGNED` for an unassigned target. Delivered credentials remain usable until expiry, revocation, or an existing heartbeat timeout. Renewal, heartbeat and unclaimed JIT credentials are blocked while the target is unassigned or mismatched. Revocation, expiry cleanup, connector rotation, inventory and disconnect stay available. [Assignment procedure](COMMERCIAL_AUDIT.md#item-3-operator-configuration-and-remaining-review)
+
+The rehearsal verified application-only rollback from `cbc5f66` to `88a69f9` against the migrated data. `821e454` failed to read the new audit enum and requires a matching pre-migration backup restored to a separate vault. Keep the upgraded database and reconcile post-backup writes and actual PostgreSQL roles and sessions before reopening access. Decide who owns target assignments, the issuance pause and recovery reconciliation before rollout. [Recovery procedure](RECOVERY.md#roll-back-application-code-across-the-target-environment-migration)

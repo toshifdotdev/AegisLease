@@ -1,16 +1,16 @@
-# ──────────────────────────────────────────────────────────────────────────────
-# AegisLease — production stack
+# â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+# AegisLease â€” production stack
 #   cp .env.example .env   (fill in real secrets first)
 #   docker compose -f docker-compose.prod.yml up --build
 #
 # Services:
-#   aegis-vault-db     PostgreSQL 16 — tenants, encrypted secrets, audit chain
-#   aegis-sandbox-db   PostgreSQL 16 — target for ephemeral dynamic lease roles
-#   aegis-redis        Redis 7       — rate limiting, burn links, proxy firewall, reaper
+#   aegis-vault-db     PostgreSQL 16 â€” tenants, encrypted secrets, audit chain
+#   aegis-sandbox-db   PostgreSQL 16 â€” target for ephemeral dynamic lease roles
+#   aegis-redis        Redis 7       â€” rate limiting, burn links, proxy firewall, reaper
 #   aegis-api-migrate  one-shot Prisma schema push against the Vault DB
 #   aegis-api          hardened Express API (:4000) with /api/health healthcheck
 #   aegis-web          Next.js dashboard (:3000) with healthcheck
-# ──────────────────────────────────────────────────────────────────────────────
+# â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 name: aegislease-prod
 
 services:

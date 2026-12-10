@@ -9,6 +9,7 @@ import type {
 } from "@aegislease/shared";
 
 export type ConsoleSection =
+  | "overview"
   | "vault"
   | "drift"
   | "leases"
@@ -109,7 +110,13 @@ export interface LeaseRecord {
   id: string;
   type: "POSTGRES_DYNAMIC" | "STATIC_ENV_BUNDLE" | "SCOPED_PROXY";
   scope: LeaseScope;
-  status: "ACTIVE" | "EXPIRED" | "REVOKED";
+  status: "PROVISIONING" | "ACTIVE" | "EXPIRING" | "REVOKING" | "EXPIRED" | "REVOKED";
+  verification?: {
+    state: "NOT_REQUESTED" | "PENDING" | "CONFIRMED" | "UNKNOWN";
+    requestedAt: string | null;
+    lastAttemptAt: string | null;
+    verifiedAt: string | null;
+  } | null;
   pgRoleName: string | null;
   issuedTo: string;
   agentIdentityId: string | null;
