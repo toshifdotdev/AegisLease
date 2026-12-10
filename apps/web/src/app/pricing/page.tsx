@@ -37,7 +37,7 @@ const TIERS: Array<{
       `${PLAN_QUOTAS.WARD.maxProjects} encrypted projects (${PLAN_QUOTAS.WARD.maxSecretsPerProject} secrets/project)`,
       `${PLAN_QUOTAS.WARD.maxDbTargets} dynamic PostgreSQL targets (up to 4h TTL)`,
       `Up to ${PLAN_QUOTAS.WARD.maxSeats} team RBAC seats + email invites`,
-      "AI-Agent API Proxy (RPM + micro-USD spend caps)",
+      "AI-Agent API Proxy (RPM + request quotas)",
       "MCP Agent Server + CI/CD Service Tokens",
       "Canary Honey-Secrets & Honey-Burn tripwires",
     ],
@@ -127,7 +127,7 @@ const MATRIX_ROWS: Array<{
     citadel: true,
   },
   {
-    feature: "AI-Agent Proxy Firewall + Micro-USD Caps",
+    feature: "AI-Agent Proxy Firewall + Request Quotas",
     spark: false,
     ward: true,
     shield: true,
@@ -191,8 +191,12 @@ const FAQS = [
     a: "The repository includes Docker Compose and Helm manifests and supports AWS KMS or Vault Transit. Validate migrations, failure recovery and network isolation in your own staging environment before routing production traffic.",
   },
   {
-    q: "How do micro-USD AI spend caps work without inspecting prompt contents?",
-    a: "Each scoped proxy lease stores an estimated cost-per-request and total budget in micro-USD inside Redis. A single-threaded Lua script checks and increments projected spend atomically before forwarding the upstream call, blocking runaway agent loops with 429 SPEND_CAP_EXCEEDED.",
+    q: "Can the hosted service reach a database inside our private network?",
+    a: "Not on its own yet. Hosted AegisLease connects directly, so the database needs a reachable endpoint with an IP allowlist (Neon, Supabase and RDS all support this), and we add each database during onboarding. An outbound-only connector that runs inside your network is planned before self-serve sign-up. Self-hosted deployments already run next to your databases.",
+  },
+  {
+    q: "How do AI proxy limits work without inspecting prompt contents?",
+    a: "Each scoped proxy lease carries a request quota, an optional per-minute rate and an optional estimated spend limit (requests × the price per call you set). One Redis Lua script checks all of them atomically before forwarding a call and answers 429 once a limit is reached, which stops runaway agent loops. The spend figure is an estimate, not billed token usage.",
   },
 ];
 

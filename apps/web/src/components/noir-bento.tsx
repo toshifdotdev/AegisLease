@@ -189,7 +189,7 @@ export function NoirArchitectureBento() {
         </div>
       </SpotlightCard>
 
-      {/* BENTO 3 (5 Cols): AI-Agent Firewall Proxy with Micro-USD Spend Caps */}
+      {/* BENTO 3 (5 Cols): AI-Agent Firewall Proxy with request quotas */}
       <SpotlightCard
         glowColor="rgba(255, 255, 255, 0.08)"
         className="specular-card rounded-2xl border border-white/10 p-6 sm:p-8 lg:col-span-5"
@@ -202,12 +202,12 @@ export function NoirArchitectureBento() {
             </span>
 
             <h3 className="mt-4 text-xl font-semibold tracking-tight text-white">
-              Micro-USD spend caps &amp; SSE streaming without raw keys.
+              Request quotas &amp; SSE streaming without raw keys.
             </h3>
             <p className="mt-2 text-xs leading-relaxed text-neutral-400 sm:text-sm sm:leading-5">
               Issue autonomous agents an{" "}
               <code className="font-mono text-neutral-200">lse_pxy_</code> handle
-              locked by HTTP verb, URL prefix, RPM, and dollar budget in atomic
+              locked by HTTP verb, URL prefix, RPM, and request quota in atomic
               Redis Lua while real upstream API keys remain sealed in vault RAM.
             </p>
           </div>
@@ -229,7 +229,7 @@ export function NoirArchitectureBento() {
 
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
               <div className="text-[11px] text-neutral-400">
-                Budget:{" "}
+                Est. spend:{" "}
                 <strong className="text-white">
                   ${(spentCents / 100).toFixed(2)} / $5.00
                 </strong>{" "}

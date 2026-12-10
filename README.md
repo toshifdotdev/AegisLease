@@ -28,23 +28,25 @@ AegisLease replaces both with **leased, least-privilege, provably dying credenti
 - Every secret is encrypted with **two-layer AES-256-GCM envelope encryption** — a unique 256-bit DEK per secret version, wrapped by a versioned Master KEK. KEK rotation re-wraps DEKs only and **never decrypts a single secret value**.
 - If anything is suspicious, one call to the **Emergency Kill Switch** (or one hit on a **Canary Tripwire**) terminates every active Postgres backend and proxy token for the project in milliseconds.
 
-## Capabilities vs. the field
+## How it compares
 
-| Capability | AegisLease | Doppler | Infisical | StrongDM | HashiCorp Vault |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| Encrypted secret versioning + rollback | ✅ | ✅ | ✅ | ❌ | ✅ |
-| `.env` bulk import / export | ✅ | ✅ | ✅ | ❌ | partial |
-| **Zero-re-encryption Master KEK rotation** | ✅ | ❌ | ❌ | ❌ | partial (re-keys) |
-| **Ephemeral per-request PostgreSQL roles** (`VALID UNTIL`, advisory-locked DDL) | ✅ | ❌ | ❌ | ✅ | partial (dynamic DB plugin) |
-| **Heartbeat Dead-Man's Switch** (laptop died → role dies) | ✅ | ❌ | ❌ | ❌ | ❌ |
-| **Scoped AI-agent API proxy firewall** (method/path/RPM/quota in Redis Lua) | ✅ | ❌ | ❌ | ❌ | ❌ |
-| **Burn-after-reading links** (atomic `GETDEL`, bot-safe `/meta` preview) | ✅ | ❌ | ✅ | ❌ | ❌ |
-| **Canary tripwires → auto Kill Switch** | ✅ | ❌ | ❌ | ❌ | ❌ |
-| **JIT break-glass** with admin approval + one-time claim | ✅ | ❌ | partial | ✅ | ✅ |
-| Tamper-evident SHA-256 audit chain + live SSE | ✅ | partial | partial | ✅ | ✅ (Enterprise) |
-| Environment-locked CI service tokens (`agl_st_...`) | ✅ | ✅ | ✅ | ✅ | partial |
-| CLI RAM-only injection + `[REDACTED:AEGIS]` stdout scrubbing | ✅ | partial | partial | ❌ | partial |
-| Cross-environment drift matrix (metadata-only, READER-safe) | ✅ | partial | ✅ | ❌ | ❌ |
+Checked against public documentation in December 2026. Every cell, with its source, is in [docs/MARKET_RESEARCH.md §2](docs/MARKET_RESEARCH.md#2-capability-matrix). ✅ documented · partial = documented with a real limit · ❌ not offered · — outside the product's category · ? not established in the sources we reviewed.
+
+| What you need | AegisLease | Infisical | Doppler | HashiCorp Vault | Teleport | StrongDM |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| Team secrets with history and rollback | ✅ | ✅ | ✅ | ✅ | — | — |
+| Short-lived PostgreSQL logins for people and jobs | ✅ built-in scopes or approved existing roles | ✅ | partial (Enterprise, cloud IAM) | ✅ | ✅ | ✅ |
+| The database confirms access ended, including open sessions | ✅ NOLOGIN, terminate, verify | partial (PAM ends at disconnect; lease revocation SQL is user-written) | ? | partial (user-written revocation SQL) | ✅ through its proxy | ? |
+| An agent reads a database without the credential entering the model's context | ✅ `aegis_query`, read-only | ✅ | ❌ | ❌ | ✅ | partial |
+| An agent calls an API without seeing the key | ✅ | ✅ | ❌ | — | partial | partial |
+| Reach a database in a private network without opening it | ❌ planned connector ([decision](docs/decisions/0001-private-network-connector.md)) | ✅ | partial | partial (self-host inside the network) | ✅ | ? |
+| Request and approve temporary access | partial (one approver, no chat approvals) | ✅ | ? | ? | ✅ | ✅ |
+| Record what was done during database access | partial (grants and `aegis_query` statements only) | ✅ | — | ❌ | ✅ | ✅ |
+| Detect and contain a leaked credential | ✅ canary key → kill switch | partial (scanning) | ? | ? | ✅ manual lock | ? |
+| Tamper-evident audit log with SIEM export | ✅ hash chain, CEF/JSONL | ✅ | partial (3 or 90 days) | partial (no hash chain documented) | ? | ✅ |
+| Self-host | ✅ Helm | ✅ (some features paid) | partial (Enterprise) | ✅ | ✅ | ? |
+
+Where AegisLease is different: revocation the database itself confirms without a gateway in the connection path, and per-request policy checks in the agent proxy (revocation, expiry, method, path, rate and quota in one Redis Lua call). The proxy's dollar limit is an estimate (requests × your price per call), not billed token usage.
 
 ## Architecture
 

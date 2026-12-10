@@ -40,8 +40,8 @@ const PLATFORM_ITEMS = [
   },
   {
     href: "/security",
-    title: "AI Spend Firewall & MCP",
-    desc: "0.38ms Redis Lua micro-USD budgets & zero-secret agent tools",
+    title: "AI Agent Firewall & MCP",
+    desc: "0.38ms Redis Lua request quotas & zero-secret agent tools",
     icon: Cpu,
   },
   {

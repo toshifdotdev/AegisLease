@@ -2247,7 +2247,11 @@
                     },
                     "environmentName": {
                       "type": "string",
-                      "enum": ["dev", "staging", "prod"]
+                      "enum": [
+                        "dev",
+                        "staging",
+                        "prod"
+                      ]
                     },
                     "defaultSchema": {
                       "type": "string"
@@ -2275,16 +2279,23 @@
     },
     "/api/projects/{projectId}/db-targets/{targetId}/assign-environment": {
       "post": {
-        "tags": ["Leases"],
+        "tags": [
+          "Leases"
+        ],
         "summary": "Assign an unbound PostgreSQL target to an environment",
         "description": "A workspace admin chooses the environment explicitly. Repeating the same assignment succeeds. An assigned target cannot be moved by this endpoint. Assignment is required for new grants and leaves existing lease deadlines in place.",
         "parameters": [
-          { "$ref": "#/components/parameters/ProjectId" },
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          },
           {
             "name": "targetId",
             "in": "path",
             "required": true,
-            "schema": { "type": "string", "format": "uuid" }
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "requestBody": {
@@ -2293,8 +2304,19 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "properties": { "environment": { "type": "string", "enum": ["dev", "staging", "prod"] } },
-                "required": ["environment"]
+                "properties": {
+                  "environment": {
+                    "type": "string",
+                    "enum": [
+                      "dev",
+                      "staging",
+                      "prod"
+                    ]
+                  }
+                },
+                "required": [
+                  "environment"
+                ]
               }
             }
           }
@@ -2307,18 +2329,39 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "id": { "type": "string", "format": "uuid" },
-                    "environmentName": { "type": "string", "enum": ["dev", "staging", "prod"] }
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "environmentName": {
+                      "type": "string",
+                      "enum": [
+                        "dev",
+                        "staging",
+                        "prod"
+                      ]
+                    }
                   },
-                  "required": ["id", "environmentName"]
+                  "required": [
+                    "id",
+                    "environmentName"
+                  ]
                 }
               }
             }
           },
-          "400": { "$ref": "#/components/responses/ValidationError" },
-          "403": { "$ref": "#/components/responses/Forbidden" },
-          "404": { "description": "The project, target or environment was not found" },
-          "409": { "description": "The target is disconnecting or already assigned to a different environment" }
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "The project, target or environment was not found"
+          },
+          "409": {
+            "description": "The target is disconnecting or already assigned to a different environment"
+          }
         }
       }
     },
@@ -2505,11 +2548,21 @@
           "Proxy"
         ],
         "summary": "Forward a request through the policy firewall",
-        "description": "Atomic Redis Lua gate before any network I/O: kill switch → millisecond expiry → HTTP method allowlist (`403 PROXY_METHOD_FORBIDDEN`) → path prefix allowlist (`403 PROXY_PATH_FORBIDDEN`) → per-minute RPM (`429 PROXY_RATE_LIMITED`) → total quota decrement (`429 QUOTA_EXHAUSTED`). The upstream response is streamed back with `x-aegis-quota-remaining`.",
+        "description": "Atomic Redis Lua gate before any network I/O: kill switch → millisecond expiry → HTTP method allowlist (`403 PROXY_METHOD_FORBIDDEN`) → path prefix allowlist (`403 PROXY_PATH_FORBIDDEN`) → per-minute RPM (`429 PROXY_RATE_LIMITED`) → total quota decrement (`429 QUOTA_EXHAUSTED`). The upstream response is streamed back with `x-aegis-quota-remaining`. Deprecated: send the token in the X-Aegis-Proxy-Token header instead.",
         "security": [],
         "parameters": [
           {
             "$ref": "#/components/parameters/ProxyToken"
+          },
+          {
+            "name": "X-Aegis-Proxy-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^lse_pxy_[A-Za-z0-9_-]+$"
+            },
+            "description": "Preferred way to send the scoped proxy token: call /api/proxy/<upstream path> with this header. The token-in-path form below still works, answers with a Deprecation: true header, and leaves the token in access logs that record URLs."
           }
         ],
         "responses": {
@@ -2533,18 +2586,29 @@
           "429": {
             "description": "PROXY_RATE_LIMITED / QUOTA_EXHAUSTED"
           }
-        }
+        },
+        "deprecated": true
       },
       "post": {
         "tags": [
           "Proxy"
         ],
         "summary": "Forward a request through the policy firewall",
-        "description": "Atomic Redis Lua gate before any network I/O: kill switch → millisecond expiry → HTTP method allowlist (`403 PROXY_METHOD_FORBIDDEN`) → path prefix allowlist (`403 PROXY_PATH_FORBIDDEN`) → per-minute RPM (`429 PROXY_RATE_LIMITED`) → total quota decrement (`429 QUOTA_EXHAUSTED`). The upstream response is streamed back with `x-aegis-quota-remaining`.",
+        "description": "Atomic Redis Lua gate before any network I/O: kill switch → millisecond expiry → HTTP method allowlist (`403 PROXY_METHOD_FORBIDDEN`) → path prefix allowlist (`403 PROXY_PATH_FORBIDDEN`) → per-minute RPM (`429 PROXY_RATE_LIMITED`) → total quota decrement (`429 QUOTA_EXHAUSTED`). The upstream response is streamed back with `x-aegis-quota-remaining`. Deprecated: send the token in the X-Aegis-Proxy-Token header instead.",
         "security": [],
         "parameters": [
           {
             "$ref": "#/components/parameters/ProxyToken"
+          },
+          {
+            "name": "X-Aegis-Proxy-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^lse_pxy_[A-Za-z0-9_-]+$"
+            },
+            "description": "Preferred way to send the scoped proxy token: call /api/proxy/<upstream path> with this header. The token-in-path form below still works, answers with a Deprecation: true header, and leaves the token in access logs that record URLs."
           }
         ],
         "responses": {
@@ -2568,18 +2632,29 @@
           "429": {
             "description": "PROXY_RATE_LIMITED / QUOTA_EXHAUSTED"
           }
-        }
+        },
+        "deprecated": true
       },
       "put": {
         "tags": [
           "Proxy"
         ],
         "summary": "Forward a request through the policy firewall",
-        "description": "Atomic Redis Lua gate before any network I/O: kill switch → millisecond expiry → HTTP method allowlist (`403 PROXY_METHOD_FORBIDDEN`) → path prefix allowlist (`403 PROXY_PATH_FORBIDDEN`) → per-minute RPM (`429 PROXY_RATE_LIMITED`) → total quota decrement (`429 QUOTA_EXHAUSTED`). The upstream response is streamed back with `x-aegis-quota-remaining`.",
+        "description": "Atomic Redis Lua gate before any network I/O: kill switch → millisecond expiry → HTTP method allowlist (`403 PROXY_METHOD_FORBIDDEN`) → path prefix allowlist (`403 PROXY_PATH_FORBIDDEN`) → per-minute RPM (`429 PROXY_RATE_LIMITED`) → total quota decrement (`429 QUOTA_EXHAUSTED`). The upstream response is streamed back with `x-aegis-quota-remaining`. Deprecated: send the token in the X-Aegis-Proxy-Token header instead.",
         "security": [],
         "parameters": [
           {
             "$ref": "#/components/parameters/ProxyToken"
+          },
+          {
+            "name": "X-Aegis-Proxy-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^lse_pxy_[A-Za-z0-9_-]+$"
+            },
+            "description": "Preferred way to send the scoped proxy token: call /api/proxy/<upstream path> with this header. The token-in-path form below still works, answers with a Deprecation: true header, and leaves the token in access logs that record URLs."
           }
         ],
         "responses": {
@@ -2603,18 +2678,29 @@
           "429": {
             "description": "PROXY_RATE_LIMITED / QUOTA_EXHAUSTED"
           }
-        }
+        },
+        "deprecated": true
       },
       "patch": {
         "tags": [
           "Proxy"
         ],
         "summary": "Forward a request through the policy firewall",
-        "description": "Atomic Redis Lua gate before any network I/O: kill switch → millisecond expiry → HTTP method allowlist (`403 PROXY_METHOD_FORBIDDEN`) → path prefix allowlist (`403 PROXY_PATH_FORBIDDEN`) → per-minute RPM (`429 PROXY_RATE_LIMITED`) → total quota decrement (`429 QUOTA_EXHAUSTED`). The upstream response is streamed back with `x-aegis-quota-remaining`.",
+        "description": "Atomic Redis Lua gate before any network I/O: kill switch → millisecond expiry → HTTP method allowlist (`403 PROXY_METHOD_FORBIDDEN`) → path prefix allowlist (`403 PROXY_PATH_FORBIDDEN`) → per-minute RPM (`429 PROXY_RATE_LIMITED`) → total quota decrement (`429 QUOTA_EXHAUSTED`). The upstream response is streamed back with `x-aegis-quota-remaining`. Deprecated: send the token in the X-Aegis-Proxy-Token header instead.",
         "security": [],
         "parameters": [
           {
             "$ref": "#/components/parameters/ProxyToken"
+          },
+          {
+            "name": "X-Aegis-Proxy-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^lse_pxy_[A-Za-z0-9_-]+$"
+            },
+            "description": "Preferred way to send the scoped proxy token: call /api/proxy/<upstream path> with this header. The token-in-path form below still works, answers with a Deprecation: true header, and leaves the token in access logs that record URLs."
           }
         ],
         "responses": {
@@ -2638,18 +2724,29 @@
           "429": {
             "description": "PROXY_RATE_LIMITED / QUOTA_EXHAUSTED"
           }
-        }
+        },
+        "deprecated": true
       },
       "delete": {
         "tags": [
           "Proxy"
         ],
         "summary": "Forward a request through the policy firewall",
-        "description": "Atomic Redis Lua gate before any network I/O: kill switch → millisecond expiry → HTTP method allowlist (`403 PROXY_METHOD_FORBIDDEN`) → path prefix allowlist (`403 PROXY_PATH_FORBIDDEN`) → per-minute RPM (`429 PROXY_RATE_LIMITED`) → total quota decrement (`429 QUOTA_EXHAUSTED`). The upstream response is streamed back with `x-aegis-quota-remaining`.",
+        "description": "Atomic Redis Lua gate before any network I/O: kill switch → millisecond expiry → HTTP method allowlist (`403 PROXY_METHOD_FORBIDDEN`) → path prefix allowlist (`403 PROXY_PATH_FORBIDDEN`) → per-minute RPM (`429 PROXY_RATE_LIMITED`) → total quota decrement (`429 QUOTA_EXHAUSTED`). The upstream response is streamed back with `x-aegis-quota-remaining`. Deprecated: send the token in the X-Aegis-Proxy-Token header instead.",
         "security": [],
         "parameters": [
           {
             "$ref": "#/components/parameters/ProxyToken"
+          },
+          {
+            "name": "X-Aegis-Proxy-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^lse_pxy_[A-Za-z0-9_-]+$"
+            },
+            "description": "Preferred way to send the scoped proxy token: call /api/proxy/<upstream path> with this header. The token-in-path form below still works, answers with a Deprecation: true header, and leaves the token in access logs that record URLs."
           }
         ],
         "responses": {
@@ -2673,7 +2770,8 @@
           "429": {
             "description": "PROXY_RATE_LIMITED / QUOTA_EXHAUSTED"
           }
-        }
+        },
+        "deprecated": true
       }
     },
     "/api/proxy/{proxyToken}/{subPath}": {
@@ -2695,6 +2793,16 @@
               "type": "string"
             },
             "description": "Forwarded suffix path, e.g. `v1/chat/completions`"
+          },
+          {
+            "name": "X-Aegis-Proxy-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^lse_pxy_[A-Za-z0-9_-]+$"
+            },
+            "description": "Preferred way to send the scoped proxy token: call /api/proxy/<upstream path> with this header. The token-in-path form below still works, answers with a Deprecation: true header, and leaves the token in access logs that record URLs."
           }
         ],
         "responses": {
@@ -2710,7 +2818,9 @@
           "429": {
             "description": "RPM or total quota exceeded"
           }
-        }
+        },
+        "deprecated": true,
+        "description": "Deprecated: send the token in the X-Aegis-Proxy-Token header instead."
       },
       "post": {
         "tags": [
@@ -2730,6 +2840,16 @@
               "type": "string"
             },
             "description": "Forwarded suffix path, e.g. `v1/chat/completions`"
+          },
+          {
+            "name": "X-Aegis-Proxy-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^lse_pxy_[A-Za-z0-9_-]+$"
+            },
+            "description": "Preferred way to send the scoped proxy token: call /api/proxy/<upstream path> with this header. The token-in-path form below still works, answers with a Deprecation: true header, and leaves the token in access logs that record URLs."
           }
         ],
         "responses": {
@@ -2745,7 +2865,9 @@
           "429": {
             "description": "RPM or total quota exceeded"
           }
-        }
+        },
+        "deprecated": true,
+        "description": "Deprecated: send the token in the X-Aegis-Proxy-Token header instead."
       },
       "put": {
         "tags": [
@@ -2765,6 +2887,16 @@
               "type": "string"
             },
             "description": "Forwarded suffix path, e.g. `v1/chat/completions`"
+          },
+          {
+            "name": "X-Aegis-Proxy-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^lse_pxy_[A-Za-z0-9_-]+$"
+            },
+            "description": "Preferred way to send the scoped proxy token: call /api/proxy/<upstream path> with this header. The token-in-path form below still works, answers with a Deprecation: true header, and leaves the token in access logs that record URLs."
           }
         ],
         "responses": {
@@ -2780,7 +2912,9 @@
           "429": {
             "description": "RPM or total quota exceeded"
           }
-        }
+        },
+        "deprecated": true,
+        "description": "Deprecated: send the token in the X-Aegis-Proxy-Token header instead."
       },
       "patch": {
         "tags": [
@@ -2800,6 +2934,16 @@
               "type": "string"
             },
             "description": "Forwarded suffix path, e.g. `v1/chat/completions`"
+          },
+          {
+            "name": "X-Aegis-Proxy-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^lse_pxy_[A-Za-z0-9_-]+$"
+            },
+            "description": "Preferred way to send the scoped proxy token: call /api/proxy/<upstream path> with this header. The token-in-path form below still works, answers with a Deprecation: true header, and leaves the token in access logs that record URLs."
           }
         ],
         "responses": {
@@ -2815,7 +2959,9 @@
           "429": {
             "description": "RPM or total quota exceeded"
           }
-        }
+        },
+        "deprecated": true,
+        "description": "Deprecated: send the token in the X-Aegis-Proxy-Token header instead."
       },
       "delete": {
         "tags": [
@@ -2835,6 +2981,16 @@
               "type": "string"
             },
             "description": "Forwarded suffix path, e.g. `v1/chat/completions`"
+          },
+          {
+            "name": "X-Aegis-Proxy-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^lse_pxy_[A-Za-z0-9_-]+$"
+            },
+            "description": "Preferred way to send the scoped proxy token: call /api/proxy/<upstream path> with this header. The token-in-path form below still works, answers with a Deprecation: true header, and leaves the token in access logs that record URLs."
           }
         ],
         "responses": {
@@ -2850,7 +3006,9 @@
           "429": {
             "description": "RPM or total quota exceeded"
           }
-        }
+        },
+        "deprecated": true,
+        "description": "Deprecated: send the token in the X-Aegis-Proxy-Token header instead."
       }
     },
     "/api/leases/{leaseId}/heartbeat": {
@@ -3013,14 +3171,14 @@
               }
             }
           },
+          "202": {
+            "description": "PostgreSQL cleanup was requested. The worker retries. Read verification on the project lease list for the latest observation."
+          },
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
-          },
-          "202": {
-            "description": "PostgreSQL cleanup was requested. The worker retries. Read verification on the project lease list for the latest observation."
           }
         },
         "description": "PostgreSQL results include the observed target and timestamps. Older terminal leases without verification evidence report UNKNOWN."
@@ -4492,6 +4650,240 @@
           }
         }
       }
+    },
+    "/api/leases/query": {
+      "post": {
+        "tags": [
+          "Leases"
+        ],
+        "summary": "Run one read-only statement without receiving a credential",
+        "description": "Issues a 60-second READ_ONLY lease, runs one SELECT, WITH … SELECT or VALUES statement in a read-only transaction through a cursor, returns at most maxRows rows and revokes the lease before responding. A second statement is rejected by the extended query protocol. Each call is audited as LEASE_QUERY_EXECUTED. Limited to 30 calls per minute per caller.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "projectId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "environment": {
+                    "type": "string",
+                    "enum": [
+                      "dev",
+                      "staging",
+                      "prod"
+                    ],
+                    "default": "dev"
+                  },
+                  "databaseTargetId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "grantRole": {
+                    "type": "string",
+                    "description": "Approved existing role to read as."
+                  },
+                  "sql": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 20000
+                  },
+                  "maxRows": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000,
+                    "default": 100
+                  },
+                  "issuedTo": {
+                    "type": "string",
+                    "maxLength": 120
+                  }
+                },
+                "required": [
+                  "projectId",
+                  "sql"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Rows returned; the temporary login was revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "leaseId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "databaseTargetId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid"
+                    },
+                    "columns": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "rows": {
+                      "type": "array",
+                      "items": {
+                        "type": "array",
+                        "items": {}
+                      }
+                    },
+                    "rowCount": {
+                      "type": "integer"
+                    },
+                    "truncated": {
+                      "type": "boolean",
+                      "description": "More rows existed than maxRows, or the 256 KB response limit was reached."
+                    },
+                    "durationMs": {
+                      "type": "integer"
+                    },
+                    "revocation": {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "CONFIRMED",
+                            "PENDING",
+                            "UNKNOWN"
+                          ]
+                        },
+                        "verifiedAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time"
+                        }
+                      }
+                    }
+                  },
+                  "required": [
+                    "leaseId",
+                    "columns",
+                    "rows",
+                    "rowCount",
+                    "truncated",
+                    "revocation"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "description": "The statement failed on the database (QUERY_FAILED). The lease was still revoked."
+          },
+          "429": {
+            "description": "Query limit reached (RATE_LIMITED)."
+          }
+        }
+      }
+    },
+    "/api/projects/{projectId}/db-targets/{targetId}/roles": {
+      "put": {
+        "tags": [
+          "Leases"
+        ],
+        "summary": "Replace the existing roles leases on a target may be granted",
+        "description": "ADMIN only. Each newly added role is checked on the database first: it must exist, must not have SUPERUSER, CREATEROLE, REPLICATION or BYPASSRLS directly or through roles it inherits, must not include server-file or signal predefined roles, and the connector must be able to grant it. Audited as DB_TARGET_ROLES_UPDATED.",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "targetId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "roles": {
+                    "type": "array",
+                    "maxItems": 50,
+                    "items": {
+                      "$ref": "#/components/schemas/DatabaseTargetRole"
+                    }
+                  }
+                },
+                "required": [
+                  "roles"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The approved roles after the change",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "targetId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "roles": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/DatabaseTargetRole"
+                      }
+                    }
+                  },
+                  "required": [
+                    "targetId",
+                    "roles"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -5158,7 +5550,11 @@
         "properties": {
           "environment": {
             "type": "string",
-            "enum": ["dev", "staging", "prod"]
+            "enum": [
+              "dev",
+              "staging",
+              "prod"
+            ]
           },
           "name": {
             "type": "string",
@@ -5239,6 +5635,12 @@
           "databaseTargetId": {
             "type": "string",
             "format": "uuid"
+          },
+          "grantRole": {
+            "type": "string",
+            "pattern": "^[a-zA-Z_][a-zA-Z0-9_-]*$",
+            "maxLength": 63,
+            "description": "Grant one of the target's approved existing roles instead of the built-in scope grants. The role's declared access replaces scope."
           }
         },
         "required": [
@@ -5322,6 +5724,13 @@
           "expiresAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "grantedRole": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Existing role granted to the lease role, if one was requested."
           }
         },
         "required": [
@@ -5889,6 +6298,35 @@
           "hasMore"
         ],
         "description": "All list endpoints accept ?offset=0&limit=50 (max 200) and answer with this block next to the existing array key."
+      },
+      "DatabaseTargetRole": {
+        "type": "object",
+        "properties": {
+          "roleName": {
+            "type": "string",
+            "pattern": "^[a-zA-Z_][a-zA-Z0-9_-]*$",
+            "maxLength": 63
+          },
+          "access": {
+            "type": "string",
+            "enum": [
+              "READ_ONLY",
+              "READ_WRITE"
+            ],
+            "description": "What the role can do. READ_WRITE roles follow the same RBAC rules as READ_WRITE leases."
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "roleName",
+          "access"
+        ]
       }
     },
     "responses": {

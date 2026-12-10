@@ -151,7 +151,7 @@ Aegis requests membership in the logins this connector creates, allowing it to e
 - **What it solves:** Autonomous AI coding agents and external contractors frequently need to call OpenAI, Anthropic, or Stripe APIs. Giving them your raw `sk_live_...` API key means they could call `DELETE` endpoints, rack up a \$5,000 bill in an infinite loop, or exfiltrate your key.
 - **Under the hood (`proxy.service.ts` -> `CONSUME_PROXY_QUOTA_LUA`):**
   - Issues an ephemeral `lse_pxy_...` token while keeping the real API key inside AegisLease RAM.
-  - Every proxied call (`/api/proxy/:token/*`) runs an **atomic Redis Lua script** before touching the network:
+  - Every proxied call (`/api/proxy/*` with the token in the `X-Aegis-Proxy-Token` header; the older `/api/proxy/:token/*` form still works and is marked deprecated) runs an **atomic Redis Lua script** before touching the network:
     1. Checks Emergency Kill Switch (`O(1)`).
     2. Checks millisecond expiration.
     3. Enforces **HTTP Method Allowlist** (e.g., `["POST"]` -> blocks `DELETE` with `403 PROXY_METHOD_FORBIDDEN`).

@@ -18,7 +18,7 @@ export function SiteFooter() {
             </Link>
             <p className="mt-3 max-w-sm text-xs leading-relaxed text-neutral-400">
               Zero-trust secret vault, dynamic PostgreSQL role broker, and
-              spend-capped AI API proxy built around short-lived credentials.
+              quota-limited AI API proxy built around short-lived credentials.
             </p>
           </div>
 

@@ -38,9 +38,9 @@ const HERO_COMMANDS = [
   },
   {
     id: "proxy",
-    label: "Spend-Capped Proxy",
-    cmd: "curl https://api.aegislease.dev/api/proxy/lse_pxy_9k2m/v1/chat/completions",
-    note: "Enforces atomic Redis Lua RPM, total call, and micro-USD dollar budgets while keeping real API keys inside vault RAM.",
+    label: "Agent API Proxy",
+    cmd: "curl -H 'X-Aegis-Proxy-Token: lse_pxy_9k2m' https://api.aegislease.dev/api/proxy/v1/chat/completions",
+    note: "Enforces RPM, a total request quota and an optional estimated spend limit in one Redis Lua call, while real API keys stay in the vault.",
   },
   {
     id: "burn",
@@ -66,7 +66,7 @@ const LIFECYCLE_STAGES = [
   {
     step: "03",
     title: "Ephemeral Broker",
-    detail: "CREATE ROLE VALID UNTIL or Redis Lua spend firewall",
+    detail: "CREATE ROLE VALID UNTIL or Redis Lua request firewall",
     icon: Database,
   },
   {
@@ -105,12 +105,12 @@ run: |
     badge: "@aegislease/mcp-server",
     icon: Cpu,
     summary:
-      "Give AI agents temporary read-only SQL leases and micro-USD capped API proxy handles with Dead-Man's Switch heartbeats.",
+      "Let agents read data through aegis_query, which runs SQL server-side so no password reaches the model, and call APIs through quota-limited proxy handles.",
     code: `{
-  "tool": "aegis_proxy_call",
-  "project": "core-platform",
-  "secretKey": "LLM_GATEWAY_KEY",
-  "spendCapUsd": 5.00
+  "tool": "aegis_query",
+  "environment": "prod",
+  "sql": "SELECT plan, count(*) FROM accounts GROUP BY 1",
+  "maxRows": 50
 }`,
   },
 ] as const;
@@ -337,7 +337,7 @@ export default function LandingPage() {
               </code>{" "}
               files, standing root database passwords, and exposed upstream API
               keys. AegisLease mints short-lived PostgreSQL roles, enforces
-              micro-USD AI spend caps in Redis Lua, and terminates compromised
+              request quotas for AI agents in Redis Lua, and terminates compromised
               sessions in milliseconds.
             </p>
 
@@ -470,7 +470,7 @@ export default function LandingPage() {
               </h2>
               <p className="mt-2 text-sm text-neutral-400">
                 Interact with every subsystem below: rotate per-tenant KEKs,
-                simulate micro-USD AI spend caps, and inspect MCP, canary
+                simulate AI proxy request quotas, and inspect MCP, canary
                 honey-traps, and Citadel SSO enforcement.
               </p>
             </div>

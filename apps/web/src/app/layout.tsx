@@ -47,7 +47,7 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "AegisLease | Ephemeral Database & Secret Lease Broker",
   description:
-    "Per-tenant AES-256-GCM secret vault, dynamic short-lived PostgreSQL roles, spend-capped AI API proxy, and RAM-only CLI injection.",
+    "Per-tenant AES-256-GCM secret vault, dynamic short-lived PostgreSQL roles, quota-limited AI API proxy, and RAM-only CLI injection.",
 };
 
 export default function RootLayout({
