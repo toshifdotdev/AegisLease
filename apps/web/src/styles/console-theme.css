@@ -1,0 +1,105 @@
+/* ==========================================================================
+   AegisLease console design tokens (Phase 0)
+
+   Palette taken from the Minute Key mark (src/app/icon.svg):
+     teal #39e2d7 → blue #248ce7 → indigo #4850d4, key bit amber #faac47.
+   Meaning, used consistently everywhere:
+     brand / accent  interactive and selected
+     amber           time running out
+     red             danger and destructive actions
+     env-*           one hue per environment (prod, staging, dev)
+
+   Two layers:
+   1. --al-* raw tokens + Tailwind theme names (bg-brand-blue, text-env-prod…).
+   2. HeroUI's semantic variables (--accent, --surface, --border…) mapped onto
+      the raw tokens for the dark theme the console uses.
+   Nothing on the marketing site reads these yet, so Phase 0 changes no pixels.
+   ========================================================================== */
+
+:root {
+  --al-teal: #39e2d7;
+  --al-blue: #248ce7;
+  --al-indigo: #4850d4;
+  --al-amber: #faac47;
+  --al-accent: #3b9cf5;
+  --al-accent-hover: #56acf8;
+  --al-brand-gradient: linear-gradient(135deg, #39e2d7 0%, #248ce7 50%, #4850d4 100%);
+
+  --al-red: #f4656b;
+  --al-green: #3ddc97;
+
+  --al-env-prod: #8f93ff;
+  --al-env-staging: #4fb0ff;
+  --al-env-dev: #39e2d7;
+
+  /* Neutrals lean slightly blue so they sit with the mark. */
+  --al-bg: #0a0b0e;
+  --al-sidebar: #08090c;
+  --al-panel: #101217;
+  --al-raised: #161920;
+  --al-line: #1a1d24;
+  --al-line-strong: #262a33;
+  --al-ink: #eef0f4;
+  --al-ink-2: #a4a9b5;
+  --al-ink-3: #666c79;
+
+  --al-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --al-sidebar-width: 236px;
+  --al-sidebar-rail: 60px;
+}
+
+@theme inline {
+  --color-brand-teal: var(--al-teal);
+  --color-brand-blue: var(--al-blue);
+  --color-brand-indigo: var(--al-indigo);
+  --color-brand-amber: var(--al-amber);
+  --color-env-prod: var(--al-env-prod);
+  --color-env-staging: var(--al-env-staging);
+  --color-env-dev: var(--al-env-dev);
+  --color-console: var(--al-bg);
+  --color-console-sidebar: var(--al-sidebar);
+  --color-console-panel: var(--al-panel);
+  --color-console-raised: var(--al-raised);
+  --color-console-line: var(--al-line);
+  --color-console-line-strong: var(--al-line-strong);
+  --color-console-ink: var(--al-ink);
+  --color-console-ink-2: var(--al-ink-2);
+  --color-console-ink-3: var(--al-ink-3);
+  --font-console: var(--font-geist), "Inter", system-ui, sans-serif;
+  --font-console-mono: var(--font-geist-mono), "JetBrains Mono", ui-monospace, monospace;
+  --ease-console: var(--al-ease);
+}
+
+/* HeroUI semantic variables for the dark theme (<html data-theme="dark">). */
+@layer theme {
+  [data-theme="dark"] {
+    --background: var(--al-bg);
+    --foreground: var(--al-ink);
+    --surface: var(--al-panel);
+    --surface-foreground: var(--al-ink);
+    --surface-secondary: var(--al-raised);
+    --overlay: #121419;
+    --overlay-foreground: var(--al-ink);
+    --muted: var(--al-ink-3);
+    --border: var(--al-line);
+    --separator: var(--al-line);
+    --field-background: #0c0e12;
+    --field-foreground: var(--al-ink);
+    --field-placeholder: var(--al-ink-3);
+    --field-border: var(--al-line-strong);
+    --default: var(--al-raised);
+    --default-foreground: var(--al-ink);
+    --default-hover: #1c2029;
+    --accent: var(--al-accent);
+    --accent-foreground: #ffffff;
+    --focus: var(--al-accent);
+    --link: var(--al-accent);
+    --danger: var(--al-red);
+    --danger-foreground: #ffffff;
+    --warning: var(--al-amber);
+    --warning-foreground: #1a1206;
+    --success: var(--al-green);
+    --success-foreground: #04140c;
+    --radius: 0.5rem;
+  }
+}

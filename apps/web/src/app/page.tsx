@@ -152,8 +152,8 @@ function HeroCommandWorkbench() {
   };
 
   return (
-    <div className="specular-card mx-auto mt-10 max-w-3xl overflow-hidden rounded-2xl border border-white/[0.12] bg-[#060608]/95 text-left shadow-[0_24px_70px_rgba(0,0,0,0.88)] backdrop-blur-xl">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] bg-white/[0.02] px-4 py-2.5">
+    <div className="specular-card mx-auto mt-10 max-w-3xl overflow-hidden rounded-2xl border border-white/12 bg-[#060608]/95 text-left shadow-[0_24px_70px_rgba(0,0,0,0.88)] backdrop-blur-xl">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/8 bg-white/2 px-4 py-2.5">
         <div className="flex flex-wrap items-center gap-1">
           {HERO_COMMANDS.map((tab) => {
             const isSelected = tab.id === activeId;
@@ -184,7 +184,7 @@ function HeroCommandWorkbench() {
         <button
           type="button"
           onClick={handleCopy}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 font-mono text-[11px] text-neutral-300 transition hover:border-white/25 hover:text-white"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/4 px-2.5 py-1 font-mono text-[11px] text-neutral-300 transition hover:border-white/25 hover:text-white"
         >
           {copied ? (
             <>
@@ -218,7 +218,7 @@ function HeroCommandWorkbench() {
         </div>
       </div>
 
-      <div className="overflow-hidden border-t border-white/[0.06] bg-black/45 px-5 py-2.5 text-xs text-neutral-400">
+      <div className="overflow-hidden border-t border-white/6 bg-black/45 px-5 py-2.5 text-xs text-neutral-400">
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
             key={`${active.id}-note`}
@@ -255,14 +255,14 @@ function AnimatedLeasePipeline() {
               key={stage.step}
               className={`relative overflow-hidden rounded-2xl border p-4 text-left transition-all duration-500 ${
                 isCurrent
-                  ? "border-white/35 bg-white/[0.06] shadow-[0_0_30px_rgba(255,255,255,0.06)]"
-                  : "border-white/[0.08] bg-[#060608]/80"
+                  ? "border-white/35 bg-white/6 shadow-[0_0_30px_rgba(255,255,255,0.06)]"
+                  : "border-white/8 bg-[#060608]/80"
               }`}
             >
               {isCurrent && (
                 <motion.div
                   layoutId="lease-stage-bar"
-                  className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-transparent via-white to-transparent"
+                  className="absolute inset-x-0 top-0 h-[2px] bg-linear-to-r from-transparent via-white to-transparent"
                   transition={{ type: "spring", stiffness: 320, damping: 30 }}
                 />
               )}
@@ -315,14 +315,14 @@ export default function LandingPage() {
           >
             <Link
               href="/security"
-              className="inline-flex items-center gap-2 rounded-md border border-white/[0.12] bg-white/[0.03] px-3 py-1 font-mono text-[11px] text-neutral-300 backdrop-blur-md transition hover:border-white/25 hover:text-white"
+              className="inline-flex items-center gap-2 rounded-md border border-white/12 bg-white/3 px-3 py-1 font-mono text-[11px] text-neutral-300 backdrop-blur-md transition hover:border-white/25 hover:text-white"
             >
               <span className="text-white">Zero-Trust Vault</span>
               <span className="text-neutral-600">/</span>
               <span>Dynamic PostgreSQL &amp; MCP Broker →</span>
             </Link>
 
-            <h1 className="mx-auto mt-7 max-w-4xl bg-gradient-to-b from-white via-white to-neutral-400 bg-clip-text text-4xl font-semibold tracking-[-0.035em] text-transparent sm:text-7xl sm:leading-[1.03]">
+            <h1 className="mx-auto mt-7 max-w-4xl bg-linear-to-b from-white via-white to-neutral-400 bg-clip-text text-4xl font-semibold tracking-[-0.035em] text-transparent sm:text-7xl sm:leading-[1.03]">
               Secrets that{" "}
               <span className="font-display-serif font-normal italic text-white">
                 evaporate
@@ -330,9 +330,9 @@ export default function LandingPage() {
               when the clock hits zero.
             </h1>
 
-            <p className="mx-auto mt-6 max-w-2xl text-sm leading-relaxed text-neutral-400 sm:text-base">
+            <p className="mx-auto mt-6 max-w-2xl text-sm leading-relaxed text-neutral-400 sm:text-base sm:leading-6">
               Replace static{" "}
-              <code className="rounded bg-white/[0.07] px-1.5 py-0.5 font-mono text-xs text-neutral-200">
+              <code className="rounded-sm bg-white/[0.07] px-1.5 py-0.5 font-mono text-xs text-neutral-200">
                 .env
               </code>{" "}
               files, standing root database passwords, and exposed upstream API
@@ -354,19 +354,19 @@ export default function LandingPage() {
               </Link>
               <a
                 href="#sandbox"
-                className="rounded-xl border border-white/20 bg-white/[0.04] px-5 py-3 text-xs font-medium text-white backdrop-blur-md transition hover:border-white/35 hover:bg-white/[0.09]"
+                className="rounded-xl border border-white/20 bg-white/4 px-5 py-3 text-xs font-medium text-white backdrop-blur-md transition hover:border-white/35 hover:bg-white/9"
               >
                 Live SQL Engine ↓
               </a>
               <Link
                 href="/pricing"
-                className="rounded-xl border border-white/[0.12] bg-black/50 px-5 py-3 text-xs font-medium text-neutral-300 backdrop-blur-md transition hover:border-white/25 hover:text-white"
+                className="rounded-xl border border-white/12 bg-black/50 px-5 py-3 text-xs font-medium text-neutral-300 backdrop-blur-md transition hover:border-white/25 hover:text-white"
               >
                 Pricing
               </Link>
               <Link
                 href="/docs"
-                className="rounded-xl border border-white/[0.12] bg-black/50 px-5 py-3 text-xs font-medium text-neutral-300 backdrop-blur-md transition hover:border-white/25 hover:text-white"
+                className="rounded-xl border border-white/12 bg-black/50 px-5 py-3 text-xs font-medium text-neutral-300 backdrop-blur-md transition hover:border-white/25 hover:text-white"
               >
                 Docs
               </Link>
@@ -384,7 +384,7 @@ export default function LandingPage() {
           <AnimatedLeasePipeline />
 
           {/* Measured Cloud Benchmark Telemetry Bar */}
-          <div className="mx-auto mt-10 grid max-w-4xl grid-cols-2 gap-px overflow-hidden rounded-2xl border border-white/[0.09] bg-white/[0.08] sm:grid-cols-4">
+          <div className="mx-auto mt-10 grid max-w-4xl grid-cols-2 gap-px overflow-hidden rounded-2xl border border-white/9 bg-white/8 sm:grid-cols-4">
             {[
               { metric: "19,700 / s", label: "DEK KEK Re-Wraps" },
               { metric: "0.38 ms", label: "Lua Proxy Firewall" },
@@ -525,14 +525,14 @@ export default function LandingPage() {
             {INTEGRATION_ROOMS.map((room) => (
               <SpotlightCard
                 key={room.title}
-                className="specular-card flex flex-col justify-between rounded-2xl border border-white/[0.1] p-6"
+                className="specular-card flex flex-col justify-between rounded-2xl border border-white/10 p-6"
               >
                 <div>
                   <div className="flex items-center justify-between">
-                    <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-white/[0.04]">
+                    <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-white/4">
                       <room.icon className="h-4 w-4 text-white" />
                     </span>
-                    <span className="rounded border border-white/10 bg-white/[0.03] px-2 py-0.5 font-mono text-[10px] text-neutral-300">
+                    <span className="rounded-sm border border-white/10 bg-white/3 px-2 py-0.5 font-mono text-[10px] text-neutral-300">
                       {room.badge}
                     </span>
                   </div>
@@ -544,7 +544,7 @@ export default function LandingPage() {
                   </p>
                 </div>
 
-                <pre className="mt-5 overflow-x-auto rounded-xl border border-white/[0.08] bg-[#040406] p-3.5 font-mono text-[11px] leading-relaxed text-neutral-200">
+                <pre className="mt-5 overflow-x-auto rounded-xl border border-white/8 bg-[#040406] p-3.5 font-mono text-[11px] leading-relaxed text-neutral-200">
                   {room.code}
                 </pre>
               </SpotlightCard>
@@ -578,7 +578,7 @@ export default function LandingPage() {
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
-              <div className="relative inline-flex items-center rounded-xl border border-white/[0.12] bg-[#08080b] p-1">
+              <div className="relative inline-flex items-center rounded-xl border border-white/12 bg-[#08080b] p-1">
                 <button
                   type="button"
                   onClick={() => setHomeAnnual(false)}
@@ -647,7 +647,7 @@ export default function LandingPage() {
                   className={`group rounded-2xl border p-5 transition ${
                     item.highlight
                       ? "featured-shield-card border-white/30"
-                      : "specular-card border-white/[0.09] hover:border-white/25"
+                      : "specular-card border-white/9 hover:border-white/25"
                   }`}
                 >
                   <div className="flex items-center justify-between">

@@ -24,3 +24,10 @@ npm-debug.log*
 .DS_Store
 Thumbs.db
 coverage/
+
+# Playwright output (baseline screenshots in tests/visual/__screenshots__ are committed)
+test-results/
+playwright-report/
+
+# Local safety backup made before the Phase 0 upgrade
+.phase0-backup/

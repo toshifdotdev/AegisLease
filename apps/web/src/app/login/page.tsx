@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { localDestination, rememberAuthDestination } from "@/lib/auth-destination";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -61,9 +62,7 @@ export default function LoginPage() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const next = params.get("next");
-    if (next && next.startsWith("/")) {
-      setNextPath(next);
-    }
+    setNextPath(localDestination(next));
   }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -94,7 +93,7 @@ export default function LoginPage() {
         accessToken: res.accessToken,
         refreshToken: res.refreshToken,
       });
-      router.push(nextPath);
+      router.replace(nextPath);
     } catch (err) {
       if (err instanceof ApiError && err.code === "TWO_FACTOR_REQUIRED") {
         setStep("two_factor");
@@ -119,6 +118,7 @@ export default function LoginPage() {
         `/api/auth/oauth/${provider}?format=json`,
         { skipAuth: true }
       );
+      rememberAuthDestination(nextPath);
       window.location.href = res.authorizeUrl;
     } catch (err) {
       setError({
@@ -137,6 +137,7 @@ export default function LoginPage() {
         "/api/auth/oidc/authorize?format=json",
         { skipAuth: true }
       );
+      rememberAuthDestination(nextPath);
       window.location.href = res.authorizeUrl;
     } catch (err) {
       setError({
@@ -158,6 +159,7 @@ export default function LoginPage() {
         `/api/auth/saml/${encodeURIComponent(target)}/login?format=json`,
         { skipAuth: true }
       );
+      rememberAuthDestination(nextPath);
       window.location.href = res.redirectUrl;
     } catch (err) {
       setError({
@@ -171,13 +173,13 @@ export default function LoginPage() {
   return (
     <div className="film-grain grid min-h-screen bg-canvas lg:grid-cols-12">
       {/* Left Architectural Noir Showcase */}
-      <div className="relative hidden flex-col justify-between overflow-hidden border-r border-white/[0.08] bg-[#040406] p-10 lg:col-span-5 lg:flex">
+      <div className="relative hidden flex-col justify-between overflow-hidden border-r border-white/8 bg-[#040406] p-10 lg:col-span-5 lg:flex">
         <div className="architectural-grid pointer-events-none absolute inset-0" />
         <InteractiveHeroField />
 
         <div className="relative z-10">
           <Link href="/" className="inline-flex items-center gap-2.5">
-            <span className="flex h-7 w-7 items-center justify-center rounded-md border border-white/15 bg-white/[0.04]">
+            <span className="flex h-7 w-7 items-center justify-center rounded-md border border-white/15 bg-white/4">
               <AegisLogoMark className="h-4 w-4" />
             </span>
             <span className="text-sm font-semibold tracking-tight text-white">
@@ -187,7 +189,7 @@ export default function LoginPage() {
         </div>
 
         <div className="relative z-10 max-w-md space-y-6">
-          <div className="inline-flex items-center gap-2 rounded-md border border-white/15 bg-white/[0.04] px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider text-neutral-300">
+          <div className="inline-flex items-center gap-2 rounded-md border border-white/15 bg-white/4 px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider text-neutral-300">
             <Lock className="h-3 w-3 text-white" />
             Zero Standing Privileges
           </div>
@@ -198,20 +200,20 @@ export default function LoginPage() {
             </span>{" "}
             and an expiration date.
           </h2>
-          <p className="text-xs leading-relaxed text-neutral-400 sm:text-sm">
+          <p className="text-xs leading-relaxed text-neutral-400 sm:text-sm sm:leading-5">
             Sign in with Google, GitHub, Microsoft, or password + RFC 6238 TOTP.
             Refresh sessions are rotation-tracked and automatically
             family-revoked upon replay detection.
           </p>
 
           <div className="grid grid-cols-2 gap-3 pt-2 font-mono text-[11px]">
-            <div className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-3.5">
+            <div className="rounded-xl border border-white/8 bg-white/2 p-3.5">
               <div className="text-neutral-500">SESSION INTEGRITY</div>
               <div className="mt-1 font-semibold text-white">
                 Reuse Family Lock
               </div>
             </div>
-            <div className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-3.5">
+            <div className="rounded-xl border border-white/8 bg-white/2 p-3.5">
               <div className="text-neutral-500">VAULT ENCRYPTION</div>
               <div className="mt-1 font-semibold text-white">
                 Per-Org AES-256-GCM
@@ -233,13 +235,13 @@ export default function LoginPage() {
             href="/"
             className="mb-8 inline-flex items-center gap-2.5 lg:hidden"
           >
-            <span className="flex h-7 w-7 items-center justify-center rounded-md border border-white/15 bg-white/[0.04]">
+            <span className="flex h-7 w-7 items-center justify-center rounded-md border border-white/15 bg-white/4">
               <AegisLogoMark className="h-4 w-4" />
             </span>
             <span className="text-sm font-semibold text-white">AegisLease</span>
           </Link>
 
-          <div className="specular-card rounded-2xl border border-white/[0.11] bg-[#08080b] p-7 sm:p-8">
+          <div className="specular-card rounded-2xl border border-white/11 bg-[#08080b] p-7 sm:p-8">
             {step === "credentials" ? (
               <>
                 <h1 className="text-xl font-semibold tracking-tight text-white sm:text-2xl">
@@ -256,7 +258,7 @@ export default function LoginPage() {
                     type="button"
                     disabled={oauthBusy !== null}
                     onClick={() => handleSocialOAuth("google")}
-                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/[0.12] bg-white/[0.04] px-2.5 py-2.5 text-xs font-medium text-white transition hover:border-white/25 hover:bg-white/[0.08] disabled:opacity-50"
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/12 bg-white/4 px-2.5 py-2.5 text-xs font-medium text-white transition hover:border-white/25 hover:bg-white/8 disabled:opacity-50"
                   >
                     <GoogleMonochromeIcon />
                     <span>Google</span>
@@ -266,7 +268,7 @@ export default function LoginPage() {
                     type="button"
                     disabled={oauthBusy !== null}
                     onClick={() => handleSocialOAuth("github")}
-                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/[0.12] bg-white/[0.04] px-2.5 py-2.5 text-xs font-medium text-white transition hover:border-white/25 hover:bg-white/[0.08] disabled:opacity-50"
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/12 bg-white/4 px-2.5 py-2.5 text-xs font-medium text-white transition hover:border-white/25 hover:bg-white/8 disabled:opacity-50"
                   >
                     <GitHubMonochromeIcon />
                     <span>GitHub</span>
@@ -276,7 +278,7 @@ export default function LoginPage() {
                     type="button"
                     disabled={oauthBusy !== null}
                     onClick={() => handleSocialOAuth("microsoft")}
-                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/[0.12] bg-white/[0.04] px-2.5 py-2.5 text-xs font-medium text-white transition hover:border-white/25 hover:bg-white/[0.08] disabled:opacity-50"
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/12 bg-white/4 px-2.5 py-2.5 text-xs font-medium text-white transition hover:border-white/25 hover:bg-white/8 disabled:opacity-50"
                   >
                     <MicrosoftMonochromeIcon />
                     <span>Microsoft</span>
@@ -284,11 +286,11 @@ export default function LoginPage() {
                 </div>
 
                 <div className="my-5 flex items-center gap-3">
-                  <div className="h-px flex-1 bg-white/[0.08]" />
+                  <div className="h-px flex-1 bg-white/8" />
                   <span className="font-mono text-[10px] uppercase tracking-widest text-neutral-500">
                     or continue with email
                   </span>
-                  <div className="h-px flex-1 bg-white/[0.08]" />
+                  <div className="h-px flex-1 bg-white/8" />
                 </div>
               </>
             ) : (
@@ -456,7 +458,7 @@ export default function LoginPage() {
                   <span className="inline-flex items-center gap-2">
                     <Building2 className="h-3.5 w-3.5 text-neutral-500" />
                     <span>Enterprise SSO</span>
-                    <span className="rounded border border-white/10 bg-white/[0.03] px-1.5 py-0.5 font-mono text-[9px] uppercase text-neutral-400">
+                    <span className="rounded-sm border border-white/10 bg-white/3 px-1.5 py-0.5 font-mono text-[9px] uppercase text-neutral-400">
                       Citadel Plan
                     </span>
                   </span>
@@ -468,7 +470,7 @@ export default function LoginPage() {
                 </button>
 
                 {showEnterpriseSso && (
-                  <div className="mt-3 space-y-2.5 rounded-xl border border-white/[0.08] bg-black/50 p-3">
+                  <div className="mt-3 space-y-2.5 rounded-xl border border-white/8 bg-black/50 p-3">
                     <form onSubmit={handleSamlLaunch} className="flex gap-2">
                       <input
                         type="text"
@@ -490,7 +492,7 @@ export default function LoginPage() {
                       type="button"
                       onClick={handleEnterpriseOidc}
                       disabled={oauthBusy !== null}
-                      className="w-full rounded-lg border border-white/[0.1] bg-white/[0.03] py-1.5 font-mono text-[11px] text-neutral-300 transition hover:text-white"
+                      className="w-full rounded-lg border border-white/10 bg-white/3 py-1.5 font-mono text-[11px] text-neutral-300 transition hover:text-white"
                     >
                       {oauthBusy === "oidc"
                         ? "Redirecting..."
@@ -505,7 +507,7 @@ export default function LoginPage() {
           <p className="mt-6 text-center text-xs text-neutral-400">
             New to AegisLease?{" "}
             <Link
-              href="/register"
+              href={nextPath === "/dashboard" ? "/register" : `/register?next=${encodeURIComponent(nextPath)}`}
               className="font-semibold text-white underline decoration-white/30 underline-offset-4 hover:decoration-white"
             >
               Create a free Spark workspace

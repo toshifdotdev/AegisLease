@@ -100,6 +100,43 @@ jobs:
           npm --workspace=@aegislease/api run build
           npm --workspace=@aegislease/web run build
 
+  web-visual-regression:
+    name: Web visual regression (Playwright)
+    runs-on: windows-latest # baselines in apps/web/tests/visual/__screenshots__ were recorded on Windows
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install workspace dependencies
+        run: npm ci
+
+      - name: Build shared package
+        run: npm --workspace=@aegislease/shared run build
+
+      - name: Install Chromium
+        working-directory: apps/web
+        run: npx playwright install chromium
+
+      - name: Run visual suite against a production build
+        working-directory: apps/web
+        env:
+          CI: "1"
+        run: npx playwright test
+
+      - name: Upload screenshot diffs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-diffs
+          path: apps/web/test-results
+
   docker-build:
     name: Docker Production Image Build
     runs-on: ubuntu-latest

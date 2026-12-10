@@ -4,12 +4,12 @@ import { AegisLogoMark } from "@/components/aegis-logos";
 
 export function SiteFooter() {
   return (
-    <footer className="border-t border-white/[0.08] bg-black py-14">
+    <footer className="border-t border-white/8 bg-black py-14">
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
         <div className="grid gap-10 pb-10 sm:grid-cols-2 lg:grid-cols-5">
           <div className="lg:col-span-2">
             <Link href="/" className="inline-flex items-center gap-2.5">
-              <span className="flex h-7 w-7 items-center justify-center rounded-md border border-white/15 bg-white/[0.04]">
+              <span className="flex h-7 w-7 items-center justify-center rounded-md border border-white/15 bg-white/4">
                 <AegisLogoMark className="h-4 w-4" />
               </span>
               <span className="text-sm font-semibold tracking-tight text-white">

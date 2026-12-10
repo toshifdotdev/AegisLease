@@ -185,9 +185,9 @@ export function LiveSqlSandbox() {
   const sqlLines = sql.split("\n");
 
   return (
-    <div className="specular-card overflow-hidden rounded-2xl border border-white/[0.11] bg-[#08080b]">
+    <div className="specular-card overflow-hidden rounded-2xl border border-white/11 bg-[#08080b]">
       {/* Studio IDE Titlebar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] bg-white/[0.02] px-5 py-3.5 font-mono text-[11px] tabular-nums">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/8 bg-white/2 px-5 py-3.5 font-mono text-[11px] tabular-nums">
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-1.5">
             <span className="h-2.5 w-2.5 rounded-full bg-neutral-700" />
@@ -214,14 +214,14 @@ export function LiveSqlSandbox() {
                   : `${secondsLeft}s TTL`}
             </span>
           ) : (
-            <span className="rounded-md border border-white/10 bg-white/[0.03] px-2.5 py-1 text-neutral-400">
+            <span className="rounded-md border border-white/10 bg-white/3 px-2.5 py-1 text-neutral-400">
               IDLE · NO ACTIVE ROLE
             </span>
           )}
         </div>
 
         {audit && (
-          <div className="flex items-center gap-2 rounded-full border border-white/15 bg-white/[0.04] px-3 py-1 text-[10px] text-neutral-200">
+          <div className="flex items-center gap-2 rounded-full border border-white/15 bg-white/4 px-3 py-1 text-[10px] text-neutral-200">
             <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
             <span>
               SHA-256 CHAIN:{" "}
@@ -252,7 +252,7 @@ export function LiveSqlSandbox() {
 
       <div className="grid lg:grid-cols-12">
         {/* Left 8 Cols: IDE SQL Workbench */}
-        <div className="space-y-4 border-b border-white/[0.08] p-5 sm:p-6 lg:col-span-8 lg:border-b-0 lg:border-r">
+        <div className="space-y-4 border-b border-white/8 p-5 sm:p-6 lg:col-span-8 lg:border-b-0 lg:border-r">
           <div className="flex flex-wrap items-center justify-between gap-3">
             {!lease ? (
               <button
@@ -272,7 +272,7 @@ export function LiveSqlSandbox() {
                   type="button"
                   onClick={handleIssueLease}
                   disabled={loadingLease}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.05] px-3.5 py-2 text-xs font-medium text-white transition hover:bg-white/[0.1]"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3.5 py-2 text-xs font-medium text-white transition hover:bg-white/10"
                 >
                   <RotateCw className="h-3.5 w-3.5" />
                   Rotate New Role
@@ -297,7 +297,7 @@ export function LiveSqlSandbox() {
                   onClick={() =>
                     lease ? handleExecuteQuery(p.sql) : setSql(p.sql)
                   }
-                  className="rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1.5 font-mono text-[10px] text-neutral-300 transition hover:border-white/25 hover:bg-white/[0.07] hover:text-white"
+                  className="rounded-lg border border-white/10 bg-white/3 px-2.5 py-1.5 font-mono text-[10px] text-neutral-300 transition hover:border-white/25 hover:bg-white/[0.07] hover:text-white"
                 >
                   <span
                     className={
@@ -314,9 +314,9 @@ export function LiveSqlSandbox() {
             </div>
           </div>
 
-          <div className="overflow-hidden rounded-xl border border-white/[0.12] bg-[#040407] shadow-inner">
+          <div className="overflow-hidden rounded-xl border border-white/12 bg-[#040407] shadow-inner">
             <div className="flex">
-              <div className="select-none border-r border-white/[0.06] bg-white/[0.02] px-3 py-3.5 text-right font-mono text-xs leading-relaxed text-neutral-600 tabular-nums">
+              <div className="select-none border-r border-white/6 bg-white/2 px-3 py-3.5 text-right font-mono text-xs leading-relaxed text-neutral-600 tabular-nums">
                 {Array.from({ length: Math.max(3, sqlLines.length) }).map(
                   (_, i) => (
                     <div key={i}>{String(i + 1).padStart(2, "0")}</div>
@@ -329,11 +329,11 @@ export function LiveSqlSandbox() {
                 onChange={(e) => setSql(e.target.value)}
                 rows={Math.max(3, sqlLines.length)}
                 spellCheck={false}
-                className="w-full resize-none bg-transparent px-4 py-3.5 font-mono text-xs leading-relaxed text-neutral-100 focus:outline-none"
+                className="w-full resize-none bg-transparent px-4 py-3.5 font-mono text-xs leading-relaxed text-neutral-100 focus:outline-hidden"
               />
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] bg-white/[0.02] px-4 py-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/8 bg-white/2 px-4 py-2.5">
               <div className="flex items-center gap-3 font-mono text-[11px] text-neutral-400">
                 <span>statement_timeout = 5s</span>
                 <span className="text-neutral-700">·</span>
@@ -377,7 +377,7 @@ export function LiveSqlSandbox() {
                     ? `✓ 200 OK · ${queryResult.rowCount ?? 0} ROWS RETURNED`
                     : `✕ POSTGRES WIRE REJECTED [SQLSTATE ${queryResult.pgErrorCode}]`}
                 </span>
-                <span className="rounded bg-white/5 px-2 py-0.5 text-neutral-400">
+                <span className="rounded-sm bg-white/5 px-2 py-0.5 text-neutral-400">
                   {queryResult.durationMs}ms
                 </span>
               </div>
@@ -385,7 +385,7 @@ export function LiveSqlSandbox() {
               {queryResult.allowed && queryResult.rows && queryResult.fields ? (
                 <div className="overflow-x-auto rounded-xl border border-white/10">
                   <table className="w-full text-left font-mono text-xs tabular-nums">
-                    <thead className="border-b border-white/10 bg-white/[0.04] text-[10px] uppercase tracking-wider text-neutral-400">
+                    <thead className="border-b border-white/10 bg-white/4 text-[10px] uppercase tracking-wider text-neutral-400">
                       <tr>
                         {queryResult.fields.map((f) => (
                           <th key={f} className="px-3.5 py-2.5 font-semibold">
@@ -394,9 +394,9 @@ export function LiveSqlSandbox() {
                         ))}
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-white/[0.06] bg-black/40">
+                    <tbody className="divide-y divide-white/6 bg-black/40">
                       {queryResult.rows.map((row, idx) => (
-                        <tr key={idx} className="hover:bg-white/[0.02]">
+                        <tr key={idx} className="hover:bg-white/2">
                           {queryResult.fields!.map((f) => (
                             <td key={f} className="px-3.5 py-2.5 text-neutral-200">
                               {String(row[f] ?? "null")}
@@ -423,7 +423,7 @@ export function LiveSqlSandbox() {
               <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-neutral-400">
                 Tamper-Evident Ledger
               </span>
-              <span className="rounded border border-white/10 bg-white/[0.03] px-2 py-0.5 font-mono text-[10px] text-neutral-300">
+              <span className="rounded-sm border border-white/10 bg-white/3 px-2 py-0.5 font-mono text-[10px] text-neutral-300">
                 prev → sha256
               </span>
             </div>
@@ -433,7 +433,7 @@ export function LiveSqlSandbox() {
                 audit.recentEntries.slice(0, 5).map((entry) => (
                   <div
                     key={entry.id}
-                    className="rounded-lg border border-white/[0.07] bg-white/[0.02] p-3 font-mono text-[11px] tabular-nums"
+                    className="rounded-lg border border-white/[0.07] bg-white/2 p-3 font-mono text-[11px] tabular-nums"
                   >
                     <div className="flex items-center justify-between">
                       <span className="font-semibold text-white">

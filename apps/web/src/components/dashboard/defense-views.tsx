@@ -234,7 +234,7 @@ export function JitBreakGlassView({
       </form>
 
       <div className="console-panel overflow-hidden rounded-2xl">
-        <div className="border-b border-white/[0.08] px-5 py-3.5 font-mono text-xs text-neutral-300">
+        <div className="border-b border-white/8 px-5 py-3.5 font-mono text-xs text-neutral-300">
           Approval Queue ({requests.length})
         </div>
         {requests.length === 0 ? (
@@ -242,7 +242,7 @@ export function JitBreakGlassView({
             No break-glass requests submitted yet.
           </div>
         ) : (
-          <div className="divide-y divide-white/[0.06]">
+          <div className="divide-y divide-white/6">
             {requests.map((r) => (
               <div
                 key={r.id}
@@ -253,7 +253,7 @@ export function JitBreakGlassView({
                     <span className="font-semibold text-white">
                       {r.requestedBy.email}
                     </span>
-                    <span className="rounded border border-white/15 bg-white/[0.04] px-2 py-0.5 text-[10px] text-neutral-300">
+                    <span className="rounded-sm border border-white/15 bg-white/4 px-2 py-0.5 text-[10px] text-neutral-300">
                       {r.environmentName.toUpperCase()} · {r.leaseType} ·{" "}
                       {r.scope}
                     </span>
@@ -426,7 +426,7 @@ export function CanariesAndTrapsView({
               onChange={(e) => setKeyName(e.target.value.toUpperCase())}
               className="noir-input min-w-[240px] flex-1 rounded-lg px-3 py-2 font-mono text-xs"
             />
-            <label className="flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-xs text-neutral-200">
+            <label className="flex items-center gap-2 rounded-lg border border-white/10 bg-white/3 px-3 py-2 text-xs text-neutral-200">
               <input
                 type="checkbox"
                 checked={autoKillSwitch}
@@ -457,7 +457,7 @@ export function CanariesAndTrapsView({
           </div>
           <Link
             href="/burn"
-            className="mt-4 inline-block rounded-xl border border-white/15 bg-white/[0.05] py-2 text-center text-xs font-semibold text-white transition hover:bg-white hover:text-black"
+            className="mt-4 inline-block rounded-xl border border-white/15 bg-white/5 py-2 text-center text-xs font-semibold text-white transition hover:bg-white hover:text-black"
           >
             Open Honey-Burn Generator →
           </Link>
@@ -465,7 +465,7 @@ export function CanariesAndTrapsView({
       </div>
 
       <div className="console-panel overflow-hidden rounded-2xl">
-        <div className="border-b border-white/[0.08] px-5 py-3.5 font-mono text-xs text-neutral-300">
+        <div className="border-b border-white/8 px-5 py-3.5 font-mono text-xs text-neutral-300">
           Armed Canary Sensors ({canaries.length})
         </div>
         {canaries.length === 0 ? (
@@ -473,7 +473,7 @@ export function CanariesAndTrapsView({
             No canary honey-secrets planted yet.
           </div>
         ) : (
-          <div className="divide-y divide-white/[0.06]">
+          <div className="divide-y divide-white/6">
             {canaries.map((c) => (
               <div
                 key={c.id}
@@ -482,7 +482,7 @@ export function CanariesAndTrapsView({
                 <div>
                   <div className="flex items-center gap-2">
                     <span className="font-semibold text-white">{c.keyName}</span>
-                    <span className="rounded border border-white/10 px-1.5 py-0.5 text-[10px] text-neutral-400">
+                    <span className="rounded-sm border border-white/10 px-1.5 py-0.5 text-[10px] text-neutral-400">
                       {c.environment?.name}
                     </span>
                     <span className="text-[10px] text-neutral-500">
@@ -678,7 +678,7 @@ export function SignedWebhooksView({
       </form>
 
       <div className="console-panel overflow-hidden rounded-2xl">
-        <div className="border-b border-white/[0.08] px-5 py-3.5 font-mono text-xs text-neutral-300">
+        <div className="border-b border-white/8 px-5 py-3.5 font-mono text-xs text-neutral-300">
           Configured Endpoints ({webhooks.length})
         </div>
 
@@ -687,7 +687,7 @@ export function SignedWebhooksView({
             No outbound webhooks registered for this project.
           </div>
         ) : (
-          <div className="divide-y divide-white/[0.06]">
+          <div className="divide-y divide-white/6">
             {webhooks.map((w) => (
               <div key={w.id} className="px-5 py-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
@@ -718,7 +718,7 @@ export function SignedWebhooksView({
                     <button
                       type="button"
                       onClick={() => handleToggleDeliveries(w.id)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-white/[0.12] bg-white/[0.03] px-2.5 py-1.5 font-mono text-[11px] text-neutral-200 hover:text-white"
+                      className="inline-flex items-center gap-1 rounded-lg border border-white/12 bg-white/3 px-2.5 py-1.5 font-mono text-[11px] text-neutral-200 hover:text-white"
                     >
                       <span>Deliveries</span>
                       {expandedId === w.id ? (
@@ -738,7 +738,7 @@ export function SignedWebhooksView({
                 </div>
 
                 {expandedId === w.id && (
-                  <div className="mt-3 rounded-xl border border-white/[0.08] bg-black/50 p-3 font-mono text-[11px] tabular-nums">
+                  <div className="mt-3 rounded-xl border border-white/8 bg-black/50 p-3 font-mono text-[11px] tabular-nums">
                     {deliveries.length === 0 ? (
                       <div className="text-neutral-500">
                         No webhook deliveries recorded yet.
@@ -747,7 +747,7 @@ export function SignedWebhooksView({
                       deliveries.slice(0, 8).map((d) => (
                         <div
                           key={d.id}
-                          className="flex flex-wrap justify-between border-b border-white/[0.05] py-1.5 last:border-0"
+                          className="flex flex-wrap justify-between border-b border-white/5 py-1.5 last:border-0"
                         >
                           <span className="text-white">{d.event}</span>
                           <span className="text-neutral-400">

@@ -73,7 +73,7 @@ export default function SecurityArchitecturePage() {
 
       <main className="mx-auto max-w-5xl px-4 py-16 sm:px-6 sm:py-24">
         <div className="max-w-3xl">
-          <div className="inline-flex items-center gap-2 rounded-md border border-white/[0.14] bg-white/[0.03] px-3 py-1.5 font-mono text-[11px] text-neutral-300">
+          <div className="inline-flex items-center gap-2 rounded-md border border-white/[0.14] bg-white/3 px-3 py-1.5 font-mono text-[11px] text-neutral-300">
             <Lock className="h-3.5 w-3.5 text-white" />
             <span>ZERO-TRUST ARCHITECTURE SPECIFICATION</span>
           </div>
@@ -83,7 +83,7 @@ export default function SecurityArchitecturePage() {
               first principles.
             </span>
           </h1>
-          <p className="mt-4 text-sm leading-relaxed text-neutral-400 sm:text-base">
+          <p className="mt-4 text-sm leading-relaxed text-neutral-400 sm:text-base sm:leading-6">
             AegisLease assumes networks are hostile, developer laptops get
             compromised, and AI agents hallucinate. Every subsystem enforces
             least privilege, bounded lifetime, and mathematical tamper evidence.
@@ -94,20 +94,20 @@ export default function SecurityArchitecturePage() {
           {PILLARS.map((p) => (
             <div
               key={p.title}
-              className="specular-card rounded-2xl border border-white/[0.1] bg-[#07070a] p-6 sm:p-8"
+              className="specular-card rounded-2xl border border-white/10 bg-[#07070a] p-6 sm:p-8"
             >
               <div className="flex items-center gap-3">
-                <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/15 bg-white/[0.04]">
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/15 bg-white/4">
                   <p.icon className="h-4 w-4 text-white" />
                 </span>
                 <h2 className="text-lg font-semibold text-white sm:text-xl">
                   {p.title}
                 </h2>
               </div>
-              <p className="mt-3 text-xs leading-relaxed text-neutral-400 sm:text-sm">
+              <p className="mt-3 text-xs leading-relaxed text-neutral-400 sm:text-sm sm:leading-5">
                 {p.body}
               </p>
-              <pre className="mt-5 overflow-x-auto rounded-xl border border-white/[0.08] bg-[#040406] p-4 font-mono text-xs leading-relaxed text-neutral-200">
+              <pre className="mt-5 overflow-x-auto rounded-xl border border-white/8 bg-[#040406] p-4 font-mono text-xs leading-relaxed text-neutral-200">
                 {p.code}
               </pre>
             </div>
@@ -116,14 +116,14 @@ export default function SecurityArchitecturePage() {
 
         {/* SHA-256 Audit Ledger Section */}
         <section id="audit" className="mt-16">
-          <div className="specular-card rounded-2xl border border-white/[0.1] bg-[#07070a] p-6 sm:p-8">
+          <div className="specular-card rounded-2xl border border-white/10 bg-[#07070a] p-6 sm:p-8">
             <div className="flex items-center gap-3">
               <Activity className="h-5 w-5 text-white" />
               <h2 className="text-xl font-semibold text-white">
                 5. Tamper-Evident SHA-256 Hash-Chained Audit Ledger
               </h2>
             </div>
-            <p className="mt-3 text-xs leading-relaxed text-neutral-400 sm:text-sm">
+            <p className="mt-3 text-xs leading-relaxed text-neutral-400 sm:text-sm sm:leading-5">
               Every state transition is serialized per tenant using{" "}
               <code className="font-mono text-neutral-200">
                 pg_advisory_xact_lock
@@ -145,16 +145,16 @@ export default function SecurityArchitecturePage() {
           <h2 className="text-2xl font-semibold tracking-tight text-white">
             Measured Cloud Concurrency Benchmarks
           </h2>
-          <div className="specular-card mt-6 overflow-x-auto rounded-2xl border border-white/[0.1] bg-[#07070a]">
+          <div className="specular-card mt-6 overflow-x-auto rounded-2xl border border-white/10 bg-[#07070a]">
             <table className="w-full min-w-[640px] text-left text-xs tabular-nums">
-              <thead className="border-b border-white/[0.09] bg-white/[0.02] font-mono text-[11px] uppercase tracking-wider text-neutral-400">
+              <thead className="border-b border-white/9 bg-white/2 font-mono text-[11px] uppercase tracking-wider text-neutral-400">
                 <tr>
                   <th className="px-5 py-3.5">Workload</th>
                   <th className="px-5 py-3.5 text-white">Throughput</th>
                   <th className="px-5 py-3.5">Verified Invariant</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-white/[0.06]">
+              <tbody className="divide-y divide-white/6">
                 {BENCHMARKS.map((b) => (
                   <tr key={b.workload}>
                     <td className="px-5 py-3.5 font-medium text-neutral-200">
@@ -183,7 +183,7 @@ export default function SecurityArchitecturePage() {
           </Link>
           <Link
             href="/docs"
-            className="rounded-full border border-white/15 bg-white/[0.04] px-6 py-3 text-xs font-medium text-white transition hover:bg-white/[0.09]"
+            className="rounded-full border border-white/15 bg-white/4 px-6 py-3 text-xs font-medium text-white transition hover:bg-white/9"
           >
             Explore CLI &amp; SDK Reference →
           </Link>

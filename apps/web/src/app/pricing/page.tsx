@@ -347,7 +347,7 @@ export default function PricingPage() {
                     className={`flex h-full flex-col justify-between rounded-2xl border p-6 transition ${
                       t.featured
                         ? "featured-shield-card border-white/35"
-                        : "specular-card border-white/[0.1] hover:border-white/20"
+                        : "specular-card border-white/10 hover:border-white/20"
                     }`}
                   >
                     <div>
@@ -366,7 +366,7 @@ export default function PricingPage() {
                         {pricing.tagline}
                       </p>
 
-                      <div className="mt-5 border-b border-white/[0.08] pb-5 tabular-nums">
+                      <div className="mt-5 border-b border-white/8 pb-5 tabular-nums">
                         <div className="flex items-baseline gap-1.5">
                           <AnimatedPrice
                             value={price}
@@ -413,7 +413,7 @@ export default function PricingPage() {
                       className={`mt-8 block rounded-xl py-2.5 text-center text-xs font-semibold transition ${
                         t.featured
                           ? "bg-white text-neutral-950 shadow-[0_0_24px_rgba(255,255,255,0.18)] hover:bg-neutral-200"
-                          : "border border-white/15 bg-white/[0.04] text-white hover:border-white/30 hover:bg-white/[0.08]"
+                          : "border border-white/15 bg-white/4 text-white hover:border-white/30 hover:bg-white/8"
                       }`}
                     >
                       {price === 0
@@ -441,7 +441,7 @@ export default function PricingPage() {
               <h2 className="text-xl font-semibold text-white">
                 Run AegisLease inside your own Kubernetes cluster or air-gapped VPC
               </h2>
-              <p className="max-w-2xl text-xs leading-relaxed text-neutral-400 sm:text-sm">
+              <p className="max-w-2xl text-xs leading-relaxed text-neutral-400 sm:text-sm sm:leading-5">
                 Deploy with our official Helm chart (
                 <code className="font-mono text-neutral-200">
                   charts/aegislease
@@ -454,7 +454,7 @@ export default function PricingPage() {
             <div className="flex shrink-0 flex-wrap gap-3">
               <Link
                 href="/docs"
-                className="rounded-xl border border-white/15 bg-white/[0.05] px-5 py-2.5 text-xs font-semibold text-white transition hover:bg-white hover:text-black"
+                className="rounded-xl border border-white/15 bg-white/5 px-5 py-2.5 text-xs font-semibold text-white transition hover:bg-white hover:text-black"
               >
                 Self-Host Deployment Docs →
               </Link>
@@ -473,9 +473,9 @@ export default function PricingPage() {
           <h2 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl">
             Detailed plan specifications
           </h2>
-          <div className="specular-card mt-8 overflow-x-auto rounded-2xl border border-white/[0.1] bg-[#07070a]">
+          <div className="specular-card mt-8 overflow-x-auto rounded-2xl border border-white/10 bg-[#07070a]">
             <table className="w-full min-w-[680px] text-left text-xs">
-              <thead className="border-b border-white/[0.09] bg-white/[0.02] font-mono text-[11px] uppercase tracking-wider text-neutral-400">
+              <thead className="border-b border-white/9 bg-white/2 font-mono text-[11px] uppercase tracking-wider text-neutral-400">
                 <tr>
                   <th className="px-5 py-4 font-semibold text-neutral-200">
                     Capability
@@ -486,9 +486,9 @@ export default function PricingPage() {
                   <th className="px-5 py-4">Citadel</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-white/[0.06] tabular-nums">
+              <tbody className="divide-y divide-white/6 tabular-nums">
                 {MATRIX_ROWS.map((row) => (
-                  <tr key={row.feature} className="hover:bg-white/[0.015]">
+                  <tr key={row.feature} className="hover:bg-white/1.5">
                     <td className="px-5 py-3.5 font-medium text-neutral-200">
                       {row.feature}
                     </td>
@@ -528,12 +528,12 @@ export default function PricingPage() {
               return (
                 <div
                   key={item.q}
-                  className="specular-card overflow-hidden rounded-2xl border border-white/[0.1] bg-[#07070a]"
+                  className="specular-card overflow-hidden rounded-2xl border border-white/10 bg-[#07070a]"
                 >
                   <button
                     type="button"
                     onClick={() => setOpenFaq(open ? null : idx)}
-                    className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left text-sm font-medium text-white transition hover:bg-white/[0.02]"
+                    className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left text-sm font-medium text-white transition hover:bg-white/2"
                   >
                     <span>{item.q}</span>
                     <ChevronDown
@@ -554,7 +554,7 @@ export default function PricingPage() {
                         }}
                         className="overflow-hidden"
                       >
-                        <div className="border-t border-white/[0.06] px-5 py-4 text-xs leading-relaxed text-neutral-400">
+                        <div className="border-t border-white/6 px-5 py-4 text-xs leading-relaxed text-neutral-400">
                           {item.a}
                         </div>
                       </motion.div>

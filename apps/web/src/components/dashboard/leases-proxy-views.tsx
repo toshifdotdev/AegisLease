@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Database,
   Play,
@@ -43,6 +43,7 @@ function formatRemaining(expiresAt: string, nowMs: number): string {
 export function LeasesAndTargetsView({
   project,
   selectedEnv,
+  initialTargetId,
   canManageTargets,
   notify,
   copyText,
@@ -50,11 +51,15 @@ export function LeasesAndTargetsView({
 }: {
   project: ProjectSummary | undefined;
   selectedEnv: EnvironmentName;
+  initialTargetId?: string;
   canManageTargets: boolean;
   notify: NotifyFn;
   copyText: CopyFn;
   onReloadProjects: () => Promise<void>;
 }) {
+  const leaseLoad = useRef(0);
+  const [revoking, setRevoking] = useState<string[]>([]);
+  const [confirmRevoke, setConfirmRevoke] = useState("");
   const [leases, setLeases] = useState<LeaseRecord[]>([]);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [issuedBanner, setIssuedBanner] = useState<{
@@ -74,7 +79,7 @@ export function LeasesAndTargetsView({
   // Issue Dynamic Lease form
   const [scope, setScope] = useState<LeaseScope>("READ_ONLY");
   const [ttlSeconds, setTtlSeconds] = useState(1800);
-  const [selectedTargetId, setSelectedTargetId] = useState("");
+  const [selectedTargetId, setSelectedTargetId] = useState(initialTargetId ?? "");
   const [heartbeatSec, setHeartbeatSec] = useState("");
 
   useEffect(() => {
@@ -84,11 +89,12 @@ export function LeasesAndTargetsView({
 
   const loadLeases = useCallback(async () => {
     if (!project) return;
+    const request = ++leaseLoad.current;
     try {
       const res = await apiFetch<{ leases: LeaseRecord[] }>(
         `/api/projects/${project.id}/leases`
       );
-      setLeases(res.leases ?? []);
+      if (request === leaseLoad.current) setLeases(res.leases ?? []);
     } catch (err) {
       notify("err", (err as Error).message);
     }
@@ -254,16 +260,30 @@ export function LeasesAndTargetsView({
     }
   };
 
-  const handleRevoke = async (leaseId: string) => {
+  const handleRevoke = async (lease: LeaseRecord) => {
+    if (revoking.includes(lease.id)) return;
+    setConfirmRevoke("");
+    setRevoking(ids => [...ids, lease.id]);
     try {
-      await apiFetch(`/api/leases/${leaseId}/revoke`, {
-        method: "POST",
-        body: JSON.stringify({ reason: "console_manual_revoke" }),
-      });
-      await loadLeases();
-      notify("ok", "Terminated PostgreSQL backends & dropped role");
+      const result = await apiFetch<{ verification?: LeaseRecord["verification"] }>(
+        `/api/leases/${lease.id}/revoke`, {
+          method: "POST",
+          body: JSON.stringify({ reason: "console_manual_revoke" }),
+        }
+      );
+      const evidence = result.verification;
+      if (evidence?.state === "CONFIRMED") {
+        notify("ok", "PostgreSQL confirmed role removal and zero open sessions.");
+      } else if (evidence?.state === "PENDING") {
+        notify("err", "Cleanup is pending. Access may still be open.");
+      } else {
+        notify("ok", "Revocation request processed. Check the lease status below.");
+      }
     } catch (err) {
       notify("err", (err as Error).message);
+    } finally {
+      await loadLeases();
+      setRevoking(ids => ids.filter(id => id !== lease.id));
     }
   };
 
@@ -347,14 +367,14 @@ export function LeasesAndTargetsView({
             <button
               type="submit"
               disabled={!targetEnvironment}
-              className="w-full rounded-lg border border-white/15 bg-white/[0.05] py-2 text-xs font-semibold text-white transition hover:bg-white hover:text-black disabled:opacity-50"
+              className="w-full rounded-lg border border-white/15 bg-white/5 py-2 text-xs font-semibold text-white transition hover:bg-white hover:text-black disabled:opacity-50"
             >
               Encrypt & Register PostgreSQL Target
             </button>
           </form>}
 
           {targets.length > 0 && (
-            <div className="divide-y divide-white/[0.06] rounded-xl border border-white/[0.08] bg-black/40">
+            <div className="divide-y divide-white/6 rounded-xl border border-white/8 bg-black/40">
               {targets.map((t) => (
                 <div
                   key={t.id}
@@ -371,7 +391,7 @@ export function LeasesAndTargetsView({
                     type="button"
                     disabled={rotatingTargetId === t.id}
                     onClick={() => handleRotateTargetRoot(t.id, t.name)}
-                    className="inline-flex items-center gap-1 rounded-md border border-white/[0.12] bg-white/[0.04] px-2.5 py-1 text-[11px] text-neutral-200 hover:bg-white hover:text-black disabled:opacity-50"
+                    className="inline-flex items-center gap-1 rounded-md border border-white/12 bg-white/4 px-2.5 py-1 text-[11px] text-neutral-200 hover:bg-white hover:text-black disabled:opacity-50"
                   >
                     <RotateCw
                       className={`h-3 w-3 ${
@@ -497,7 +517,7 @@ export function LeasesAndTargetsView({
             <button
               type="button"
               onClick={handleIssueEnvBundle}
-              className="rounded-lg border border-white/15 bg-white/[0.04] px-3.5 py-2.5 text-xs font-medium text-white hover:bg-white/[0.09]"
+              className="rounded-lg border border-white/15 bg-white/4 px-3.5 py-2.5 text-xs font-medium text-white hover:bg-white/9"
             >
               Mint Env Bundle
             </button>
@@ -507,7 +527,7 @@ export function LeasesAndTargetsView({
 
       {/* Live Lease Ledger */}
       <div className="console-panel overflow-hidden rounded-2xl">
-        <div className="flex items-center justify-between border-b border-white/[0.08] px-5 py-3.5">
+        <div className="flex items-center justify-between border-b border-white/8 px-5 py-3.5">
           <span className="font-mono text-xs text-neutral-300 tabular-nums">
             Active & Historical Credential Leases ({leases.length})
           </span>
@@ -527,7 +547,7 @@ export function LeasesAndTargetsView({
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left font-mono text-xs tabular-nums">
-              <thead className="border-b border-white/[0.08] bg-white/[0.02] text-[10px] uppercase tracking-wider text-neutral-400">
+              <thead className="border-b border-white/8 bg-white/2 text-[10px] uppercase tracking-wider text-neutral-400">
                 <tr>
                   <th className="px-5 py-3">Type / Role</th>
                   <th className="px-5 py-3">Env · Scope</th>
@@ -536,9 +556,9 @@ export function LeasesAndTargetsView({
                   <th className="px-5 py-3 text-right">Controls</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-white/[0.06]">
+              <tbody className="divide-y divide-white/6">
                 {leases.map((l) => (
-                  <tr key={l.id} className="hover:bg-white/[0.015]">
+                  <tr key={l.id} className="hover:bg-white/1.5">
                     <td className="px-5 py-3">
                       <div className="font-semibold text-white">
                         {l.pgRoleName ?? l.type}
@@ -557,25 +577,45 @@ export function LeasesAndTargetsView({
                             ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-300"
                             : l.status === "REVOKED"
                               ? "border-rose-500/35 bg-rose-500/10 text-rose-300"
-                              : "border-white/10 bg-white/[0.03] text-neutral-400"
+                              : "border-white/10 bg-white/3 text-neutral-400"
                         }`}
                       >
-                        {l.status}
+                        {l.verification?.state === "PENDING" ? "Cleanup pending" : l.status}
                       </span>
+                      {l.verification?.state === "PENDING" && (
+                        <div className="mt-2 text-amber-200">
+                          Role unconfirmed · Sessions unknown
+                          {l.verification.lastAttemptAt && <div>Last attempt {new Date(l.verification.lastAttemptAt).toISOString()}</div>}
+                        </div>
+                      )}
+                      {l.verification?.state === "CONFIRMED" && (
+                        <div className="mt-2 text-emerald-200">
+                          Role removed · 0 open sessions
+                          {l.verification.verifiedAt && <div>Verified {new Date(l.verification.verifiedAt).toISOString()}</div>}
+                        </div>
+                      )}
+                      {l.verification?.state === "UNKNOWN" && <div className="mt-2">No database confirmation recorded</div>}
                     </td>
                     <td className="px-5 py-3 text-neutral-200">
                       {l.status === "ACTIVE"
                         ? formatRemaining(l.expiresAt, nowMs)
-                        : l.revocationReason ?? "expired"}
+                        : l.revocationReason ?? "—"}
                     </td>
                     <td className="px-5 py-3 text-right">
+                      {l.verification?.state === "PENDING" && (
+                        <button type="button" disabled={revoking.includes(l.id)}
+                          className="rounded-sm border border-white/15 px-2 py-1"
+                          onClick={() => void handleRevoke(l)}>
+                          {revoking.includes(l.id) ? "Retrying…" : "Retry cleanup"}
+                        </button>
+                      )}
                       {l.status === "ACTIVE" && (
                         <div className="inline-flex items-center gap-1.5">
                           {l.heartbeatIntervalSeconds && (
                             <button
                               type="button"
                               onClick={() => handleHeartbeat(l.id)}
-                              className="inline-flex items-center gap-1 rounded border border-white/[0.12] bg-white/[0.04] px-2 py-1 text-[10px] text-neutral-200 hover:text-white"
+                              className="inline-flex items-center gap-1 rounded-sm border border-white/12 bg-white/4 px-2 py-1 text-[10px] text-neutral-200 hover:text-white"
                               title="Send Dead-Man's Switch heartbeat"
                             >
                               <HeartPulse className="h-3 w-3" />
@@ -585,19 +625,23 @@ export function LeasesAndTargetsView({
                           <button
                             type="button"
                             onClick={() => handleRenew(l.id)}
-                            className="inline-flex items-center gap-1 rounded border border-white/[0.12] bg-white/[0.04] px-2 py-1 text-[10px] text-neutral-200 hover:text-white"
+                            className="inline-flex items-center gap-1 rounded-sm border border-white/12 bg-white/4 px-2 py-1 text-[10px] text-neutral-200 hover:text-white"
                           >
                             <Clock className="h-3 w-3" />
                             +30m
                           </button>
                           <button
                             type="button"
-                            onClick={() => handleRevoke(l.id)}
-                            className="inline-flex items-center gap-1 rounded border border-rose-500/35 bg-rose-500/10 px-2 py-1 text-[10px] text-rose-300 hover:bg-rose-500/20"
+                            disabled={revoking.includes(l.id)}
+                            onClick={() => confirmRevoke === l.id ? void handleRevoke(l) : setConfirmRevoke(l.id)}
+                            className="inline-flex items-center gap-1 rounded-sm border border-rose-500/35 bg-rose-500/10 px-2 py-1 text-[10px] text-rose-300 hover:bg-rose-500/20"
                           >
                             <XCircle className="h-3 w-3" />
-                            Revoke
+                            {confirmRevoke === l.id ? "Confirm revoke" : "Revoke"}
                           </button>
+                          {confirmRevoke === l.id && (
+                            <button type="button" onClick={() => setConfirmRevoke("")}>Cancel</button>
+                          )}
                         </div>
                       )}
                     </td>
@@ -922,7 +966,7 @@ export function AiProxyAndAgentsView({
                 className={`rounded-md px-2.5 py-1 font-mono text-[11px] font-semibold transition ${
                   methods.includes(verb)
                     ? "bg-white text-neutral-950"
-                    : "border border-white/10 bg-white/[0.03] text-neutral-400"
+                    : "border border-white/10 bg-white/3 text-neutral-400"
                 }`}
               >
                 {verb}
@@ -962,7 +1006,7 @@ export function AiProxyAndAgentsView({
             </form>
 
             {agents.length > 0 && (
-              <div className="divide-y divide-white/[0.06] rounded-xl border border-white/[0.08] bg-black/40">
+              <div className="divide-y divide-white/6 rounded-xl border border-white/8 bg-black/40">
                 {agents.map((ag) => (
                   <div
                     key={ag.id}
@@ -1024,7 +1068,7 @@ export function AiProxyAndAgentsView({
                 Copy JSON
               </button>
             </div>
-            <pre className="overflow-x-auto rounded-xl border border-white/[0.08] bg-black/60 p-3 font-mono text-[10px] leading-relaxed text-neutral-300">
+            <pre className="overflow-x-auto rounded-xl border border-white/8 bg-black/60 p-3 font-mono text-[10px] leading-relaxed text-neutral-300">
               {mcpSnippet}
             </pre>
           </div>

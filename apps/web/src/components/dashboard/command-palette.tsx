@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import {
+  LayoutDashboard,
   Search,
   Lock,
   GitCompare,
@@ -43,7 +44,7 @@ export function ConsoleCommandPalette({
   onClose: () => void;
   onNavigate: (section: ConsoleSection) => void;
   onSwitchEnv: (env: EnvironmentName) => void;
-  onOpenNewProject: () => void;
+  onOpenNewProject?: () => void;
   onOpenKillSwitch: () => void;
   onVerifyAudit: () => void;
   onSignOut: () => void;
@@ -53,6 +54,14 @@ export function ConsoleCommandPalette({
 
   const items = useMemo<CommandItem[]>(
     () => [
+      {
+        id: "nav-overview",
+        group: "Navigation",
+        label: "Workspace overview",
+        hint: "Dashboard",
+        icon: LayoutDashboard,
+        onSelect: () => onNavigate("overview"),
+      },
       {
         id: "nav-vault",
         group: "Navigation",
@@ -141,14 +150,14 @@ export function ConsoleCommandPalette({
         icon: CreditCard,
         onSelect: () => onNavigate("billing"),
       },
-      {
+      ...(onOpenNewProject ? [{
         id: "act-project",
         group: "Quick Actions",
         label: "Create New Encrypted Project",
         hint: "Action",
         icon: Plus,
         onSelect: onOpenNewProject,
-      },
+      }] : []),
       {
         id: "act-env-dev",
         group: "Quick Actions",
@@ -259,17 +268,17 @@ export function ConsoleCommandPalette({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-xl overflow-hidden rounded-2xl border border-white/[0.15] bg-[#09090c] shadow-[0_32px_90px_rgba(0,0,0,0.95)]"
+        className="w-full max-w-xl overflow-hidden rounded-2xl border border-white/15 bg-[#09090c] shadow-[0_32px_90px_rgba(0,0,0,0.95)]"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center gap-3 border-b border-white/[0.08] px-4 py-3.5">
+        <div className="flex items-center gap-3 border-b border-white/8 px-4 py-3.5">
           <Search className="h-4 w-4 text-neutral-400" />
           <input
             autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Jump to view or run a security command..."
-            className="w-full bg-transparent text-sm text-white placeholder-neutral-500 focus:outline-none"
+            className="w-full bg-transparent text-sm text-white placeholder-neutral-500 focus:outline-hidden"
           />
           <span className="noir-kbd">ESC</span>
         </div>
@@ -294,7 +303,7 @@ export function ConsoleCommandPalette({
                   className={`flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-left text-xs transition ${
                     selected
                       ? "bg-white text-neutral-950"
-                      : "text-neutral-300 hover:bg-white/[0.05]"
+                      : "text-neutral-300 hover:bg-white/5"
                   }`}
                 >
                   <div className="flex items-center gap-3">

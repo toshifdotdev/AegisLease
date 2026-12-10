@@ -351,7 +351,7 @@ export function VaultExplorerView({
           <button
             type="button"
             onClick={() => setShowOverridePanel((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.12] bg-white/[0.03] px-3 py-2 text-xs text-neutral-200 transition hover:bg-white/[0.07]"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/3 px-3 py-2 text-xs text-neutral-200 transition hover:bg-white/[0.07]"
           >
             <UserCog className="h-3.5 w-3.5" />
             <span>My Overrides ({overrides.length})</span>
@@ -359,7 +359,7 @@ export function VaultExplorerView({
           <button
             type="button"
             onClick={() => setShowBulkModal((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.12] bg-white/[0.03] px-3 py-2 text-xs text-neutral-200 transition hover:bg-white/[0.07]"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/3 px-3 py-2 text-xs text-neutral-200 transition hover:bg-white/[0.07]"
           >
             <Upload className="h-3.5 w-3.5" />
             <span>Import .env</span>
@@ -367,7 +367,7 @@ export function VaultExplorerView({
           <button
             type="button"
             onClick={() => handleExport("dotenv")}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.12] bg-white/[0.03] px-3 py-2 text-xs text-neutral-200 transition hover:bg-white/[0.07]"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/3 px-3 py-2 text-xs text-neutral-200 transition hover:bg-white/[0.07]"
           >
             <Download className="h-3.5 w-3.5" />
             <span>Export .env</span>
@@ -376,7 +376,7 @@ export function VaultExplorerView({
             type="button"
             onClick={handleRotateOrgKek}
             disabled={rotatingKek}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-white/20 bg-white/[0.06] px-3 py-2 font-mono text-xs font-medium text-white transition hover:bg-white hover:text-black disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-white/20 bg-white/6 px-3 py-2 font-mono text-xs font-medium text-white transition hover:bg-white hover:text-black disabled:opacity-50"
           >
             <KeyRound className="h-3.5 w-3.5" />
             <span>{rotatingKek ? "Re-wrapping..." : "Rotate Tenant KEK"}</span>
@@ -474,7 +474,7 @@ export function VaultExplorerView({
           </form>
 
           {overrides.length > 0 && (
-            <div className="divide-y divide-white/[0.06] rounded-xl border border-white/[0.07] bg-black/40">
+            <div className="divide-y divide-white/6 rounded-xl border border-white/[0.07] bg-black/40">
               {overrides.map((ovr) => (
                 <div
                   key={ovr.id}
@@ -515,12 +515,12 @@ export function VaultExplorerView({
               max={604800}
               value={ttlPolicyInput}
               onChange={(e) => setTtlPolicyInput(Number(e.target.value))}
-              className="noir-input w-24 rounded px-2 py-1 text-xs tabular-nums"
+              className="noir-input w-24 rounded-sm px-2 py-1 text-xs tabular-nums"
             />
             <button
               type="button"
               onClick={handleUpdateEnvTtl}
-              className="rounded border border-white/15 bg-white/[0.05] px-2.5 py-1 text-[11px] text-white hover:bg-white/[0.12]"
+              className="rounded-sm border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] text-white hover:bg-white/12"
             >
               Save Policy
             </button>
@@ -566,7 +566,7 @@ export function VaultExplorerView({
 
       {/* Secrets Table */}
       <div className="console-panel overflow-hidden rounded-2xl">
-        <div className="flex items-center justify-between border-b border-white/[0.08] px-5 py-3.5">
+        <div className="flex items-center justify-between border-b border-white/8 px-5 py-3.5">
           <span className="font-mono text-xs text-neutral-300 tabular-nums">
             {loading
               ? "Decrypting metadata..."
@@ -587,21 +587,21 @@ export function VaultExplorerView({
             or bulk-import a .env file.
           </div>
         ) : (
-          <div className="divide-y divide-white/[0.06]">
+          <div className="divide-y divide-white/6">
             {secrets.map((sec) => {
               const plain = revealed[sec.id];
               const headVer = sec.versions?.[0];
               return (
                 <div
                   key={sec.id}
-                  className="flex flex-wrap items-center justify-between gap-4 px-5 py-3.5 transition hover:bg-white/[0.015]"
+                  className="flex flex-wrap items-center justify-between gap-4 px-5 py-3.5 transition hover:bg-white/1.5"
                 >
                   <div className="min-w-[220px] flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-mono text-xs font-semibold text-white">
                         {sec.key}
                       </span>
-                      <span className="rounded border border-white/[0.12] bg-white/[0.04] px-1.5 py-0.5 font-mono text-[10px] text-neutral-300 tabular-nums">
+                      <span className="rounded-sm border border-white/12 bg-white/4 px-1.5 py-0.5 font-mono text-[10px] text-neutral-300 tabular-nums">
                         v{sec.currentVersion}
                       </span>
                       {headVer && (
@@ -610,7 +610,7 @@ export function VaultExplorerView({
                         </span>
                       )}
                       {sec.folder && (
-                        <span className="inline-flex items-center gap-1 rounded bg-white/[0.04] px-2 py-0.5 font-mono text-[10px] text-neutral-300">
+                        <span className="inline-flex items-center gap-1 rounded-sm bg-white/4 px-2 py-0.5 font-mono text-[10px] text-neutral-300">
                           <Folder className="h-2.5 w-2.5" />
                           {sec.folder}
                         </span>
@@ -618,7 +618,7 @@ export function VaultExplorerView({
                       {sec.tags?.map((tg) => (
                         <span
                           key={tg}
-                          className="inline-flex items-center gap-1 rounded border border-white/10 px-1.5 py-0.5 font-mono text-[10px] text-neutral-400"
+                          className="inline-flex items-center gap-1 rounded-sm border border-white/10 px-1.5 py-0.5 font-mono text-[10px] text-neutral-400"
                         >
                           <Tag className="h-2.5 w-2.5" />
                           {tg}
@@ -628,7 +628,7 @@ export function VaultExplorerView({
 
                     <div className="mt-1.5 font-mono text-xs">
                       {plain !== undefined ? (
-                        <span className="break-all rounded bg-white/[0.06] px-2 py-0.5 text-neutral-100">
+                        <span className="break-all rounded-sm bg-white/6 px-2 py-0.5 text-neutral-100">
                           {plain}
                         </span>
                       ) : (
@@ -643,7 +643,7 @@ export function VaultExplorerView({
                     <button
                       type="button"
                       onClick={() => handleReveal(sec.id)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1.5 text-xs text-neutral-300 transition hover:border-white/25 hover:text-white"
+                      className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/3 px-2.5 py-1.5 text-xs text-neutral-300 transition hover:border-white/25 hover:text-white"
                       title="Audited reveal"
                     >
                       {plain !== undefined ? (
@@ -658,7 +658,7 @@ export function VaultExplorerView({
                       <button
                         type="button"
                         onClick={() => copyText(plain, sec.key)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1.5 text-xs text-neutral-300 hover:text-white"
+                        className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/3 px-2.5 py-1.5 text-xs text-neutral-300 hover:text-white"
                       >
                         <Copy className="h-3.5 w-3.5" />
                       </button>
@@ -670,7 +670,7 @@ export function VaultExplorerView({
                         onClick={() =>
                           handleRollback(sec.id, sec.currentVersion - 1)
                         }
-                        className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1.5 font-mono text-[11px] text-neutral-300 hover:text-white"
+                        className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/3 px-2.5 py-1.5 font-mono text-[11px] text-neutral-300 hover:text-white"
                       >
                         <RotateCcw className="h-3 w-3" />
                         <span>v{sec.currentVersion - 1}</span>
@@ -680,7 +680,7 @@ export function VaultExplorerView({
                     <button
                       type="button"
                       onClick={() => handleDeleteSecret(sec.id, sec.key)}
-                      className="inline-flex items-center rounded-lg border border-white/10 bg-white/[0.02] p-1.5 text-neutral-400 transition hover:border-rose-500/40 hover:text-rose-400"
+                      className="inline-flex items-center rounded-lg border border-white/10 bg-white/2 p-1.5 text-neutral-400 transition hover:border-rose-500/40 hover:text-rose-400"
                       title="Delete secret"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
@@ -771,7 +771,7 @@ export function DriftMatrixView({
       )}
 
       <div className="console-panel overflow-hidden rounded-2xl">
-        <div className="flex items-center justify-between border-b border-white/[0.08] px-5 py-3.5">
+        <div className="flex items-center justify-between border-b border-white/8 px-5 py-3.5">
           <span className="font-mono text-xs text-neutral-300">
             Zero-Plaintext Structural Drift Matrix ({project.name})
           </span>
@@ -791,7 +791,7 @@ export function DriftMatrixView({
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left font-mono text-xs tabular-nums">
-              <thead className="border-b border-white/[0.08] bg-white/[0.02] text-[10px] uppercase tracking-wider text-neutral-400">
+              <thead className="border-b border-white/8 bg-white/2 text-[10px] uppercase tracking-wider text-neutral-400">
                 <tr>
                   <th className="px-5 py-3">Secret Key</th>
                   <th className="px-5 py-3">DEV</th>
@@ -800,9 +800,9 @@ export function DriftMatrixView({
                   <th className="px-5 py-3">Status</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-white/[0.06]">
+              <tbody className="divide-y divide-white/6">
                 {report.matrix.map((row) => (
-                  <tr key={row.key} className="hover:bg-white/[0.015]">
+                  <tr key={row.key} className="hover:bg-white/1.5">
                     <td className="px-5 py-3 font-semibold text-white">
                       {row.key}
                     </td>
@@ -811,7 +811,7 @@ export function DriftMatrixView({
                       return (
                         <td key={envName} className="px-5 py-3">
                           {cell.exists ? (
-                            <span className="inline-flex items-center gap-1 rounded border border-white/15 bg-white/[0.05] px-2 py-0.5 text-[11px] text-neutral-200">
+                            <span className="inline-flex items-center gap-1 rounded-sm border border-white/15 bg-white/5 px-2 py-0.5 text-[11px] text-neutral-200">
                               <Check className="h-3 w-3 text-emerald-400" />
                               v{cell.version}
                             </span>
@@ -819,7 +819,7 @@ export function DriftMatrixView({
                             <button
                               type="button"
                               onClick={() => onJumpToVaultEnv(envName)}
-                              className="inline-flex items-center gap-1 rounded border border-amber-500/35 bg-amber-500/10 px-2 py-0.5 text-[11px] text-amber-300 hover:bg-amber-500/20"
+                              className="inline-flex items-center gap-1 rounded-sm border border-amber-500/35 bg-amber-500/10 px-2 py-0.5 text-[11px] text-amber-300 hover:bg-amber-500/20"
                             >
                               <AlertTriangle className="h-3 w-3" />
                               Missing (+ Add)

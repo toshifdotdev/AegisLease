@@ -150,7 +150,7 @@ export function AuditAndSiemView({
             className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 font-mono text-[11px] ${
               sseConnected
                 ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-300"
-                : "border-white/10 bg-white/[0.03] text-neutral-400"
+                : "border-white/10 bg-white/3 text-neutral-400"
             }`}
           >
             <span
@@ -173,7 +173,7 @@ export function AuditAndSiemView({
           <button
             type="button"
             onClick={() => handleExportSiem("jsonl")}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.12] bg-white/[0.03] px-3 py-2 font-mono text-xs text-neutral-200 hover:text-white"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/3 px-3 py-2 font-mono text-xs text-neutral-200 hover:text-white"
           >
             <Download className="h-3.5 w-3.5" />
             JSONL
@@ -181,7 +181,7 @@ export function AuditAndSiemView({
           <button
             type="button"
             onClick={() => handleExportSiem("cef")}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.12] bg-white/[0.03] px-3 py-2 font-mono text-xs text-neutral-200 hover:text-white"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/3 px-3 py-2 font-mono text-xs text-neutral-200 hover:text-white"
           >
             <Download className="h-3.5 w-3.5" />
             ArcSight CEF
@@ -201,7 +201,7 @@ export function AuditAndSiemView({
           <button
             type="button"
             onClick={handleSaveRetention}
-            className="rounded-lg border border-white/15 bg-white/[0.05] px-3 py-1.5 text-xs text-white hover:bg-white/[0.12]"
+            className="rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-xs text-white hover:bg-white/12"
           >
             Save
           </button>
@@ -235,14 +235,14 @@ export function AuditAndSiemView({
       )}
 
       <div className="console-panel overflow-hidden rounded-2xl">
-        <div className="border-b border-white/[0.08] px-5 py-3.5 font-mono text-xs text-neutral-300 tabular-nums">
+        <div className="border-b border-white/8 px-5 py-3.5 font-mono text-xs text-neutral-300 tabular-nums">
           Immutable Organization Ledger ({entries.length} recent blocks)
         </div>
-        <div className="divide-y divide-white/[0.06]">
+        <div className="divide-y divide-white/6">
           {entries.map((e) => (
             <div
               key={e.id}
-              className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 font-mono text-xs tabular-nums hover:bg-white/[0.015]"
+              className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 font-mono text-xs tabular-nums hover:bg-white/1.5"
             >
               <div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -515,7 +515,7 @@ export function TeamAndTokensView({
             </button>
           </form>
 
-          <div className="divide-y divide-white/[0.06] rounded-xl border border-white/[0.08] bg-black/40">
+          <div className="divide-y divide-white/6 rounded-xl border border-white/8 bg-black/40">
             {members.map((m) => (
               <div
                 key={m.id}
@@ -566,7 +566,7 @@ export function TeamAndTokensView({
                 .map((inv) => (
                   <div
                     key={inv.id}
-                    className="flex items-center justify-between rounded-lg border border-white/[0.06] px-3 py-1.5 font-mono text-xs text-neutral-300"
+                    className="flex items-center justify-between rounded-lg border border-white/6 px-3 py-1.5 font-mono text-xs text-neutral-300"
                   >
                     <span>
                       {inv.email} ({inv.role})
@@ -875,7 +875,7 @@ export function SecurityAndSsoView({
             {recoveryCodes.map((c) => (
               <div
                 key={c}
-                className="rounded border border-white/10 bg-black/60 px-2.5 py-1.5 text-center"
+                className="rounded-sm border border-white/10 bg-black/60 px-2.5 py-1.5 text-center"
               >
                 {c}
               </div>
@@ -899,7 +899,7 @@ export function SecurityAndSsoView({
                 className={`rounded-full px-2.5 py-0.5 font-mono text-[10px] font-semibold ${
                   twoFactorEnabled
                     ? "bg-emerald-500/15 text-emerald-300"
-                    : "bg-white/[0.06] text-neutral-400"
+                    : "bg-white/6 text-neutral-400"
                 }`}
               >
                 {twoFactorEnabled ? "ENABLED" : "NOT ENROLLED"}
@@ -988,7 +988,7 @@ export function SecurityAndSsoView({
               </button>
             </div>
 
-            <div className="divide-y divide-white/[0.06] rounded-xl border border-white/[0.08] bg-black/40">
+            <div className="divide-y divide-white/6 rounded-xl border border-white/8 bg-black/40">
               {sessions.map((s) => (
                 <div
                   key={s.id}
@@ -1025,7 +1025,7 @@ export function SecurityAndSsoView({
           {planTier !== "CITADEL" ? (
             <div className="featured-shield-card flex h-full flex-col justify-between rounded-2xl border border-white/30 p-6">
               <div>
-                <div className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/[0.06] px-3 py-1 font-mono text-[10px] uppercase tracking-wider text-white">
+                <div className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/6 px-3 py-1 font-mono text-[10px] uppercase tracking-wider text-white">
                   <Building2 className="h-3 w-3" />
                   Citadel Enterprise Gate
                 </div>
@@ -1275,14 +1275,14 @@ export function BillingAndQuotasView({
     <div className="space-y-6">
       {/* Current Subscription & Usage Telemetry */}
       <div className="console-panel rounded-2xl p-6">
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.08] pb-5">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/8 pb-5">
           <div>
             <div className="flex items-center gap-2.5">
               <CreditCard className="h-4 w-4 text-white" />
               <h3 className="text-base font-semibold text-white">
                 {summary.organizationName} · {summary.planTier} Plan
               </h3>
-              <span className="rounded-full border border-white/15 bg-white/[0.06] px-2.5 py-0.5 font-mono text-[10px] uppercase text-neutral-200">
+              <span className="rounded-full border border-white/15 bg-white/6 px-2.5 py-0.5 font-mono text-[10px] uppercase text-neutral-200">
                 {summary.subscriptionStatus}
               </span>
             </div>
@@ -1352,7 +1352,7 @@ export function BillingAndQuotasView({
                   )}
                 </div>
                 {!m.unbounded && (
-                  <div className="mt-2.5 h-1 w-full overflow-hidden rounded-full bg-white/[0.08]">
+                  <div className="mt-2.5 h-1 w-full overflow-hidden rounded-full bg-white/8">
                     <div
                       className="h-full rounded-full bg-white"
                       style={{ width: `${pct}%` }}
@@ -1450,7 +1450,7 @@ export function BillingAndQuotasView({
                 </div>
                 <p className="mt-1 text-xs text-neutral-400">{p.tagline}</p>
 
-                <div className="mt-4 flex items-baseline gap-1 border-b border-white/[0.08] pb-4 tabular-nums">
+                <div className="mt-4 flex items-baseline gap-1 border-b border-white/8 pb-4 tabular-nums">
                   <AnimatedPrice
                     value={price}
                     className="text-3xl font-bold text-white"
@@ -1499,7 +1499,7 @@ export function BillingAndQuotasView({
                 onClick={() => handleCheckout(tierKey)}
                 className={`mt-6 w-full rounded-xl py-2.5 text-xs font-semibold transition ${
                   isCurrent
-                    ? "border border-white/15 bg-white/[0.04] text-neutral-400"
+                    ? "border border-white/15 bg-white/4 text-neutral-400"
                     : "bg-white text-neutral-950 hover:bg-neutral-200"
                 }`}
               >

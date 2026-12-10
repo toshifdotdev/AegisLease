@@ -1,0 +1,105 @@
+# AegisLease console: frontend plan
+
+Design reference: the round 7 console preview (kept locally, not committed).
+Each phase ends in a working app that can ship; nothing waits on the phase after it.
+
+## Principles we hold to in every phase
+
+- **One screen answers one question.** The Overview answers "what has access right now, and does anything need me?" Everything else lives one click away.
+- **Color carries meaning.** Brand blue means interactive, amber means time running out, red means danger, and each environment has its own hue. Nothing is colored for decoration.
+- **Every action is reversible or confirmed.** Destructive actions show their blast radius before they run.
+- **Keyboard first.** ⌘K reaches every page and action; `[` toggles the sidebar; Esc closes any overlay.
+- **No WebGL or shaders in the console.** People use it during incidents and over remote desktops, so speed and clarity come first. Shaders stay an option for the marketing site.
+
+## Stack
+
+| Concern | Choice | Why |
+|---|---|---|
+| Framework | Next.js 16 + React 19 (from 14 + 18) | Next 14 is past end of support ([endoflife.date](https://endoflife.date/nextjs)); HeroUI v3 needs React 19 |
+| Styling | Tailwind CSS 4 (from 3.4) | Required by HeroUI v3; CSS-variable tokens make theming simple |
+| Components | [HeroUI v3](https://heroui.com/en/docs/react/releases/v3-0-0) | Built on React Aria (keyboard, focus, screen readers); drawer, menu with submenus, table with resizable columns, toast, meter; CSS animations |
+| Command palette | `cmdk` | Small, unstyled, fast fuzzy search (HeroUI's palette is in the paid Pro tier) |
+| Data | TanStack Query | Caching, background refresh, and instant (optimistic) Approve/Revoke; replaces hand-written fetch effects |
+| Motion | HeroUI's CSS transitions + Motion (already installed as `framer-motion`) for layout moves | Light runtime, respects reduced motion |
+| Charts | Hand-drawn SVG for micro charts (lease horizon, sparklines); Recharts only if a full chart is needed | Micro charts stay tiny and on-brand |
+| Type | Geist + Geist Mono in the console (shown in round 7); marketing keeps Plus Jakarta Sans and Instrument Serif | Geist is built for product UI and pairs with a mono for IDs. Easy to switch back to Inter |
+| Colors | Tokens taken from the Minute Key mark: teal `#39e2d7` → blue `#248ce7` → indigo `#4850d4`, amber `#faac47` | The logo becomes the palette; see round 7 |
+
+## Phase 0: Foundations (no visible change) · ✅ done 10 Dec 2026
+
+1. ✅ Playwright visual suite (`apps/web/tests/visual`, `npm run test:visual`): 10 public pages, console Overview and Leases with a mocked API and a fixed clock, mobile sign-in, and the design kit. Baselines were recorded on Next 14 before any upgrade.
+2. ✅ Next 14.2 → 16.5 (Turbopack) and React 18 → 19.3. No code changes were needed; typecheck is clean.
+3. ✅ Tailwind 3.4 → 4.3 with `@tailwindcss/upgrade`. Two compatibility fixes keep pixels identical: Tailwind 3 line heights in `globals.css`, and `sm:leading-*` added where Tailwind 3 used to reset the line height (`scripts/tw3-responsive-leading.mjs`).
+4. ✅ HeroUI 3.2 imported per component (`src/styles/heroui.css`), so the CSS dropped from 536 KB to 346 KB. Console tokens are in `src/styles/console-theme.css`. Geist and Geist Mono load through `next/font` without preloading. TanStack Query and cmdk are installed.
+5. ✅ Kill switch mark: the Minute Key broken in two (`src/components/brand/kill-switch-mark.tsx`). The halves part further on hover or focus.
+6. ✅ `/dev/kit` design-kit page, shown only in builds with `NEXT_PUBLIC_DEV_KIT=1`. A new CI job runs the visual suite.
+
+**Result:** all 14 visual tests pass with no differences from the Next 14 baselines. Typecheck is clean across every workspace, and the production build succeeds.
+
+## Phase 1: Console shell
+
+1. Give each section its own URL (`/console/overview`, `/console/access/leases`, …) under one shared layout, replacing today's single page with `?tab=`. Old links, including `?tab=billing&upgrade=…`, redirect.
+2. Sidebar: nested groups, collapse to the icon rail, drag to resize (200–340 px, snaps to the rail), width remembered, `[` shortcut.
+3. Top bar: project switcher, ⌘K search, Inbox with count, kill switch (power icon).
+4. Inbox drawer, toasts, and the ⌘K palette with navigation and the main actions.
+5. The existing section screens render inside the new shell unchanged for now.
+
+**Done when:** every section is reachable through the new shell, by mouse and by keyboard.
+
+## Phase 2: Overview dashboard
+
+1. Database strip with environment filters, the selected database's grants table, live countdowns, and the lease horizon.
+2. Critical-alert banner, plus empty, loading (skeleton) and error states.
+3. **API:** include each lease's database target in `GET /projects/:projectId/leases`. The web app's lease type currently has no target field, and the strip needs one.
+4. Live updates: refresh on lease events from the existing server-sent event stream (the audit log stream), or poll every 15 s to begin with. Countdowns run off a clock synced to the server, so a skewed laptop clock can't mislead anyone.
+
+**Done when:** the new Overview replaces the old one.
+
+## Phase 3: Daily actions without leaving the Overview
+
+1. **Request access:** a form plus ⌘K typing like "read-only prod replica 30m".
+2. **Inbox:** approve or deny, including approving for a shorter time than asked. **API:** one inbox summary endpoint (pending requests, canary trips, unconfirmed revocations, drift, webhook failures, budget warnings) so the drawer loads in a single call.
+3. **Row menu:** extend, revoke, copy connection string.
+4. **Kill switch:** blast radius by environment and agent, typed confirmation. **API:** a dry-run mode that returns counts without revoking anything.
+
+**Done when:** an engineer and an approver can each do a full day's work from the Overview.
+
+## Phase 4: Move the remaining sections onto the new design
+
+Move them one at a time, most-used first:
+
+1. Database leases and targets
+2. Break-glass requests
+3. AI proxy and MCP
+4. Secrets explorer
+5. Drift matrix
+6. Canary traps
+7. Webhooks
+8. Audit log
+9. Team and tokens
+10. SSO, SCIM and 2FA
+11. Billing
+
+Each one swaps the old components for HeroUI plus our tokens and deletes the old code.
+
+## Phase 5: Features competitors don't have
+
+- **Lease horizon** on every database (built in Phase 2), plus an "expiring soon" notification you can act on.
+- **Blast-radius preview** before any destructive action, not only the kill switch.
+- **Access history per database:** a compact 24-hour strip of who had access, and when.
+- **Spend forecast for AI agents**, for example "reaches its cap around 14:20 at the current rate".
+- **Approve from Slack or email** with the same shorter-duration option (needs backend work).
+
+## Phase 6: Quality and finish
+
+- Accessibility audit (axe plus a keyboard-only pass) and a color-contrast check on the new palette.
+- Responsive layout: the sidebar becomes a drawer on tablets and phones.
+- Light theme, using the same tokens.
+- Performance budget for console JavaScript.
+- Animated logo for loading states (set aside for now, as agreed).
+
+## Open decisions
+
+1. Font: Geist (round 7) or Inter (round 6)?
+2. How strong should the color be? Round 7 uses the logo colors for interactive and selected states only.
+3. URL scheme: `/console/...` or keep `/dashboard/...`?

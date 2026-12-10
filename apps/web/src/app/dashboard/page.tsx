@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  LayoutDashboard,
   Lock,
   GitCompare,
   Database,
@@ -29,7 +30,7 @@ import type {
   EnvironmentName,
   PaidPlanTier,
 } from "@aegislease/shared";
-import { apiFetch, clearStoredSession, getStoredSession } from "@/lib/api";
+import { ApiError, apiFetch, clearStoredSession, getStoredSession } from "@/lib/api";
 import { AegisLogoMark } from "@/components/aegis-logos";
 import { NoirSelect } from "@/components/noir-select";
 import { ConsoleCommandPalette } from "@/components/dashboard/command-palette";
@@ -67,6 +68,10 @@ const NAV_GROUPS: Array<{
   }>;
 }> = [
   {
+    heading: "Workspace",
+    items: [{ id: "overview", label: "Dashboard", icon: LayoutDashboard }],
+  },
+  {
     heading: "Secret Vault",
     items: [
       { id: "vault", label: "Secrets Explorer", icon: Lock },
@@ -100,6 +105,7 @@ const NAV_GROUPS: Array<{
 ];
 
 const SECTION_TITLES: Record<ConsoleSection, { title: string; sub: string }> = {
+  overview: { title: "Workspace overview", sub: "Projects and database access" },
   vault: {
     title: "Secrets Explorer",
     sub: "Per-tenant AES-256-GCM envelopes, folders, personal overrides & KEK rotation",
@@ -150,10 +156,15 @@ export default function DashboardPage() {
   const router = useRouter();
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [selectedOrgId, setSelectedOrgId] = useState("");
-  const [projects, setProjects] = useState<ProjectSummary[]>([]);
+  const [projectList, setProjectList] = useState<{ org: string; items: ProjectSummary[]; error?: string }>();
+  const projectRequest = useRef(0);
+  const [profileError, setProfileError] = useState("");
+  const [profileAttempt, setProfileAttempt] = useState(0);
+  const [landingTarget, setLandingTarget] = useState("");
+  const projects = projectList?.org === selectedOrgId ? projectList.items : [];
   const [selectedProjectId, setSelectedProjectId] = useState("");
   const [selectedEnv, setSelectedEnv] = useState<EnvironmentName>("dev");
-  const [section, setSection] = useState<ConsoleSection>("vault");
+  const [section, setSection] = useState<ConsoleSection>("overview");
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   // Command palette + modals
@@ -209,7 +220,7 @@ export default function DashboardPage() {
       const tab = params.get("tab") as ConsoleSection | null;
       const upgrade = params.get("upgrade")?.toUpperCase();
       setSection(upgrade && ["WARD", "SHIELD", "CITADEL"].includes(upgrade) ? "billing" :
-        tab && Object.prototype.hasOwnProperty.call(SECTION_TITLES, tab) ? tab : "vault");
+        tab && Object.prototype.hasOwnProperty.call(SECTION_TITLES, tab) ? tab : "overview");
       setMobileNavOpen(false);
     };
     window.addEventListener("popstate", restoreSection);
@@ -265,38 +276,55 @@ export default function DashboardPage() {
   }, []);
 
   useEffect(() => {
+    let current = true;
+    const login = () => {
+      const destination = window.location.pathname + window.location.search + window.location.hash;
+      router.replace(destination === "/dashboard" ? "/login" : `/login?next=${encodeURIComponent(destination)}`);
+    };
     if (!getStoredSession()) {
-      router.replace("/login");
+      login();
       return;
     }
-    loadProfile().catch(() => {
-      clearStoredSession();
-      router.replace("/login");
+    setProfileError("");
+    loadProfile().catch((err) => {
+      if (!current) return;
+      if (err instanceof ApiError && err.status === 401) {
+        clearStoredSession();
+        login();
+      } else {
+        setProfileError("Your workspace could not be loaded.");
+      }
     });
-  }, [router, loadProfile]);
+    return () => { current = false; };
+  }, [router, loadProfile, profileAttempt]);
 
   const loadProjects = useCallback(async () => {
+    const request = ++projectRequest.current;
     if (!selectedOrgId) return;
     try {
       const res = await apiFetch<{ projects: ProjectSummary[] }>(
         `/api/orgs/${selectedOrgId}/projects`
       );
-      const list = res.projects ?? [];
-      setProjects(list);
-      setSelectedProjectId((prev) =>
-        list.some((p) => p.id === prev) ? prev : list[0]?.id ?? ""
-      );
+      if (request !== projectRequest.current) return;
+      const list = res.projects;
+      setProjectList({ org: selectedOrgId, items: list });
+      setSelectedProjectId(prev => list.some(p => p.id === prev) ? prev : list[0]?.id ?? "");
     } catch (err) {
-      notify("err", (err as Error).message);
+      if (request !== projectRequest.current) return;
+      setProjectList({ org: selectedOrgId, items: [], error: (err as Error).message });
     }
-  }, [selectedOrgId, notify]);
+  }, [selectedOrgId]);
 
   useEffect(() => {
-    loadProjects();
+    void loadProjects();
+    return () => { projectRequest.current++; };
   }, [loadProjects]);
 
   const activeOrg = profile?.organizations.find((o) => o.id === selectedOrgId);
   const activeProject = projects.find((p) => p.id === selectedProjectId);
+
+  const canManage = activeOrg?.role === "ADMIN" || activeOrg?.role === "OWNER";
+  const availableTargets = (activeProject?.databaseTargets ?? []).filter(t => !t.isSandbox && t.environmentName === selectedEnv);
 
   const handleCreateProject = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -370,8 +398,16 @@ export default function DashboardPage() {
     return (
       <div className="flex min-h-screen items-center justify-center bg-canvas">
         <div className="flex items-center gap-3 font-mono text-xs text-neutral-400">
-          <div className="h-4 w-4 animate-spin rounded-full border-2 border-white/20 border-t-white" />
-          <span>Initializing Zero-Trust Console...</span>
+          {profileError ? (
+            <div role="alert">
+              {profileError} <button type="button" className="underline" onClick={() => setProfileAttempt(n => n + 1)}>Retry</button>
+            </div>
+          ) : (
+            <>
+              <div className="h-4 w-4 animate-spin rounded-full border-2 border-white/20 border-t-white" />
+              <span role="status">Loading workspace…</span>
+            </>
+          )}
         </div>
       </div>
     );
@@ -397,7 +433,7 @@ export default function DashboardPage() {
         onClose={() => setPaletteOpen(false)}
         onNavigate={navigateSection}
         onSwitchEnv={(envName) => setSelectedEnv(envName)}
-        onOpenNewProject={() => setNewProjectModal(true)}
+        onOpenNewProject={canManage ? () => setNewProjectModal(true) : undefined}
         onOpenKillSwitch={() => setKillSwitchModal(true)}
         onVerifyAudit={() => navigateSection("audit")}
         onSignOut={handleSignOut}
@@ -406,14 +442,14 @@ export default function DashboardPage() {
       {/* Left Sidebar */}
       <aside
         id="console-navigation"
-        className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col justify-between border-r border-white/[0.08] bg-[#060608] p-4 transition-transform lg:static lg:translate-x-0 ${
-          mobileNavOpen ? "translate-x-0" : "-translate-x-full"
+        className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col justify-between border-r border-white/8 bg-[#060608] p-4 transition-transform lg:static lg:translate-x-0 ${
+          mobileNavOpen ? "translate-x-0" : "invisible -translate-x-full lg:visible"
         }`}
       >
         <div className="space-y-5 overflow-y-auto">
           <div className="flex items-center justify-between px-1">
             <Link href="/" className="flex items-center gap-2.5">
-              <span className="flex h-7 w-7 items-center justify-center rounded-lg border border-white/15 bg-white/[0.04]">
+              <span className="flex h-7 w-7 items-center justify-center rounded-lg border border-white/15 bg-white/4">
                 <AegisLogoMark className="h-4 w-4" />
               </span>
               <span className="text-sm font-semibold tracking-tight text-white">
@@ -421,7 +457,7 @@ export default function DashboardPage() {
               </span>
             </Link>
             {activeOrg && (
-              <span className="rounded border border-white/15 bg-white/[0.05] px-1.5 py-0.5 font-mono text-[9px] font-bold text-neutral-200">
+              <span className="rounded-sm border border-white/15 bg-white/5 px-1.5 py-0.5 font-mono text-[9px] font-bold text-neutral-200">
                 {activeOrg.planTier}
               </span>
             )}
@@ -436,7 +472,7 @@ export default function DashboardPage() {
           </div>
 
           {/* Workspace & Project Switchers */}
-          <div className="space-y-2.5 rounded-xl border border-white/[0.08] bg-black/50 p-3">
+          <div className="space-y-2.5 rounded-xl border border-white/8 bg-black/50 p-3">
             <div>
               <div className="mb-1 flex items-center justify-between font-mono text-[10px] uppercase text-neutral-500">
                 <span>Workspace</span>
@@ -469,13 +505,13 @@ export default function DashboardPage() {
             <div>
               <div className="mb-1 flex items-center justify-between font-mono text-[10px] uppercase text-neutral-500">
                 <span>Project</span>
-                <button
+                {canManage && <button
                   type="button"
                   onClick={() => setNewProjectModal(true)}
                   className="text-neutral-300 hover:text-white"
                 >
                   + New
-                </button>
+                </button>}
               </div>
               {projects.length > 0 ? (
                 <NoirSelect
@@ -489,12 +525,12 @@ export default function DashboardPage() {
                     label: p.name,
                     sublabel: p.description || undefined,
                   }))}
-                  footerAction={{
+                  footerAction={canManage ? {
                     label: "Create New Project",
                     onClick: () => setNewProjectModal(true),
-                  }}
+                  } : undefined}
                 />
-              ) : (
+              ) : canManage && projectList?.org === selectedOrgId && !projectList.error ? (
                 <button
                   type="button"
                   onClick={() => setNewProjectModal(true)}
@@ -503,7 +539,7 @@ export default function DashboardPage() {
                   <Plus className="h-3.5 w-3.5" />
                   Create Project
                 </button>
-              )}
+              ) : null}
             </div>
           </div>
 
@@ -520,6 +556,7 @@ export default function DashboardPage() {
                     return (
                       <button
                         key={item.id}
+                        aria-current={active ? "page" : undefined}
                         type="button"
                         onClick={() => {
                           navigateSection(item.id);
@@ -527,8 +564,8 @@ export default function DashboardPage() {
                         }}
                         className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium transition ${
                           active
-                            ? "bg-white text-neutral-950 shadow-sm"
-                            : "text-neutral-400 hover:bg-white/[0.05] hover:text-white"
+                            ? "bg-white text-neutral-950 shadow-xs"
+                            : "text-neutral-400 hover:bg-white/5 hover:text-white"
                         }`}
                       >
                         <item.icon
@@ -547,7 +584,7 @@ export default function DashboardPage() {
         </div>
 
         {/* User Footer */}
-        <div className="border-t border-white/[0.08] pt-3">
+        <div className="border-t border-white/8 pt-3">
           <div className="flex items-center justify-between px-1">
             <div className="min-w-0">
               <div className="truncate text-xs font-medium text-white">
@@ -560,7 +597,7 @@ export default function DashboardPage() {
             <button
               type="button"
               onClick={handleSignOut}
-              className="rounded-lg p-1.5 text-neutral-400 hover:bg-white/[0.06] hover:text-white"
+              className="rounded-lg p-1.5 text-neutral-400 hover:bg-white/6 hover:text-white"
               title="Sign out"
             >
               <LogOut className="h-4 w-4" />
@@ -572,7 +609,7 @@ export default function DashboardPage() {
       {/* Main Console Content Area */}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Top Command Bar */}
-        <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] bg-[#040406]/85 px-4 py-3 backdrop-blur-xl sm:px-7">
+        <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 border-b border-white/8 bg-[#040406]/85 px-4 py-3 backdrop-blur-xl sm:px-7">
           <div className="flex items-center gap-3">
             <button
               type="button"
@@ -586,7 +623,7 @@ export default function DashboardPage() {
             </button>
 
             {/* Environment Segmented Switcher */}
-            <div className="inline-flex items-center rounded-lg border border-white/[0.1] bg-black p-0.5 font-mono text-xs">
+            <div className="inline-flex items-center rounded-lg border border-white/10 bg-black p-0.5 font-mono text-xs">
               {(["dev", "staging", "prod"] as const).map((envName) => {
                 const active = selectedEnv === envName;
                 return (
@@ -594,6 +631,7 @@ export default function DashboardPage() {
                     key={envName}
                     type="button"
                     onClick={() => setSelectedEnv(envName)}
+                    aria-pressed={active}
                     className={`rounded-md px-3 py-1 font-semibold uppercase transition ${
                       active
                         ? "bg-white text-neutral-950"
@@ -611,7 +649,7 @@ export default function DashboardPage() {
             <button
               type="button"
               onClick={() => setPaletteOpen(true)}
-              className="inline-flex items-center gap-2.5 rounded-lg border border-white/[0.12] bg-white/[0.03] px-3 py-1.5 text-xs text-neutral-400 transition hover:border-white/25 hover:text-white"
+              className="inline-flex items-center gap-2.5 rounded-lg border border-white/12 bg-white/3 px-3 py-1.5 text-xs text-neutral-400 transition hover:border-white/25 hover:text-white"
             >
               <Search className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Search commands...</span>
@@ -664,6 +702,42 @@ export default function DashboardPage() {
             </p>
           </div>
 
+          {section !== "overview" && projectList?.org === selectedOrgId && projectList.error && (
+            <p role="alert" className="mb-4 text-sm">
+              {projectList.error} <button className="underline" onClick={() => void loadProjects()}>Retry loading projects</button>
+            </p>
+          )}
+          {section === "overview" && (
+            <section aria-label="Workspace dashboard" className="space-y-5 text-sm">
+              {activeOrg && <p className="text-neutral-400">{activeOrg.name}{activeProject && ` / ${activeProject.name}`}</p>}
+              {!activeOrg ? (
+                <div><p>You have no workspace yet.</p><button className="mt-2 underline" onClick={() => setNewOrgModal(true)}>Create workspace</button></div>
+              ) : projectList?.org !== selectedOrgId ? (
+                <p role="status">Loading projects…</p>
+              ) : projectList.error ? (
+                <div role="alert">{projectList.error} <button className="underline" onClick={() => void loadProjects()}>Retry loading projects</button></div>
+              ) : !activeProject ? (
+                <div><p>This workspace has no projects yet.</p>{canManage
+                  ? <button className="mt-2 underline" onClick={() => setNewProjectModal(true)}>Create project</button>
+                  : <p className="text-neutral-400">A workspace admin can create a project.</p>}</div>
+              ) : (
+                <div className="console-panel rounded-xl p-5">
+                  <div className="flex items-center justify-between gap-3">
+                    <h2 className="font-semibold">Databases in {selectedEnv}</h2>
+                    <button className="text-xs underline" onClick={() => { setLandingTarget(""); navigateSection("leases"); }}>Open database leases</button>
+                  </div>
+                  {availableTargets.length ? <ul className="mt-3 divide-y divide-white/10">
+                    {availableTargets.map(t => <li key={t.id}>
+                      <button className="flex w-full items-center justify-between gap-3 py-3 text-left" disabled={Boolean(t.disconnectRequestedAt)} onClick={() => { setLandingTarget(t.id); navigateSection("leases"); }}>
+                        <span>{t.name}</span><span className="text-xs text-neutral-400">{t.disconnectRequestedAt ? "Disconnect pending" : "PostgreSQL"}</span>
+                      </button>
+                    </li>)}
+                  </ul> : <p className="mt-3 text-neutral-400">No database targets in {selectedEnv}. {canManage ? "Open database leases to register one when you’re ready." : "A workspace admin can register a target."}</p>}
+                </div>
+              )}
+            </section>
+          )}
+
           {section === "vault" && (
             <VaultExplorerView
               orgId={selectedOrgId}
@@ -688,6 +762,8 @@ export default function DashboardPage() {
 
           {section === "leases" && (
             <LeasesAndTargetsView
+              key={`${activeProject?.id}/${selectedEnv}`}
+              initialTargetId={landingTarget}
               project={activeProject}
               selectedEnv={selectedEnv}
               canManageTargets={activeOrg?.role === "ADMIN" || activeOrg?.role === "OWNER"}
@@ -775,7 +851,7 @@ export default function DashboardPage() {
 
       {/* Create Project Modal */}
       {newProjectModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 px-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 px-4 backdrop-blur-xs">
           <form
             onSubmit={handleCreateProject}
             className="w-full max-w-md space-y-4 rounded-2xl border border-white/15 bg-[#09090c] p-6 shadow-2xl"
@@ -828,7 +904,7 @@ export default function DashboardPage() {
 
       {/* Create Workspace Modal */}
       {newOrgModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 px-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 px-4 backdrop-blur-xs">
           <form
             onSubmit={handleCreateOrg}
             className="w-full max-w-md space-y-4 rounded-2xl border border-white/15 bg-[#09090c] p-6 shadow-2xl"
@@ -865,7 +941,7 @@ export default function DashboardPage() {
 
       {/* Emergency Project Kill Switch Modal */}
       {killSwitchModal && activeProject && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 px-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 px-4 backdrop-blur-xs">
           <div className="w-full max-w-md space-y-4 rounded-2xl border border-rose-500/40 bg-[#0b0708] p-6 shadow-2xl">
             <div className="flex items-center gap-2 text-rose-400">
               <ShieldAlert className="h-5 w-5" />

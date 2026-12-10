@@ -29,7 +29,6 @@ COPY packages/shared packages/shared
 COPY apps/web/tsconfig.json apps/web/
 COPY apps/web/next.config.mjs apps/web/
 COPY apps/web/postcss.config.mjs apps/web/
-COPY apps/web/tailwind.config.ts apps/web/
 COPY apps/web/src apps/web/src
 RUN npm --workspace=@aegislease/shared run build \
  && npm --workspace=@aegislease/web run build \

@@ -3,6 +3,8 @@ import {
   Plus_Jakarta_Sans,
   JetBrains_Mono,
   Instrument_Serif,
+  Geist,
+  Geist_Mono,
 } from "next/font/google";
 import "./globals.css";
 
@@ -26,6 +28,22 @@ const instrumentSerif = Instrument_Serif({
   display: "swap",
 });
 
+// Console typefaces (Phase 1). Not preloaded: no page uses them yet, and the
+// marketing pages never will.
+const geist = Geist({
+  subsets: ["latin"],
+  variable: "--font-geist",
+  display: "swap",
+  preload: false,
+});
+
+const geistMono = Geist_Mono({
+  subsets: ["latin"],
+  variable: "--font-geist-mono",
+  display: "swap",
+  preload: false,
+});
+
 export const metadata: Metadata = {
   title: "AegisLease | Ephemeral Database & Secret Lease Broker",
   description:
@@ -40,7 +58,8 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${jakarta.variable} ${jetbrainsMono.variable} ${instrumentSerif.variable}`}
+      data-theme="dark"
+      className={`${jakarta.variable} ${jetbrainsMono.variable} ${instrumentSerif.variable} ${geist.variable} ${geistMono.variable}`}
       suppressHydrationWarning
     >
       <body className="min-h-screen bg-canvas font-sans text-ink selection:bg-white selection:text-neutral-950">

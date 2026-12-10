@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import { takeAuthDestination } from "@/lib/auth-destination";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertTriangle } from "lucide-react";
@@ -16,7 +17,10 @@ export default function OidcCompletePage() {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
 
+  const handled = useRef(false);
   useEffect(() => {
+    if (handled.current) return;
+    handled.current = true;
     const rawHash = window.location.hash.replace(/^#/, "");
     const params = new URLSearchParams(rawHash);
     const err = params.get("error");
@@ -33,7 +37,7 @@ export default function OidcCompletePage() {
 
     if (accessToken && refreshToken) {
       saveStoredSession({ accessToken, refreshToken });
-      router.replace("/dashboard");
+      router.replace(takeAuthDestination());
     } else {
       setError("No SSO session tokens were found in the callback fragment.");
     }
@@ -41,8 +45,8 @@ export default function OidcCompletePage() {
 
   return (
     <div className="film-grain flex min-h-screen flex-col items-center justify-center bg-canvas px-4">
-      <div className="specular-card w-full max-w-md rounded-2xl border border-white/[0.11] bg-[#08080b] p-8 text-center">
-        <div className="mx-auto mb-5 flex h-10 w-10 items-center justify-center rounded-xl border border-white/15 bg-white/[0.04]">
+      <div className="specular-card w-full max-w-md rounded-2xl border border-white/11 bg-[#08080b] p-8 text-center">
+        <div className="mx-auto mb-5 flex h-10 w-10 items-center justify-center rounded-xl border border-white/15 bg-white/4">
           <AegisLogoMark className="h-5 w-5" />
         </div>
 
