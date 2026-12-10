@@ -1830,6 +1830,7 @@
           "Vault"
         ],
         "summary": "Export resolved secrets as `.env` (dotenv) or JSON with `${VAR}` interpolation",
+        "description": "Decrypts every secret in the environment. Each export is audited as SECRETS_EXPORTED with the format and secret count.",
         "parameters": [
           {
             "$ref": "#/components/parameters/ProjectId"

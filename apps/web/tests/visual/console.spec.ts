@@ -77,7 +77,7 @@ test("Inbox approves a request for less time than asked", async ({ page }) => {
   await page.getByRole("button", { name: /^Inbox/ }).click();
   const inbox = page.getByRole("dialog", { name: "Inbox" });
   await inbox.getByRole("button", { name: /Approve for/ }).click();
-  await page.getByRole("option", { name: "15 min" }).click();
+  await page.getByRole("option", { name: "15 min", exact: true }).click();
   await inbox.getByRole("button", { name: "Approve", exact: true }).click();
   await expect.poll(() => calls.find((c) => c.path.endsWith("/review"))?.body).toEqual({ decision: "APPROVED", approvedTtlSeconds: 900 });
   await expect(page.getByText(/Approved for 15 min/)).toBeVisible();
@@ -225,7 +225,7 @@ test("access requests page reviews inline and hands over an approved credential"
   const marcus = table.getByRole("row").filter({ hasText: "marcus.lee@kestrel.systems" });
   await expect(marcus).toContainText("Waiting");
   await marcus.getByRole("button", { name: /Approve for/ }).click();
-  await page.getByRole("option", { name: "5 min" }).click();
+  await page.getByRole("option", { name: "5 min", exact: true }).click();
   await marcus.getByRole("button", { name: "Approve", exact: true }).click();
   await expect.poll(() => calls.find((c) => c.path === "/api/access-requests/req_inc2304/review")?.body)
     .toEqual({ decision: "APPROVED", approvedTtlSeconds: 300 });
@@ -272,4 +272,76 @@ test("AI proxy page shows token usage, creates a token and revokes an agent with
 
   await page.getByRole("tab", { name: "Connect an agent" }).click();
   await expect(page.getByRole("table", { name: "MCP tools" })).toContainText("aegis_query");
+});
+
+test("secrets page reveals values on demand, switches versions and keeps folder and tags on a new value", async ({ page }) => {
+  const calls = await openConsole(page, "/dashboard/secrets");
+  const table = page.getByRole("table", { name: "Secrets in Development" });
+  await expect(table.getByRole("row")).toHaveCount(8); // header + 7
+  await expect(table.getByRole("row").filter({ hasText: "DATABASE_URL" })).toContainText("Your override");
+
+  await table.getByRole("button", { name: "Reveal STRIPE_SECRET_KEY", exact: true }).click();
+  await expect(table.getByText("sk_live_51Kestrel_test_only_7")).toBeVisible();
+  await table.getByRole("button", { name: "Hide STRIPE_SECRET_KEY", exact: true }).click();
+  await expect(table.getByText("sk_live_51Kestrel_test_only_7")).toBeHidden();
+
+  // OPENAI_API_KEY was switched back to v2; make v3 current again from its history.
+  const openai = table.getByRole("row").filter({ hasText: "OPENAI_API_KEY" }).first();
+  await expect(openai).toContainText("Switched back from v3");
+  await openai.getByRole("button", { name: /History/ }).click();
+  const v3 = page.getByRole("list", { name: "Versions of OPENAI_API_KEY" }).getByRole("listitem").filter({ hasText: "v3" });
+  await v3.getByRole("button", { name: "Reveal OPENAI_API_KEY v3" }).click();
+  await expect(v3).toContainText("sk-proj-test-only-3");
+  await v3.getByRole("button", { name: "Make current" }).click();
+  await v3.getByRole("button", { name: "Switch to v3" }).click();
+  await expect.poll(() => calls.find((c) => c.path === "/api/secrets/sec_openai/rollback")?.body).toEqual({ targetVersion: 3 });
+
+  await page.getByRole("button", { name: "More for STRIPE_SECRET_KEY" }).click();
+  await page.getByRole("menuitem", { name: "New value…" }).click();
+  const dialog = page.getByRole("dialog", { name: "New value for STRIPE_SECRET_KEY" });
+  await dialog.getByLabel("Value").fill("sk_live_rotated");
+  await dialog.getByRole("button", { name: "Save as v8" }).click();
+  await expect.poll(() => calls.find((c) => c.path === "/api/secrets")?.body).toEqual({
+    projectId: "prj_payments", environment: "dev", key: "STRIPE_SECRET_KEY", value: "sk_live_rotated", folder: "payments/stripe", tags: ["pci", "billing"],
+  });
+
+  await page.getByPlaceholder("Key, folder or tag").fill("pci");
+  await expect(table.getByRole("row")).toHaveCount(3);
+
+  await page.getByRole("radiogroup", { name: "Which values" }).getByRole("radio", { name: /My overrides/ }).click();
+  await expect(page.getByRole("table", { name: "Your overrides in Development" }).getByRole("row").filter({ hasText: "DATABASE_URL" })).toContainText("Shared v4");
+});
+
+test("secrets import checks keys before upload, and production deletes need the key typed", async ({ page }) => {
+  const calls = await openConsole(page, "/dashboard/secrets");
+  await page.getByRole("button", { name: "Import .env" }).first().click();
+  const imp = page.getByRole("dialog", { name: "Import a .env file into Development" });
+  await imp.getByLabel("Contents").fill("# api\nexport API_HOST=api.kestrel.internal\nredis_url=redis://localhost\n");
+  await expect(imp.getByRole("alert")).toContainText("Line 3");
+  await expect(imp.getByRole("button", { name: /^Import/ })).toBeDisabled();
+  await imp.getByLabel("Contents").fill("# api\nexport API_HOST=api.kestrel.internal\nREDIS_URL=redis://localhost\n");
+  await expect(imp).toContainText("1 new, 1 already in Development");
+  await imp.getByRole("button", { name: "Import 2 secrets" }).click();
+  await expect.poll(() => calls.find((c) => c.path === "/api/secrets/bulk-import")?.body).toMatchObject({ environment: "dev", overwrite: true });
+  await expect(page.getByText("Imported into Development: 1 added, 1 updated")).toBeVisible();
+
+  await page.getByRole("radiogroup", { name: "Environment" }).getByRole("radio", { name: /Prod/ }).click();
+  await expect(page.getByRole("table", { name: "Secrets in Production" })).toBeVisible();
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export" }).click();
+  await page.getByRole("menuitem", { name: /\.env file/ }).click();
+  expect((await download).suggestedFilename()).toBe("payments-core.prod.env");
+
+  await page.getByRole("button", { name: "More for REDIS_URL" }).click();
+  await page.getByRole("menuitem", { name: "Delete…" }).click();
+  const del = page.getByRole("dialog", { name: "Delete REDIS_URL from Production?" });
+  await expect(del.getByRole("button", { name: "Delete secret" })).toBeDisabled();
+  await del.getByLabel(/to confirm/).fill("REDIS_URL");
+  await del.getByRole("button", { name: "Delete secret" }).click();
+  await expect.poll(() => calls.some((c) => c.method === "DELETE" && c.path === "/api/secrets/sec_redis")).toBe(true);
+
+  await page.getByRole("button", { name: /Longest access/ }).click();
+  await page.getByRole("option", { name: "1 hour", exact: true }).click();
+  await page.getByRole("region", { name: "Settings" }).getByRole("button", { name: "Save" }).click();
+  await expect.poll(() => calls.find((c) => c.method === "PATCH")).toMatchObject({ path: "/api/projects/prj_payments/environments/prod", body: { maxLeaseTtlSeconds: 3600 } });
 });

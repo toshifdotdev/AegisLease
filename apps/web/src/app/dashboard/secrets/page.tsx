@@ -1,7 +1,5 @@
 "use client";
-
-import { SectionPage } from "@/components/console/section-page";
-
+import { SecretsPage } from "@/components/console/secrets/secrets-page";
 export default function Page() {
-  return <SectionPage id="vault" />;
+  return <SecretsPage />;
 }

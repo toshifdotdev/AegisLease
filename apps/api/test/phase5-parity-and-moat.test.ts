@@ -224,6 +224,14 @@ describe("Phase 5 — Competitor Parity Suite & Category-Defining Zero-Trust Moa
       "SERVICE_BASE_URL=https://api.aegis.internal:8443/v1"
     );
 
+    // The export decrypted the whole environment, so it is in the audit chain.
+    const exportAudit = await prisma.auditLog.findFirst({
+      where: { projectId, action: "SECRETS_EXPORTED" },
+      orderBy: { sequence: "desc" },
+    });
+    expect(exportAudit?.actor).toBe(`phase5-dev-${runSuffix}@aegislease.dev`);
+    expect(exportAudit?.metadata).toMatchObject({ environment: "dev", format: "dotenv", secretCount: 4 });
+
     // Circular ${VAR} interpolation in staging is caught cleanly, then deleted
     const loopA = await request(app)
       .post("/api/secrets")

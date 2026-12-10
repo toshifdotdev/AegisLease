@@ -139,6 +139,31 @@ const killPreview = {
   ],
 };
 
+const AUTHORS = ["clara@kestrel.systems", "marcus.lee@kestrel.systems", "amara.osei@kestrel.systems", "ci:deploy-api"];
+/** A secret with `latest` versions, the newest `days` days ago and one more every 9 days before that. */
+const secret = (id: string, key: string, latest: number, days: number, extra: { folder?: string; tags?: string[]; current?: number } = {}) => ({
+  id, key, folder: extra.folder ?? null, tags: extra.tags ?? [], currentVersion: extra.current ?? latest,
+  createdAt: at(-86400 * (days + 9 * latest)), updatedAt: at(-86400 * days),
+  versions: Array.from({ length: latest }, (_, i) => latest - i).map((v, i) => ({
+    id: `${id}_v${v}`, version: v, kekVersion: 2, createdBy: AUTHORS[(v + key.length) % AUTHORS.length], createdAt: at(-86400 * (days + 9 * i)),
+  })),
+});
+const secrets = [
+  secret("sec_db", "DATABASE_URL", 4, 3, { folder: "db", tags: ["core"] }),
+  secret("sec_jwt", "JWT_SIGNING_KEY", 3, 21, { folder: "auth", tags: ["rotate-90d"] }),
+  secret("sec_openai", "OPENAI_API_KEY", 3, 1, { folder: "ai", tags: ["llm"], current: 2 }),
+  secret("sec_redis", "REDIS_URL", 1, 40),
+  secret("sec_sentry", "SENTRY_DSN", 1, 64, { folder: "observability" }),
+  secret("sec_stripe", "STRIPE_SECRET_KEY", 7, 2, { folder: "payments/stripe", tags: ["pci", "billing"] }),
+  secret("sec_stripe_wh", "STRIPE_WEBHOOK_SECRET", 2, 12, { folder: "payments/stripe", tags: ["pci"] }),
+];
+/** Fake values, keyed by `<secret id>@<version>`. */
+const SECRET_VALUES: Record<string, string> = {
+  "sec_stripe@7": "sk_live_51Kestrel_test_only_7", "sec_stripe@6": "sk_live_51Kestrel_test_only_6",
+  "sec_openai@2": "sk-proj-test-only-2", "sec_openai@3": "sk-proj-test-only-3",
+};
+const overrides = [{ id: "ovr_db", key: "DATABASE_URL", kekVersion: 2, updatedAt: at(-86400 * 5) }];
+
 // Path → JSON body. Anything unlisted answers 503, the same as an unreachable
 // API, which every view already handles (an empty 200 crashes some of them).
 const routes: Array<[string, RegExp, unknown]> = [
@@ -150,7 +175,19 @@ const routes: Array<[string, RegExp, unknown]> = [
   ["GET", /^\/api\/projects\/[^/]+\/agents$/, { agents }],
   ["GET", /^\/api\/projects\/[^/]+\/agent-usage$/, agentUsage],
   ["DELETE", /^\/api\/projects\/[^/]+\/agents\/[^/]+$/, { revoked: true, revokedLeases: 1 }],
-  ["GET", /^\/api\/projects\/[^/]+\/environments\/[^/]+\/secrets$/, { secrets: [{ key: "DATABASE_URL" }, { key: "OPENAI_API_KEY" }], pagination: { total: 2 } }],
+  ["GET", /^\/api\/projects\/[^/]+\/environments\/[^/]+\/secrets$/, { secrets, pagination: { total: secrets.length, offset: 0, limit: 200, hasMore: false } }],
+  ["GET", /^\/api\/projects\/[^/]+\/environments\/[^/]+\/personal-overrides$/, { overrides }],
+  ["GET", /^\/api\/projects\/[^/]+\/environments\/[^/]+\/export$/, {
+    environment: "prod", format: "dotenv", secretCount: 2, secrets: { API_HOST: "api.kestrel.internal", API_URL: "https://api.kestrel.internal/v1" },
+    dotenv: "API_HOST=api.kestrel.internal\nAPI_URL=https://api.kestrel.internal/v1\n",
+  }],
+  ["POST", /^\/api\/secrets$/, { id: "sec_new", currentVersion: 1 }],
+  ["POST", /^\/api\/secrets\/bulk-import$/, { environment: "dev", totalParsed: 2, createdCount: 1, updatedCount: 1, skippedCount: 0 }],
+  ["POST", /^\/api\/secrets\/[^/]+\/rollback$/, { id: "sec_openai", currentVersion: 3 }],
+  ["DELETE", /^\/api\/secrets\/[^/]+$/, { deleted: true }],
+  ["POST", /^\/api\/secrets\/personal-overrides$/, { id: "ovr_new" }],
+  ["PATCH", /^\/api\/projects\/[^/]+\/environments\/[^/]+$/, { maxLeaseTtlSeconds: 3600 }],
+  ["POST", /^\/api\/orgs\/[^/]+\/rotate-kek$/, { newKekVersion: 3, rotatedSecretVersions: 21 }],
   ["POST", /^\/api\/leases\/scoped-proxy$/, {
     lease: { id: "lse_pxy900", issuedTo: "clara@kestrel.systems" },
     proxy: { proxyToken: "lse_pxy_test0000only", proxyUrlPath: "/api/proxy", tokenHeader: "X-Aegis-Proxy-Token" },
@@ -193,6 +230,12 @@ export async function mockApi(page: Page, { signedIn, readyToClaim = false }: { 
     if (!signedIn && pathname === "/api/auth/me") return route.fulfill({ status: 401, headers: cors, json: { message: "Unauthorized" } });
     if (method !== "GET") calls.push({ method, path: pathname, body: req.postDataJSON() });
     if (method === "GET" && /^\/api\/projects\/[^/]+\/inbox$/.test(pathname)) return route.fulfill({ status: 200, headers: cors, json: inbox });
+    const reveal = /^\/api\/secrets\/([^/]+)\/reveal$/.exec(pathname);
+    if (method === "GET" && reveal) {
+      const s = secrets.find((x) => x.id === reveal[1])!;
+      const version = Number(new URL(req.url()).searchParams.get("version")) || s.currentVersion;
+      return route.fulfill({ status: 200, headers: cors, json: { id: s.id, key: s.key, version, value: SECRET_VALUES[`${s.id}@${version}`] ?? `${s.key.toLowerCase()}-v${version}-test-only` } });
+    }
     // With readyToClaim, Clara also has an approved request whose lease is still running.
     if (readyToClaim && method === "GET" && /^\/api\/projects\/[^/]+\/access-requests$/.test(pathname)) {
       return route.fulfill({ status: 200, headers: cors, json: { requests: [CLAIMABLE_REQUEST, ...accessRequests] } });

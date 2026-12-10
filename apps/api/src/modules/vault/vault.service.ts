@@ -549,6 +549,21 @@ export async function exportEnvironmentSecrets(
   }
 
   const resolved = resolveSecretInterpolations(rawBundle);
+
+  // An export decrypts the whole environment, so it goes into the audit chain like a reveal.
+  await recordAuditEvent({
+    organizationId: project.organizationId,
+    projectId: project.id,
+    actor: principal.email,
+    action: "SECRETS_EXPORTED",
+    targetId: environment.id,
+    metadata: {
+      environment: environmentName,
+      format,
+      secretCount: Object.keys(resolved).length,
+    },
+  });
+
   return {
     environment: environmentName,
     format,

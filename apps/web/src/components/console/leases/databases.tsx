@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Button, Dropdown, Modal } from "@heroui/react";
+import { Button, Dropdown } from "@heroui/react";
 import { Database, Ellipsis, Plus, Trash2 } from "lucide-react";
 import type { EnvironmentName, LeaseScope } from "@aegislease/shared";
 import { apiFetch } from "@/lib/api";
 import type { DatabaseTargetRoleRecord, DatabaseTargetSummary, LeaseRecord } from "@/components/dashboard/types";
 import { useConsole } from "../console-context";
+import { FormModal } from "../form-modal";
 import { ConsoleSelect, EnvDot, fieldClass } from "../ui";
 import { ENV_LABEL, formatLength, isLive } from "./lease-model";
 
@@ -118,33 +119,6 @@ export function DatabasesTable({ targets, leases, onIssue }: {
       <RolesDialog target={rolesFor} onClose={() => setRolesFor(null)} />
       <AssignDialog target={assignFor} onClose={() => setAssignFor(null)} />
     </>
-  );
-}
-
-function FormModal({ open, title, description, submitLabel, busy, disabled, onClose, onSubmit, children, size = "sm" }: {
-  open: boolean; title: string; description: React.ReactNode; submitLabel: string; busy: boolean; disabled?: boolean;
-  onClose: () => void; onSubmit: () => void; children: React.ReactNode; size?: "sm" | "md";
-}) {
-  return (
-    <Modal isOpen={open} onOpenChange={(o) => !o && onClose()}>
-      <Modal.Backdrop variant="blur">
-        <Modal.Container size={size}>
-          <Modal.Dialog aria-label={title} className="font-console">
-            <form onSubmit={(e) => { e.preventDefault(); onSubmit(); }}>
-              <Modal.Header className="flex flex-col items-start gap-1">
-                <Modal.Heading className="text-[15px] font-semibold">{title}</Modal.Heading>
-                <p className="text-[13px] text-console-ink-3">{description}</p>
-              </Modal.Header>
-              <Modal.Body className="space-y-4 py-4 text-[13px]">{children}</Modal.Body>
-              <Modal.Footer className="flex justify-end gap-2">
-                <Button type="button" variant="ghost" size="sm" onPress={onClose}>Cancel</Button>
-                <Button type="submit" variant="primary" size="sm" isDisabled={busy || disabled}>{busy ? "Saving…" : submitLabel}</Button>
-              </Modal.Footer>
-            </form>
-          </Modal.Dialog>
-        </Modal.Container>
-      </Modal.Backdrop>
-    </Modal>
   );
 }
 

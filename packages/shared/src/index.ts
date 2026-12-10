@@ -221,6 +221,7 @@ export const AuditActionSchema = z.enum([
   "BILLING_SUBSCRIPTION_UPDATED",
   "LEASE_QUERY_EXECUTED",
   "DB_TARGET_ROLES_UPDATED",
+  "SECRETS_EXPORTED",
 ]);
 export type AuditAction = z.infer<typeof AuditActionSchema>;
 
