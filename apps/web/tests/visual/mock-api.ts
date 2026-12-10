@@ -15,17 +15,20 @@ const profile = {
   organizations: [{ id: "org_kestrel", name: "Kestrel Systems", slug: "kestrel-systems", planTier: "SHIELD", role: "OWNER", quotas: QUOTAS }],
 };
 
-const target = (id: string, name: string, env: string) => ({
+const target = (id: string, name: string, env: string, roles: Array<{ roleName: string; access: string; description: string | null }> = []) => ({
   id, name, environmentName: env, disconnectRequestedAt: null, defaultSchema: "public",
-  maxLeaseTtlSeconds: 14400, isSandbox: false, createdAt: at(-86400 * 30), updatedAt: at(-86400 * 3),
+  maxLeaseTtlSeconds: 14400, isSandbox: false, createdAt: at(-86400 * 30), updatedAt: at(-86400 * 3), roles,
 });
+const TARGET_NAMES: Record<string, string> = {
+  tgt_prod_replica: "payments-prod-replica", tgt_prod_primary: "payments-prod-primary", tgt_staging: "payments-staging-pg", tgt_dev: "payments-dev-pg",
+};
 
 export const PROJECT_NAME = "payments-core";
 const project = {
   id: "prj_payments", name: PROJECT_NAME, description: "Core billing API & RDS cluster",
   environments: ["dev", "staging", "prod"].map((name, i) => ({ id: `env_${name}`, name, maxLeaseTtlSeconds: 14400, _count: { secrets: 48 - i, leases: 3 } })),
   databaseTargets: [
-    target("tgt_prod_replica", "payments-prod-replica", "prod"),
+    target("tgt_prod_replica", "payments-prod-replica", "prod", [{ roleName: "analytics_ro", access: "READ_ONLY", description: "Reporting views across schemas" }]),
     target("tgt_prod_primary", "payments-prod-primary", "prod"),
     target("tgt_staging", "payments-staging-pg", "staging"),
     target("tgt_dev", "payments-dev-pg", "dev"),
@@ -33,23 +36,30 @@ const project = {
   _count: { databaseTargets: 4, leases: 9 },
 };
 
-const lease = (id: string, env: string, scope: string, issuedTo: string, ttl: number, left: number, extra: Record<string, unknown> = {}) => ({
+const lease = (id: string, targetId: string, scope: string, issuedTo: string, ttl: number, left: number, extra: Record<string, unknown> = {}) => ({
   id, type: "POSTGRES_DYNAMIC", scope, status: "ACTIVE", verification: null,
-  pgRoleName: `lease_${id.slice(-6)}`, issuedTo, agentIdentityId: null, ttlSeconds: ttl,
+  pgRoleName: `lease_${id.slice(-6)}`, grantedRole: null, issuedTo, agentIdentityId: null, ttlSeconds: ttl,
   heartbeatIntervalSeconds: null, lastHeartbeatAt: null, expiresAt: at(left), revokedAt: null,
-  revocationReason: null, createdAt: at(left - ttl), environment: { name: env }, ...extra,
+  revocationReason: null, createdAt: at(left - ttl),
+  environment: { name: project.databaseTargets.find((t) => t.id === targetId)!.environmentName },
+  databaseTargetId: targetId, databaseTarget: { id: targetId, name: TARGET_NAMES[targetId] }, ...extra,
+});
+const ended = (state: "PENDING" | "CONFIRMED", ago: number, reason: string) => ({
+  status: state === "PENDING" ? "REVOKING" : "REVOKED", revokedAt: at(-ago), revocationReason: reason,
+  verification: { state, requestedAt: at(-ago), lastAttemptAt: at(state === "PENDING" ? -60 : -ago), verifiedAt: state === "CONFIRMED" ? at(-ago) : null },
 });
 
 const leases = [
-  lease("lse_c2d8f1", "prod", "READ_ONLY", "agent:support-triage", 300, 125),
-  lease("lse_7f3a2c", "prod", "READ_ONLY", "ci:deploy-api", 1800, 760),
-  lease("lse_b91e04", "prod", "READ_WRITE", "clara@kestrel.systems", 3600, 2478),
-  lease("lse_e44a90", "prod", "READ_ONLY", "agent:revenue-analyst", 14400, 11520),
-  lease("lse_5c0e33", "staging", "READ_ONLY", "ci:integration-tests", 1800, 291),
-  lease("lse_0d4c12", "prod", "READ_WRITE", "marcus.lee@kestrel.systems", 3600, -1980, {
-    status: "REVOKED", revokedAt: at(-1980), revocationReason: "ttl_expired",
-    verification: { state: "PENDING", requestedAt: at(-1980), lastAttemptAt: at(-60), verifiedAt: null },
-  }),
+  lease("lse_c2d8f1", "tgt_prod_replica", "READ_ONLY", "agent:support-triage", 300, 125),
+  lease("lse_7f3a2c", "tgt_prod_replica", "READ_ONLY", "ci:deploy-api", 1800, 760),
+  lease("lse_e44a90", "tgt_prod_replica", "READ_ONLY", "agent:revenue-analyst", 14400, 11520, { grantedRole: "analytics_ro" }),
+  lease("lse_b91e04", "tgt_prod_primary", "READ_WRITE", "clara@kestrel.systems", 3600, 2478, { heartbeatIntervalSeconds: 60, lastHeartbeatAt: at(-18) }),
+  lease("lse_5c0e33", "tgt_staging", "READ_ONLY", "ci:integration-tests", 1800, 291),
+  lease("lse_91aa07", "tgt_dev", "READ_WRITE", "amara.osei@kestrel.systems", 3600, 1690),
+  lease("lse_3be1d2", "tgt_dev", "READ_ONLY", "agent:schema-review", 900, 236),
+  lease("lse_0d4c12", "tgt_prod_primary", "READ_WRITE", "marcus.lee@kestrel.systems", 3600, -1980, ended("PENDING", 1980, "ttl_expired")),
+  lease("lse_6f20b8", "tgt_dev", "READ_ONLY", "query:clara@kestrel.systems", 60, -4210, ended("CONFIRMED", 4210, "query_complete")),
+  lease("lse_a1c9e5", "tgt_prod_replica", "READ_ONLY", "agent:support-triage", 300, -7300, ended("CONFIRMED", 7300, "mcp_session_ended")),
 ];
 
 const accessRequests = [{
@@ -70,12 +80,19 @@ const canaries = [{
 const routes: Array<[string, RegExp, unknown]> = [
   ["GET", /^\/api\/auth\/me$/, profile],
   ["GET", /^\/api\/orgs\/[^/]+\/projects$/, { projects: [project] }],
-  ["GET", /^\/api\/projects\/[^/]+\/leases$/, { leases }],
+  ["GET", /^\/api\/projects\/[^/]+\/leases$/, { leases, serverTime: NOW.toISOString() }],
   ["GET", /^\/api\/projects\/[^/]+\/access-requests$/, { requests: accessRequests }],
   ["GET", /^\/api\/projects\/[^/]+\/canaries$/, { canaries }],
   ["GET", /^\/api\/projects\/[^/]+\/agents$/, { agents: [] }],
   ["GET", /^\/api\/projects\/[^/]+\/agent-usage$/, { agents: [], generatedAt: NOW.toISOString() }],
   ["POST", /^\/api\/access-requests\/[^/]+\/review$/, { ok: true }],
+  ["POST", /^\/api\/leases$/, {
+    lease: { id: "lse_new001" },
+    credentials: { connectionUrl: "postgresql://lease_new001:Zx9-test-only@db.kestrel.internal:5432/payments", username: "lease_new001", ttlSeconds: 1800, cappedByPolicy: false },
+  }],
+  ["POST", /^\/api\/leases\/[^/]+\/revoke$/, { verification: { state: "CONFIRMED" } }],
+  ["POST", /^\/api\/leases\/[^/]+\/renew$/, { remainingSeconds: 1800 }],
+  ["PUT", /^\/api\/projects\/[^/]+\/db-targets\/[^/]+\/roles$/, { roles: [] }],
   ["POST", /^\/api\/projects\/[^/]+\/kill-switch$/, { revokedCount: 5 }],
 ];
 

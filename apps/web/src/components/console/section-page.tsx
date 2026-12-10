@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import type { BillingInterval, PaidPlanTier } from "@aegislease/shared";
 import type { ConsoleSection } from "@/components/dashboard/types";
 import { DriftMatrixView, VaultExplorerView } from "@/components/dashboard/vault-views";
-import { AiProxyAndAgentsView, LeasesAndTargetsView } from "@/components/dashboard/leases-proxy-views";
+import { AiProxyAndAgentsView } from "@/components/dashboard/leases-proxy-views";
 import { CanariesAndTrapsView, JitBreakGlassView, SignedWebhooksView } from "@/components/dashboard/defense-views";
 import { AuditAndSiemView, BillingAndQuotasView, SecurityAndSsoView, TeamAndTokensView } from "@/components/dashboard/governance-views";
 import { useConsole } from "./console-context";
@@ -28,17 +28,16 @@ export function PageHeader({ id, actions }: { id: ConsoleSection; actions?: Reac
 }
 
 /** Renders one console section inside the shell. The views themselves are unchanged in Phase 1. */
-export function SectionPage({ id }: { id: Exclude<ConsoleSection, "overview"> }) {
+export function SectionPage({ id }: { id: Exclude<ConsoleSection, "overview" | "leases"> }) {
   const router = useRouter();
   const c = useConsole();
-  const { profile, activeOrg, activeProject: project, env, notify, copyText, reloadProjects, canManage, projectsStatus, projectsError } = c;
+  const { profile, activeOrg, activeProject: project, env, notify, copyText, reloadProjects, projectsStatus, projectsError } = c;
   const orgId = activeOrg?.id ?? "";
   const [upgradeTier] = useState<PaidPlanTier | null>(() => {
     const u = param("upgrade")?.toUpperCase();
     return u && PAID.includes(u) ? (u as PaidPlanTier) : null;
   });
   const [interval] = useState<BillingInterval>(() => (param("interval") === "monthly" ? "monthly" : "annual"));
-  const [targetId] = useState(() => param("target") ?? "");
 
   useEffect(() => {
     if (id === "billing" && param("checkout") === "return") {
@@ -50,7 +49,6 @@ export function SectionPage({ id }: { id: Exclude<ConsoleSection, "overview"> })
     switch (id) {
       case "vault": return <VaultExplorerView orgId={orgId} project={project} selectedEnv={env} notify={notify} copyText={copyText} onReloadProjects={reloadProjects} />;
       case "drift": return <DriftMatrixView project={project} notify={notify} onJumpToVaultEnv={(e) => { c.setEnv(e); router.push(sectionHref("vault")); }} />;
-      case "leases": return <LeasesAndTargetsView key={`${project?.id}/${env}`} initialTargetId={targetId} project={project} selectedEnv={env} canManageTargets={canManage} notify={notify} copyText={copyText} onReloadProjects={reloadProjects} />;
       case "proxy": return <AiProxyAndAgentsView project={project} selectedEnv={env} notify={notify} copyText={copyText} />;
       case "jit": return <JitBreakGlassView currentUserId={profile.id} project={project} selectedEnv={env} notify={notify} copyText={copyText} />;
       case "canaries": return <CanariesAndTrapsView project={project} selectedEnv={env} notify={notify} copyText={copyText} />;

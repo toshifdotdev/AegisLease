@@ -76,7 +76,7 @@ test("kill switch shows what it revokes and needs the project name", async ({ pa
   const calls = await openConsole(page);
   await page.getByRole("button", { name: "Kill switch" }).click();
   const dialog = page.getByRole("alertdialog");
-  await expect(dialog.getByText("What will be revoked · 5 in total")).toBeVisible();
+  await expect(dialog.getByText("What will be revoked · 7 in total")).toBeVisible();
   const go = dialog.getByRole("button", { name: "Revoke everything" });
   await expect(go).toBeDisabled();
   await dialog.getByLabel("Project name").fill("payments");
@@ -102,6 +102,69 @@ test("environment switch is remembered across pages", async ({ page }) => {
   await openConsole(page);
   await page.getByRole("radio", { name: /Prod/ }).click();
   await expect(page.getByRole("heading", { name: /Databases in Production/ })).toBeVisible();
-  await page.goto("/dashboard/leases");
-  await expect(page.getByRole("radio", { name: /Prod/ })).toHaveAttribute("aria-checked", "true");
+  await page.goto("/dashboard/secrets");
+  await expect(page.getByRole("radiogroup", { name: "Environment" }).getByRole("radio", { name: /Prod/ })).toHaveAttribute("aria-checked", "true");
+});
+
+test("overview shows who has access to each database and ends access from there", async ({ page }) => {
+  const calls = await openConsole(page);
+  await page.getByRole("radio", { name: /Prod/ }).click();
+  const strip = page.getByRole("tablist", { name: "Databases" });
+  await expect(strip.getByRole("tab", { name: /payments-prod-replica.*3 live/ })).toHaveAttribute("aria-selected", "true");
+  const table = page.getByRole("table", { name: "Live leases on payments-prod-replica" });
+  // Soonest first; the analytics agent holds an approved existing role.
+  await expect(table.getByRole("row").nth(1)).toContainText("support-triage");
+  await expect(table.getByRole("row").filter({ hasText: "revenue-analyst" })).toContainText("analytics_ro");
+
+  await strip.getByRole("tab", { name: /payments-prod-primary/ }).click();
+  const primary = page.getByRole("table", { name: "Live leases on payments-prod-primary" });
+  const row = primary.getByRole("row").filter({ hasText: "clara@kestrel.systems" });
+  await row.getByRole("button", { name: "Revoke" }).click();
+  await row.getByRole("button", { name: "Confirm revoke" }).click();
+  await expect.poll(() => calls.some((c) => c.path === "/api/leases/lse_b91e04/revoke")).toBe(true);
+  await expect(page.getByText(/database confirmed the login/)).toBeVisible();
+
+  // The most urgent item, the canary trip, is the one banner; the rest wait in the Inbox.
+  await expect(page.getByRole("status").filter({ hasText: "Canary key used in staging" })).toContainText("Review · 2 more");
+});
+
+test("issuing a lease with an approved role shows the credential once", async ({ page }) => {
+  const calls = await openConsole(page, "/dashboard/leases");
+  await page.getByRole("button", { name: "Issue lease" }).first().click();
+  const dialog = page.getByRole("dialog", { name: "Issue a lease" });
+  await dialog.getByRole("radiogroup", { name: "Environment" }).getByRole("radio", { name: /Prod/ }).click();
+  await dialog.getByRole("radio", { name: /analytics_ro/ }).click();
+  await dialog.getByRole("radio", { name: "1 h" }).click();
+  await dialog.getByRole("button", { name: "Issue lease" }).click();
+  await expect.poll(() => calls.find((c) => c.path === "/api/leases")?.body).toMatchObject({
+    environment: "prod", databaseTargetId: "tgt_prod_replica", grantRole: "analytics_ro", ttlSeconds: 3600,
+  });
+  await expect(dialog.getByText("Lease issued")).toBeVisible();
+  await expect(dialog.getByText(/lease_new001:Zx9-test-only@/).first()).toBeVisible();
+  await dialog.getByRole("button", { name: "Done" }).click();
+  await expect(dialog).toBeHidden();
+});
+
+test("leases page filters live and ended leases and manages approved roles", async ({ page }) => {
+  const calls = await openConsole(page, "/dashboard/leases");
+  const live = page.getByRole("table", { name: "Live leases" });
+  await expect(live.getByRole("row")).toHaveCount(8); // header + 7 live
+  await page.getByPlaceholder("Person, agent or login").fill("ci:");
+  await expect(live.getByRole("row")).toHaveCount(3);
+
+  await page.getByRole("radiogroup", { name: "Lease status" }).getByRole("radio", { name: /Ended/ }).click();
+  const ended = page.getByRole("table", { name: "Ended leases" });
+  await page.getByPlaceholder("Person, agent or login").fill("");
+  await expect(ended.getByRole("row").filter({ hasText: "marcus.lee" })).toContainText("Cleanup pending");
+  await expect(ended.getByRole("row").filter({ hasText: "query finished" })).toContainText("confirmed gone");
+
+  await page.getByRole("tab", { name: /Databases/ }).click();
+  await expect(page).toHaveURL(/view=databases/);
+  await page.getByRole("button", { name: "More for payments-prod-primary" }).click();
+  await page.getByRole("menuitem", { name: "Approved roles…" }).click();
+  const roles = page.getByRole("dialog", { name: /Approved roles on payments-prod-primary/ });
+  await roles.getByLabel("Role name").fill("support_rw");
+  await roles.getByRole("button", { name: "Add" }).click();
+  await roles.getByRole("button", { name: "Save roles" }).click();
+  await expect.poll(() => calls.find((c) => c.method === "PUT")?.body).toEqual({ roles: [{ roleName: "support_rw", access: "READ_ONLY" }] });
 });

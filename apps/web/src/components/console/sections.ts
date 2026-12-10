@@ -43,8 +43,8 @@ export const SECTIONS: Record<ConsoleSection, SectionDef> = {
   },
   leases: {
     id: "leases", slug: "leases", label: "Database leases", title: "Database leases",
-    description: "Short-lived PostgreSQL logins that end on their own. Register databases and issue access.",
-    icon: Database, usesEnvironment: true, keywords: ["postgres", "grant", "role", "target", "revoke"],
+    description: "Temporary PostgreSQL logins that end on their own, and the databases they open.",
+    icon: Database, usesEnvironment: false, keywords: ["postgres", "grant", "role", "target", "revoke", "register"],
   },
   jit: {
     id: "jit", slug: "access-requests", label: "Access requests", title: "Access requests",

@@ -51,6 +51,14 @@ export interface DatabaseTargetSummary {
   isSandbox: boolean;
   createdAt: string;
   updatedAt: string;
+  /** Existing database roles an admin approved for leases. */
+  roles?: DatabaseTargetRoleRecord[];
+}
+
+export interface DatabaseTargetRoleRecord {
+  roleName: string;
+  access: LeaseScope;
+  description: string | null;
 }
 
 export interface ProjectSummary {
@@ -118,6 +126,10 @@ export interface LeaseRecord {
     verifiedAt: string | null;
   } | null;
   pgRoleName: string | null;
+  /** Existing role the lease was granted instead of a built-in scope. */
+  grantedRole?: string | null;
+  databaseTargetId?: string | null;
+  databaseTarget?: { id: string; name: string } | null;
   issuedTo: string;
   agentIdentityId: string | null;
   ttlSeconds: number;

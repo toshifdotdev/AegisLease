@@ -857,7 +857,12 @@ export async function listProjectLeases(
     prisma.lease.count({ where }),
   ]);
 
-  return { leases: leases.map(lease => ({ ...lease, verification: leaseVerification(lease) })), pagination: buildPagination(total, offset, limit) };
+  return {
+    leases: leases.map(lease => ({ ...lease, verification: leaseVerification(lease) })),
+    pagination: buildPagination(total, offset, limit),
+    // Lets clients run countdowns on the server's clock instead of their own.
+    serverTime: new Date().toISOString(),
+  };
 }
 
 // â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€

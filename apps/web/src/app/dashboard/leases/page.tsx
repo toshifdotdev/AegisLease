@@ -1,7 +1,7 @@
 "use client";
 
-import { SectionPage } from "@/components/console/section-page";
+import { LeasesPage } from "@/components/console/leases/leases-page";
 
 export default function Page() {
-  return <SectionPage id="leases" />;
+  return <LeasesPage />;
 }

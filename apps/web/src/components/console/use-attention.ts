@@ -2,20 +2,27 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api";
+import { syncServerClock } from "@/lib/server-clock";
 import type { AccessRequestRecord, CanaryRecord, LeaseRecord } from "@/components/dashboard/types";
 import { useConsole } from "./console-context";
 
 const REFRESH_MS = 30_000;
+const LEASES_REFRESH_MS = 15_000;
 const RECENT_TRIP_MS = 7 * 24 * 3600_000;
 
-/** Live leases for the selected project. Shared by the Inbox and the kill switch. */
+/** Leases for the selected project, newest first. Shared by every console view. */
 export function useProjectLeases() {
   const { activeProject } = useConsole();
   return useQuery({
     queryKey: ["leases", activeProject?.id],
     enabled: Boolean(activeProject),
-    refetchInterval: REFRESH_MS,
-    queryFn: () => apiFetch<{ leases: LeaseRecord[] }>(`/api/projects/${activeProject!.id}/leases`).then((r) => r.leases ?? []),
+    refetchInterval: LEASES_REFRESH_MS,
+    queryFn: async () => {
+      const sentAt = Date.now();
+      const res = await apiFetch<{ leases: LeaseRecord[]; serverTime?: string }>(`/api/projects/${activeProject!.id}/leases?limit=200`);
+      syncServerClock(res.serverTime, sentAt, Date.now());
+      return res.leases ?? [];
+    },
   });
 }
 

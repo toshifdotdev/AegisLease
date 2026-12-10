@@ -76,7 +76,7 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
         <div className="flex min-w-0 flex-col">
           <Topbar onOpenMobileNav={() => setMobileOpen(true)} />
           {!profile.emailVerified && <VerifyEmailNotice onSent={() => notify("ok", "Verification email sent")} />}
-          <main id="console-main" className="flex-1">
+          <main id="console-main" className="min-w-0 flex-1 overflow-x-clip">
             {/* CSS rather than framer-motion: if the animation never runs, the page is still fully visible. */}
             <div key={pathname} className="console-page-in mx-auto w-full max-w-[1180px] px-4 pb-16 pt-7 sm:px-8">
               {children}

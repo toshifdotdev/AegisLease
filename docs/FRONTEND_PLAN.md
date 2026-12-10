@@ -47,14 +47,14 @@ Each phase ends in a working app that can ship; nothing waits on the phase after
 
 **Result:** `tests/visual/console.spec.ts` covers legacy redirects, sidebar groups, resize and collapse, the Inbox approve flow, the kill switch confirm, ⌘K and the environment memory. Screenshot baselines for the console and mobile sign-in were updated on purpose.
 
-## Phase 2: Overview dashboard
+## Phase 2: Overview dashboard · ✅ done 10 Dec 2026
 
-1. Database strip with environment filters, the selected database's grants table, live countdowns, and the lease horizon.
-2. Critical-alert banner, plus empty, loading (skeleton) and error states.
-3. **API:** include each lease's database target in `GET /projects/:projectId/leases`. The web app's lease type currently has no target field, and the strip needs one.
-4. Live updates: refresh on lease events from the existing server-sent event stream (the audit log stream), or poll every 15 s to begin with. Countdowns run off a clock synced to the server, so a skewed laptop clock can't mislead anyone.
+1. ✅ Database strip for the selected environment (each tab shows live leases and when the next one ends), the selected database's live leases, countdowns, and the lease horizon: every lease's time left drawn on one shared square-root timeline, so a 2-minute and a 4-hour lease are both readable.
+2. ✅ One banner for the most urgent item (a canary trip, otherwise an unconfirmed revocation), with the rest in the Inbox. Empty, loading and error states.
+3. ✅ **API:** the lease list already carried `databaseTarget`; it now also returns `serverTime`.
+4. ✅ Leases refresh every 15 s. Countdowns run on the server's clock (`src/lib/server-clock.ts`), so a skewed laptop clock can't make access look ended.
 
-**Done when:** the new Overview replaces the old one.
+**Result:** `console.spec.ts` covers the strip, the shared timeline order, revoking from the Overview and the banner.
 
 ## Phase 3: Daily actions without leaving the Overview
 
@@ -69,7 +69,7 @@ Each phase ends in a working app that can ship; nothing waits on the phase after
 
 Move them one at a time, most-used first:
 
-1. Database leases and targets
+1. ✅ Database leases and targets (10 Dec 2026): one ledger across environments with live/ended, environment, database and text filters; a Databases tab with register, environment assignment, admin password rotation and approved existing roles; an issue dialog that shows the credential once. The old `LeasesAndTargetsView` is deleted.
 2. Break-glass requests
 3. AI proxy and MCP
 4. Secrets explorer
