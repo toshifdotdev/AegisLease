@@ -14,6 +14,7 @@ import { decryptSecret, encryptSecret } from "../crypto/envelope";
 import { keyring } from "../crypto/keyring";
 import { getOrgKek, resolveEnvelopeKek } from "../crypto/org-kek";
 import { scheduleWebhookDeliveryRetry } from "../reaper/reaper.queue";
+import { formatWebhookPayload } from "./access-review-payload";
 
 const WEBHOOK_FETCH_TIMEOUT_MS = 8000;
 const WEBHOOK_MAX_ATTEMPTS = 5;
@@ -457,13 +458,13 @@ export async function dispatchProjectWebhooks(
   if (hooks.length === 0) return 0;
 
   const timestampSec = Math.floor(Date.now() / 1000);
-  const bodyJson = JSON.stringify({
+  const envelope = {
     id: `evt_${crypto.randomBytes(12).toString("hex")}`,
     event,
     projectId,
     timestamp: new Date(timestampSec * 1000).toISOString(),
     data,
-  });
+  };
 
   await Promise.all(
     hooks.map(async (hook) => {
@@ -471,7 +472,7 @@ export async function dispatchProjectWebhooks(
         data: {
           webhookId: hook.id,
           event,
-          payload: bodyJson,
+          payload: JSON.stringify(formatWebhookPayload(hook.url, envelope)),
           attempt: 1,
           maxAttempts: WEBHOOK_MAX_ATTEMPTS,
         },

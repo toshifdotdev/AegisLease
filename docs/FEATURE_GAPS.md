@@ -45,7 +45,7 @@ December 2026. A working list to pick from, drawn from [MARKET_RESEARCH.md](MARK
 |---|---|---|---|---|---|
 | G1 | **Reach a database inside a private network.** A small connector inside the customer's network that dials out, so no database is exposed to the internet | Infisical, Teleport, Tailscale PAM, Akeyless, Hoop | High for hosted customers; most production databases sit in a VPC | L | ⏳ Needed before self-serve hosted sign-up |
 | G3 | **Spend caps from real token usage.** Read each LLM response's `usage` and charge its actual cost, instead of a fixed price per request | LiteLLM, Portkey | Medium–high while "spend cap" is in the marketing | M | ✅ Built with I4 |
-| G5 | **Approve from Slack or Teams**, with the same "for less time" option as the console | StrongDM, Tailscale PAM | Medium; reviewers live in chat | S for an approve link in a webhook, M for a real Slack app | ⏳ |
+| G5 | **Review link in Slack or Teams**, with decisions made in the signed-in console | StrongDM, Tailscale PAM | Medium; reviewers live in chat | S | ✅ |
 | G6 | **Session recording**: what was run during a person's access | Infisical, StrongDM, Teleport, Hoop (paid tiers) | Medium for teams with audit duties | L (needs a wire proxy) | ✋ Use I3 instead for now |
 | G7 | **More databases**: MySQL, MongoDB, and a Neon branch per lease | Vault, Infisical, Akeyless | Driven by lost deals; demand so far is small | M per engine | ⏳ |
 | G4 | **MCP over HTTP with OAuth** so hosted AI clients can connect without a local process | Aembit, Keycard, StrongDM | Low today; coding agents use stdio | M | ⏳ |

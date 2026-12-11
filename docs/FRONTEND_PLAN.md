@@ -108,6 +108,8 @@ On **Access requests**, the **Emergency approvers** dialog lets owners change th
 
 When two approvals are required, the request table and Inbox show progress and the first reviewer. The first approval confirmation tells the reviewer that one more is needed.
 
+Access request webhook notices link to an authenticated review screen scoped to the request. Sign-in preserves the request ID and closed requests display their decision.
+
 ## Phase 6: Quality and finish
 
 - ✅ **Visual pass (raised 14 Dec, done 17 Dec 2026):** applied to every page at once.

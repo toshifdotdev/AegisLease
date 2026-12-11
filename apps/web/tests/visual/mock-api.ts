@@ -440,9 +440,9 @@ const routes: Array<[string, RegExp, unknown]> = [
 export interface ApiCall { method: string; path: string; body: unknown }
 
 /** Mocks the API. Returns the list of non-GET calls so tests can assert on them. */
-export async function mockApi(page: Page, { signedIn, probing = false, readyToClaim = false, twoFactor = true, plan = "subscribed", emergencyApprovers = false, productionReview }: {
+export async function mockApi(page: Page, { signedIn, probing = false, readyToClaim = false, twoFactor = true, plan = "subscribed", emergencyApprovers = false, productionReview, reviewLink }: {
   signedIn: boolean; probing?: boolean; readyToClaim?: boolean; twoFactor?: boolean; plan?: "subscribed" | "free";
-  emergencyApprovers?: boolean; productionReview?: "waiting" | "partial";
+  emergencyApprovers?: boolean; productionReview?: "waiting" | "partial"; reviewLink?: "pending" | "approved";
 }) {
   // Checkout and the billing portal live on the payment provider; answer them here so tests stay offline.
   await page.route("https://billing.example.test/**", (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<title>Payment provider</title>" }));
@@ -450,6 +450,8 @@ export async function mockApi(page: Page, { signedIn, probing = false, readyToCl
   if (probing) inbox.items = [...inbox.items, { id: "probing:lse_pxy771", kind: "proxy_probing", severity: "warning", at: null,
     lease: { id: "lse_pxy771", issuedTo: "agent:support-triage" } }];
   const calls: ApiCall[] = [];
+  let authenticated = signedIn;
+  let linkedStatus = reviewLink === "approved" ? "APPROVED" : "PENDING";
   let approverIds = emergencyApprovers ? [amara.id] : [];
   let prodRequiresTwoApprovals = productionReview === "partial";
   let firstApprovedBy = productionReview === "partial" ? { id: amara.id, name: amara.name } : null;
@@ -477,7 +479,11 @@ export async function mockApi(page: Page, { signedIn, probing = false, readyToCl
     const { pathname } = new URL(req.url());
     const method = req.method();
     if (method === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
-    if (!signedIn && pathname === "/api/auth/me") return route.fulfill({ status: 401, headers: cors, json: { message: "Unauthorized" } });
+    if (reviewLink && method === "POST" && pathname === "/api/auth/login") {
+      authenticated = true;
+      return route.fulfill({ status: 200, headers: cors, json: { accessToken: "test-access-token", refreshToken: "test-refresh-token" } });
+    }
+    if (!authenticated && pathname === "/api/auth/me") return route.fulfill({ status: 401, headers: cors, json: { message: "Unauthorized" } });
     if (method === "GET" && /^\/api\/orgs\/[^/]+\/billing$/.test(pathname)) return route.fulfill({ status: 200, headers: cors, json: billing(plan) });
     if (method === "GET" && /^\/api\/orgs\/[^/]+\/logo$/.test(pathname)) return route.fulfill({ status: 200, headers: { ...cors, "content-type": "image/svg+xml" }, body: KESTREL_LOGO });
     if (method === "GET" && /^\/api\/users\/[^/]+\/avatar$/.test(pathname)) return route.fulfill({ status: 404, headers: cors, json: { message: "No profile picture." } });
@@ -489,6 +495,15 @@ export async function mockApi(page: Page, { signedIn, probing = false, readyToCl
       return route.fulfill({ status: 200, headers: cors, json: { ...profile, twoFactorEnabled: false, recoveryCodesLeft: null } });
     }
     if (method !== "GET") calls.push({ method, path: pathname, body: req.postDataJSON() });
+    if (reviewLink && pathname === "/api/access-requests/req_inc2304") {
+      if (!authenticated) return route.fulfill({ status: 401, headers: cors, json: { message: "Unauthorized" } });
+      return route.fulfill({ status: 200, headers: cors, json: { ...accessRequests[0], status: linkedStatus,
+        projectName: "Reporting services", canApprove: true, canDeny: true } });
+    }
+    if (reviewLink && method === "POST" && pathname === "/api/access-requests/req_inc2304/review") {
+      linkedStatus = req.postDataJSON().decision;
+      return route.fulfill({ status: 200, headers: cors, json: { status: linkedStatus } });
+    }
     if (method === "POST" && pathname === "/api/leases/scoped-proxy") {
       const input = req.postDataJSON() as { environment: string; ttlSeconds: number; labels?: string[] };
       const lease = {

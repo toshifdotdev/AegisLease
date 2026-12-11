@@ -1,11 +1,13 @@
 import { randomUUID } from "node:crypto";
+import http from "node:http";
 import { setTimeout as delay } from "node:timers/promises";
 import request from "supertest";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app";
 import { prisma } from "../src/config/prisma";
 import { redis } from "../src/config/redis";
 import { leaseReaperQueue } from "../src/modules/reaper/reaper.queue";
+import { approveFixtureHttpDestination } from "./fixtures/http-egress";
 
 const app = createApp();
 
@@ -243,5 +245,44 @@ describe("Named emergency approvers", () => {
       expect.objectContaining({ replacedFirstApproverId: admin2.id }),
     ]);
     expect((await review(admin, id).expect(200)).body.status).toBe("APPROVED");
+  });
+
+  it("sends review links for creation and the first vote through the approved webhook route", async () => {
+    const received: Array<{ event: string; data: { reviewUrl: string } }> = [];
+    const receiver = http.createServer((req, res) => {
+      let body = "";
+      req.setEncoding("utf8");
+      req.on("data", (chunk) => { body += chunk; });
+      req.on("end", () => {
+        received.push(JSON.parse(body));
+        res.writeHead(204).end();
+      });
+    });
+    await new Promise<void>((resolve) => receiver.listen(0, "127.0.0.1", resolve));
+    try {
+      const url = `http://127.0.0.1:${(receiver.address() as { port: number }).port}/review`;
+      approveFixtureHttpDestination(projectId, url, { kind: "webhook" });
+      await request(app).post(`/api/projects/${projectId}/webhooks`).set(owner.auth).send({
+        name: "Review fixture", url, events: ["ACCESS_REQUEST_CREATED", "ACCESS_REQUEST_FIRST_APPROVAL"],
+      }).expect(201);
+      await requireTwo(owner, true).expect(200);
+      const id = await ask(developer, projectId, "prod");
+      await review(admin, id, 120).expect(200);
+      await vi.waitFor(() => expect(received).toHaveLength(2));
+      expect(received.map((entry) => entry.event).sort()).toEqual(["ACCESS_REQUEST_CREATED", "ACCESS_REQUEST_FIRST_APPROVAL"]);
+      for (const event of received) {
+        const link = new URL(event.data.reviewUrl);
+        expect(link.pathname).toBe("/dashboard/access-requests");
+        expect([...link.searchParams.entries()]).toEqual([["request", id]]);
+        expect(event.data).toMatchObject({ requestId: id, environment: "prod", requester: expect.any(String) });
+      }
+      await request(app).get(`/api/access-requests/${id}`).expect(401);
+      await request(app).get(`/api/access-requests/${id}`).set(outsider.auth).expect(403);
+      const linked = await request(app).get(`/api/access-requests/${id}`).set(owner.auth).expect(200);
+      expect(linked.body).toMatchObject({ id, status: "PENDING", canApprove: true, approvalsReceived: 1 });
+    } finally {
+      await new Promise<void>((resolve) => receiver.close(() => resolve()));
+      vi.unstubAllEnvs();
+    }
   });
 });

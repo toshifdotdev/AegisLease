@@ -17,7 +17,10 @@ export function useAccessRefresh() {
   const { activeProject } = useConsole();
   const queryClient = useQueryClient();
   return async () => {
-    await Promise.all(["inbox", "access-requests", "leases"].map((k) => queryClient.invalidateQueries({ queryKey: [k, activeProject?.id] })));
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["linked-access-request"] }),
+      ...["inbox", "access-requests", "leases"].map((k) => queryClient.invalidateQueries({ queryKey: [k, activeProject?.id] })),
+    ]);
   };
 }
 

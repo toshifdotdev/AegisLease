@@ -43,6 +43,11 @@ export async function handleReviewAccessRequest(req: Request, res: Response) {
   res.json(reviewed);
 }
 
+export async function handleGetAccessRequestForReview(req: Request, res: Response) {
+  const requestId = z.string().uuid().parse(req.params.requestId);
+  res.json(await jitService.getAccessRequestForReview(getRequiredPrincipal(req), requestId));
+}
+
 export async function handleClaimAccessRequestCredentials(
   req: Request,
   res: Response

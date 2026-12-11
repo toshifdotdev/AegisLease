@@ -3,6 +3,7 @@ import type {
   CreateAccessRequestInput,
   ReviewAccessRequestInput,
 } from "@aegislease/shared";
+import { env } from "../../config/env";
 import { prisma } from "../../config/prisma";
 import { redis } from "../../config/redis";
 import { HttpError } from "../../utils/http-error";
@@ -19,9 +20,23 @@ import { keyring } from "../crypto/keyring";
 import { issueDynamicPostgresLease, reapOrRevokeLease } from "../leases/lease.service";
 import { findDatabaseTargetForEnvironment } from "../leases/target-environment";
 import { issueStaticEnvBundleLease } from "../vault/vault.service";
+import { accessReviewData } from "../webhooks/access-review-payload";
+import { dispatchProjectWebhooks } from "../webhooks/webhook.service";
 import { accessApprovalProgress, accessReviewPermissions } from "./review-policy";
 
 const JIT_CLAIM_REDIS_PREFIX = "aegis:jit:claim:";
+
+function notifyReviewers(
+  request: { id: string; projectId: string; environmentName: string; leaseType: string; scope: string; requestedTtlSeconds: number; reason: string },
+  requester: string,
+  event: "ACCESS_REQUEST_CREATED" | "ACCESS_REQUEST_FIRST_APPROVAL",
+  ttlSeconds = request.requestedTtlSeconds,
+) {
+  void Promise.resolve().then(() => dispatchProjectWebhooks(request.projectId, event, accessReviewData(env.CORS_ORIGIN, {
+    requestId: request.id, requester, environment: request.environmentName, leaseType: request.leaseType, scope: request.scope,
+    ttlSeconds, reason: request.reason,
+  }))).catch(() => log("warn", "Could not queue access request webhook", { requestId: request.id, event }));
+}
 
 export async function createAccessRequest(
   principal: AuthenticatedPrincipal,
@@ -80,7 +95,26 @@ export async function createAccessRequest(
     },
   });
 
+  notifyReviewers(reqRow, reqRow.requestedBy.email, "ACCESS_REQUEST_CREATED");
   return reqRow;
+}
+
+export async function getAccessRequestForReview(principal: AuthenticatedPrincipal, requestId: string) {
+  const request = await prisma.accessRequest.findUnique({
+    where: { id: requestId },
+    include: {
+      project: { select: { name: true, emergencyApproverIds: true, prodRequiresTwoApprovals: true } },
+      requestedBy: { select: { id: true, name: true, email: true } },
+      firstApprovedBy: { select: { id: true, name: true } },
+    },
+  });
+  if (!request) throw new HttpError(404, "Access request not found", "NOT_FOUND");
+  const { membership } = await assertOrgRole(principal, request.organizationId, "READER");
+  const { project, ...record } = request;
+  const progress = accessApprovalProgress(record, project.prodRequiresTwoApprovals);
+  const permissions = accessReviewPermissions(membership.role, principal.userId, record.requestedByUserId,
+    project.emergencyApproverIds, { ...progress, firstApprovedByUserId: record.firstApprovedByUserId });
+  return { ...record, projectName: project.name, ...progress, ...permissions };
 }
 
 export async function listProjectAccessRequests(
@@ -154,7 +188,7 @@ export async function reviewAccessRequest(
   await assertOrgRole(principal, accessReq.organizationId, "ADMIN");
   let issuedLeaseId: string | undefined;
   try {
-    return await prisma.$transaction(async (tx) => {
+    const reviewed = await prisma.$transaction(async (tx) => {
       // A policy update waits for in-flight approvals. These locks are
       // compatible with the foreign-key checks performed during issuance.
       const [policy] = await tx.$queryRaw<Array<{ emergencyApproverIds: string[]; prodRequiresTwoApprovals: boolean }>>`
@@ -253,6 +287,11 @@ export async function reviewAccessRequest(
         namedApprover, progress.approvalsRequired, (id) => { issuedLeaseId = id; });
       return { ...decided, ...progress, approvalsReceived: approving ? progress.approvalsRequired : progress.approvalsReceived };
     }, { timeout: 45_000 });
+    if (reviewed.status === "PENDING" && reviewed.approvalsReceived === 1) {
+      notifyReviewers(reviewed, accessReq.requestedBy.email, "ACCESS_REQUEST_FIRST_APPROVAL",
+        reviewed.firstApprovedTtlSeconds ?? reviewed.requestedTtlSeconds);
+    }
+    return reviewed;
   } catch (err) {
     if (issuedLeaseId) {
       try {

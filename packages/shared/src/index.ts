@@ -725,6 +725,8 @@ export type UpdateEmergencyApproversInput = z.infer<typeof UpdateEmergencyApprov
  * audit action would save fine and never fire, so the API refuses it.
  */
 export const WEBHOOK_EVENTS = [
+  "ACCESS_REQUEST_CREATED",
+  "ACCESS_REQUEST_FIRST_APPROVAL",
   "CANARY_TRIGGERED",
   "KILL_SWITCH_TRIGGERED",
   "LEASE_REVOKED",

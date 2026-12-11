@@ -4070,7 +4070,7 @@
           "Webhooks"
         ],
         "summary": "Create an HMAC-SHA256 signed outbound webhook endpoint",
-        "description": "ADMIN. Events must be ones AegisLease sends: CANARY_TRIGGERED, KILL_SWITCH_TRIGGERED, LEASE_REVOKED, SECRET_CREATED, SECRET_ROTATED, SECRET_DELETED, DB_TARGET_ROTATED. The destination origin must be approved for the project in AEGIS_HTTP_EGRESS_ROUTES (otherwise 400 HTTP_DESTINATION_DENIED). The signing secret is returned once.",
+        "description": "ADMIN. Events must be ones AegisLease sends: CANARY_TRIGGERED, KILL_SWITCH_TRIGGERED, LEASE_REVOKED, SECRET_CREATED, SECRET_ROTATED, SECRET_DELETED, DB_TARGET_ROTATED. The destination origin must be approved for the project in AEGIS_HTTP_EGRESS_ROUTES (otherwise 400 HTTP_DESTINATION_DENIED). The signing secret is returned once. ACCESS_REQUEST_CREATED and ACCESS_REQUEST_FIRST_APPROVAL deliver access-review notices. The standard JSON envelope includes data.reviewUrl, a signed-in console link without credentials. Recognized Slack and Teams URLs receive provider-formatted notices with the same link.",
         "parameters": [
           {
             "$ref": "#/components/parameters/ProjectId"
@@ -7059,6 +7059,59 @@
           },
           "400": {
             "description": "Invalid, duplicate or ineligible approvers"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/access-requests/{requestId}": {
+      "get": {
+        "tags": [
+          "JIT"
+        ],
+        "summary": "Read a linked access request",
+        "description": "Requires authentication and READER access to the request workspace. The request ID grants no authority. The normal review endpoint checks approval policy when a decision is submitted.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "requestId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Request, project name and caller review eligibility",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/AccessRequest"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "projectName": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"

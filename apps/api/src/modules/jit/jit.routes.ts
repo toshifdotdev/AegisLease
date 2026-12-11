@@ -19,6 +19,7 @@ jitRouter.get(
 );
 jitRouter.get("/projects/:projectId/emergency-approvers", requireAuth, asyncHandler(jitController.handleGetEmergencyApprovers));
 jitRouter.put("/projects/:projectId/emergency-approvers", requireAuth, asyncHandler(jitController.handleUpdateEmergencyApprovers));
+jitRouter.get("/access-requests/:requestId", requireAuth, asyncHandler(jitController.handleGetAccessRequestForReview));
 jitRouter.post(
   "/access-requests/:requestId/review",
   requireAuth,
