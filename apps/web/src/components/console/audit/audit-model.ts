@@ -23,6 +23,7 @@ export const CATEGORY: Record<AuditAction, AuditCategory> = {
   ACCESS_REQUEST_FIRST_APPROVAL: "access", PROD_APPROVAL_POLICY_UPDATED: "access",
   DB_TARGET_REGISTERED: "access", DB_TARGET_ROTATED: "access", DB_TARGET_DISCONNECTING: "access", DB_TARGET_DISCONNECTED: "access",
   DB_TARGET_ENVIRONMENT_ASSIGNED: "access", DB_TARGET_ROLES_UPDATED: "access",
+  CONNECTOR_CREATED: "workspace", CONNECTOR_ENROLLED: "workspace", CONNECTOR_REVOKED: "workspace",
   AGENT_IDENTITY_CREATED: "access", AGENT_IDENTITY_REVOKED: "access", BURN_LINK_CREATED: "access", BURN_LINK_CONSUMED: "access",
   SECRET_CREATED: "secrets", SECRET_ROTATED: "secrets", SECRET_DELETED: "secrets", SECRETS_BULK_IMPORTED: "secrets",
   SECRET_REVEALED: "secrets", SECRETS_EXPORTED: "secrets", PERSONAL_OVERRIDE_SET: "secrets", KEK_ROTATED: "secrets",
@@ -89,6 +90,9 @@ export function describe(e: Pick<AuditEntry, "action" | "metadata" | "targetId">
     case "ACCESS_REQUEST_CREATED": return `Requested ${scope(m) ? `${scope(m)} ` : ""}access${env(m)}${length(m)}`;
     case "ACCESS_REQUEST_APPROVED": return `Approved ${str(m.requestedBy) ? `${m.requestedBy}'s` : "an"} access request${env(m)}${length(m)}${m.namedApprover === true ? " as a named emergency approver" : ""}`;
     case "EMERGENCY_APPROVERS_UPDATED": return "Changed the project's emergency approvers";
+    case "CONNECTOR_CREATED": return `Added the connector ${str(m.name) ?? ""}`.trim();
+    case "CONNECTOR_ENROLLED": return "A connector enrolled and connected";
+    case "CONNECTOR_REVOKED": return `Removed the connector ${str(m.name) ?? ""}`.trim();
     case "ACCESS_REQUEST_FIRST_APPROVAL": return `Recorded the first of two approvals${env(m)}${length(m)}`;
     case "PROD_APPROVAL_POLICY_UPDATED": return m.prodRequiresTwoApprovals === true ? "Required two approvals for production" : "Restored one approval for new production reviews";
     case "ACCESS_REQUEST_DENIED": return "Denied an access request";

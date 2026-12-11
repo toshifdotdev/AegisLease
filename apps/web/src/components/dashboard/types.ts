@@ -79,6 +79,22 @@ export interface DatabaseTargetSummary {
   drillBlocksLeases?: boolean;
   drillLastRunAt?: string | null;
   drillLastOk?: boolean | null;
+  /** Set when a connector in the customer's network manages this database. */
+  connectorId?: string | null;
+  connectorDatabase?: string | null;
+}
+
+/** A connector running in the customer's network. */
+export interface DatabaseConnectorRecord {
+  id: string;
+  name: string;
+  status: "AWAITING_ENROLLMENT" | "ONLINE" | "OFFLINE" | "REVOKED";
+  enrolledAt: string | null;
+  lastSeenAt: string | null;
+  version: string | null;
+  enrollmentExpiresAt: string | null;
+  databases: Array<{ key: string; clientUrl: string }>;
+  targets?: Array<{ id: string; name: string; connectorDatabase: string | null }>;
 }
 
 /** One run of a database's revocation drill. */

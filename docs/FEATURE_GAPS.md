@@ -14,7 +14,7 @@ December 2026. A working list to pick from, drawn from [MARKET_RESEARCH.md](MARK
 | I6 Lease ends with the agent session | The MCP server revokes the leases it issued when the session closes |
 | G2 Grant an existing role | Leases can grant approved roles such as `analytics_ro` |
 | C1–C3, C5, C6 | Honest comparison table, password tool opt-in, "estimated" spend, revocation keeps the lease's objects, proxy token in a header |
-| G1 decision | How hosted AegisLease reaches private databases is decided in [decision 0001](decisions/0001-private-network-connector.md); the connector itself is still open |
+| G1 | Connector for databases in private networks: outbound long-poll, signed jobs and requests, admin password kept on the customer's host. Protocol in [decision 0002](decisions/0002-connector-protocol.md); drills and in-console rotation aren't available on connector databases yet |
 
 ## Revocation receipts (I2), as built
 
@@ -43,7 +43,7 @@ December 2026. A working list to pick from, drawn from [MARKET_RESEARCH.md](MARK
 
 | # | Feature | Who has it | Value | Size | Status |
 |---|---|---|---|---|---|
-| G1 | **Reach a database inside a private network.** A small connector inside the customer's network that dials out, so no database is exposed to the internet | Infisical, Teleport, Tailscale PAM, Akeyless, Hoop | High for hosted customers; most production databases sit in a VPC | L | ⏳ Needed before self-serve hosted sign-up |
+| G1 | **Reach a database inside a private network.** A small connector inside the customer's network that dials out, so no database is exposed to the internet | Infisical, Teleport, Tailscale PAM, Akeyless, Hoop | High for hosted customers; most production databases sit in a VPC | L | ✅ Built; container image and systemd unit next |
 | G3 | **Spend caps from real token usage.** Read each LLM response's `usage` and charge its actual cost, instead of a fixed price per request | LiteLLM, Portkey | Medium–high while "spend cap" is in the marketing | M | ✅ Built with I4 |
 | G5 | **Review link in Slack or Teams**, with decisions made in the signed-in console | StrongDM, Tailscale PAM | Medium; reviewers live in chat | S | ✅ |
 | G6 | **Session recording**: what was run during a person's access | Infisical, StrongDM, Teleport, Hoop (paid tiers) | Medium for teams with audit duties | L (needs a wire proxy) | ✋ Use I3 instead for now |

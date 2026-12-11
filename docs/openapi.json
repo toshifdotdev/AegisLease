@@ -67,6 +67,10 @@
     {
       "name": "MCP",
       "description": "Hosted Model Context Protocol over JSON-RPC"
+    },
+    {
+      "name": "Connectors",
+      "description": "Reach databases in private networks."
     }
   ],
   "security": [
@@ -7121,6 +7125,210 @@
           }
         }
       }
+    },
+    "/api/projects/{projectId}/connectors": {
+      "parameters": [
+        {
+          "name": "projectId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "tags": [
+          "Connectors"
+        ],
+        "summary": "List the project's connectors",
+        "description": "Workspace READER or above.",
+        "responses": {
+          "200": {
+            "description": "Connectors",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "connectors": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/DatabaseConnector"
+                      }
+                    },
+                    "serverTime": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Connectors"
+        ],
+        "summary": "Add a connector",
+        "description": "Workspace ADMIN. Returns a one-time enrollment token (agl_cn_…, 24 hours), shown only in this response.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "name"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z0-9_-]{2,64}$"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "connector": {
+                      "$ref": "#/components/schemas/DatabaseConnector"
+                    },
+                    "enrollmentToken": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CONNECTOR_EXISTS"
+          }
+        }
+      }
+    },
+    "/api/projects/{projectId}/connectors/{connectorId}": {
+      "parameters": [
+        {
+          "name": "projectId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "name": "connectorId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "delete": {
+        "tags": [
+          "Connectors"
+        ],
+        "summary": "Remove a connector",
+        "description": "Workspace ADMIN. Refused while databases are registered through it, because their leases still need it to be revoked.",
+        "responses": {
+          "200": {
+            "description": "Removed"
+          },
+          "409": {
+            "description": "CONNECTOR_IN_USE"
+          }
+        }
+      }
+    },
+    "/api/connector/enroll": {
+      "post": {
+        "tags": [
+          "Connectors"
+        ],
+        "summary": "Enroll a connector",
+        "description": "Exchanges the one-time token for the connector's Ed25519 public key. Returns the API's job-signing public key, which the connector pins.",
+        "responses": {
+          "201": {
+            "description": "Enrolled"
+          },
+          "401": {
+            "description": "CONNECTOR_TOKEN_INVALID"
+          },
+          "426": {
+            "description": "CONNECTOR_UPGRADE_REQUIRED"
+          }
+        }
+      }
+    },
+    "/api/connector/poll": {
+      "post": {
+        "tags": [
+          "Connectors"
+        ],
+        "summary": "Wait for jobs",
+        "description": "Long-poll, up to 20 seconds. Returns signed jobs. Signed by the connector: X-Aegis-Connector, X-Aegis-Timestamp (ms, ±60 s), X-Aegis-Nonce (single use) and X-Aegis-Signature (Ed25519 over method, path, timestamp, nonce and the body's SHA-256). See docs/decisions/0002-connector-protocol.md.",
+        "responses": {
+          "200": {
+            "description": "Zero or more signed jobs"
+          },
+          "401": {
+            "description": "CONNECTOR_UNAUTHENTICATED, CONNECTOR_REVOKED or CONNECTOR_CLOCK_SKEW"
+          },
+          "426": {
+            "description": "CONNECTOR_UPGRADE_REQUIRED"
+          }
+        }
+      }
+    },
+    "/api/connector/results": {
+      "post": {
+        "tags": [
+          "Connectors"
+        ],
+        "summary": "Report job results",
+        "description": "Accepted only for jobs given to this connector, once each. Signed by the connector: X-Aegis-Connector, X-Aegis-Timestamp (ms, ±60 s), X-Aegis-Nonce (single use) and X-Aegis-Signature (Ed25519 over method, path, timestamp, nonce and the body's SHA-256). See docs/decisions/0002-connector-protocol.md.",
+        "responses": {
+          "200": {
+            "description": "Accepted count"
+          },
+          "401": {
+            "description": "CONNECTOR_UNAUTHENTICATED"
+          }
+        }
+      }
+    },
+    "/api/connector/rotate-key": {
+      "post": {
+        "tags": [
+          "Connectors"
+        ],
+        "summary": "Replace the connector's public key",
+        "description": "Signed by the connector: X-Aegis-Connector, X-Aegis-Timestamp (ms, ±60 s), X-Aegis-Nonce (single use) and X-Aegis-Signature (Ed25519 over method, path, timestamp, nonce and the body's SHA-256). See docs/decisions/0002-connector-protocol.md.",
+        "responses": {
+          "200": {
+            "description": "Rotated"
+          },
+          "401": {
+            "description": "CONNECTOR_UNAUTHENTICATED"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -7801,7 +8009,7 @@
           },
           "adminConnectionUrl": {
             "type": "string",
-            "description": "PostgreSQL admin connection URL (stored envelope-encrypted)"
+            "description": "Direct connection. Leave out when a connector manages this database."
           },
           "defaultSchema": {
             "type": "string",
@@ -7812,12 +8020,21 @@
             "minimum": 10,
             "maximum": 604800,
             "default": 3600
+          },
+          "connectorId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "A connector in this project. Give this and connectorDatabase instead of adminConnectionUrl."
+          },
+          "connectorDatabase": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+            "description": "The database's name in the connector's config."
           }
         },
         "required": [
           "environment",
-          "name",
-          "adminConnectionUrl"
+          "name"
         ],
         "additionalProperties": false
       },
@@ -8761,6 +8978,61 @@
             "run=nightly"
           ]
         ]
+      },
+      "DatabaseConnector": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "AWAITING_ENROLLMENT",
+              "ONLINE",
+              "OFFLINE",
+              "REVOKED"
+            ]
+          },
+          "enrolledAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "lastSeenAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "version": {
+            "type": "string",
+            "nullable": true
+          },
+          "enrollmentExpiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "databases": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "clientUrl": {
+                  "type": "string",
+                  "description": "Where lease holders connect. Never carries credentials."
+                }
+              }
+            }
+          }
+        }
       }
     },
     "responses": {

@@ -1,34 +1,15 @@
-import crypto from "node:crypto";
-import { DatabaseError } from "pg";
 import type { RunLeaseQueryInput } from "@aegislease/shared";
+import { prisma } from "../../config/prisma";
 import { redis } from "../../config/redis";
 import { HttpError } from "../../utils/http-error";
 import { recordAuditEvent } from "../audit/audit.service";
 import type { AuthenticatedPrincipal } from "../auth/auth.middleware";
 import { issueDynamicPostgresLease, revokeSingleLeaseByUser } from "./lease.service";
-import { targetClient } from "./target-egress";
+import { QueryRefused, readOnlyQuery, targetAccess } from "./target-ops";
 
 const QUERY_TTL_SECONDS = 60;
 const MAX_RESPONSE_BYTES = 256 * 1024;
-const MAX_CELL_CHARS = 2000;
 const QUERIES_PER_MINUTE = 30;
-
-/** JSON-safe, size-limited cell values. */
-function toCell(value: unknown): unknown {
-  if (value === null || value === undefined) return null;
-  if (value instanceof Date) return value.toISOString();
-  if (Buffer.isBuffer(value)) {
-    const hex = value.toString("hex");
-    return `\\x${hex.length > MAX_CELL_CHARS ? `${hex.slice(0, MAX_CELL_CHARS)}…` : hex}`;
-  }
-  if (typeof value === "bigint") return value.toString();
-  if (typeof value === "string") return value.length > MAX_CELL_CHARS ? `${value.slice(0, MAX_CELL_CHARS)}…` : value;
-  if (typeof value === "object") {
-    const json = JSON.stringify(value);
-    return json.length > MAX_CELL_CHARS ? `${json.slice(0, MAX_CELL_CHARS)}…` : value;
-  }
-  return value;
-}
 
 /** Accepts one statement. A trailing semicolon is allowed; anything after it is not. */
 function singleStatement(sql: string): string {
@@ -73,38 +54,24 @@ export async function runReadOnlyQuery(principal: AuthenticatedPrincipal, input:
     | { ok: true; command: string; columns: string[]; rows: unknown[][]; truncated: boolean }
     | { ok: false; code: string; message: string };
 
-  const client = await targetClient(issued.credentials.connectionUrl);
   try {
-    await client.connect();
-    await client.query("BEGIN READ ONLY");
-    // A named statement forces the extended protocol, which refuses multiple commands.
-    await client.query({
-      name: `aegis_q_${crypto.randomBytes(4).toString("hex")}`,
-      text: `DECLARE aegis_query NO SCROLL CURSOR FOR\n${sql}\n`,
-    });
-    const fetched = await client.query({
-      text: `FETCH FORWARD ${input.maxRows + 1} FROM aegis_query`,
-      rowMode: "array",
-    });
-    await client.query("ROLLBACK");
-
-    const columns = fetched.fields.map((f) => f.name);
+    const target = await prisma.databaseTarget.findUniqueOrThrow({ where: { id: issued.lease.databaseTargetId! } });
+    // Behind a connector, the statement runs inside the customer's network, still as the lease.
+    const fetched = await readOnlyQuery(await targetAccess(target, issued.lease.organizationId), issued.credentials, sql, input.maxRows);
+    const columns = fetched.columns;
     const rows: unknown[][] = [];
     let truncated = fetched.rows.length > input.maxRows;
     let bytes = JSON.stringify(columns).length;
-    for (const raw of fetched.rows.slice(0, input.maxRows) as unknown[][]) {
-      const row = raw.map(toCell);
+    for (const row of fetched.rows.slice(0, input.maxRows)) {
       bytes += JSON.stringify(row).length + 1;
       if (bytes > MAX_RESPONSE_BYTES) { truncated = true; break; }
       rows.push(row);
     }
     outcome = { ok: true, command: "SELECT", columns, rows, truncated };
   } catch (err) {
-    outcome = err instanceof DatabaseError
-      ? { ok: false, code: err.code ?? "PG_ERROR", message: err.message }
+    outcome = err instanceof QueryRefused
+      ? { ok: false, code: err.code, message: err.message }
       : { ok: false, code: "CONNECTION_FAILED", message: "Could not run the statement on the database" };
-  } finally {
-    await client.end().catch(() => undefined);
   }
   const durationMs = Date.now() - startedAt;
 

@@ -340,6 +340,12 @@ const routes: Array<[string, RegExp, unknown]> = [
   ["GET", /^\/api\/orgs\/[^/]+\/projects$/, { projects: [project] }],
   ["GET", /^\/api\/projects\/[^/]+\/access-requests$/, { requests: accessRequests }],
   ["GET", /^\/api\/projects\/[^/]+\/canaries$/, { canaries }],
+  ["GET", /^\/api\/projects\/[^/]+\/connectors$/, { serverTime: NOW.toISOString(), connectors: [{
+    id: "cnr_vpc_east", name: "vpc-east", projectId: project.id, status: "ONLINE", enrolledAt: at(-86400 * 3), lastSeenAt: at(-8),
+    version: "0.1.0", keyRotatedAt: at(-86400 * 3), enrollmentExpiresAt: null, createdAt: at(-86400 * 3), revokedAt: null,
+    databases: [{ key: "orders", clientUrl: "postgresql://orders-db.internal:5432/orders" }, { key: "ledger", clientUrl: "postgresql://ledger-db.internal:5432/ledger" }],
+    targets: [{ id: "tgt_ledger", name: "ledger-prod", connectorDatabase: "ledger" }],
+  }] }],
   ["GET", /^\/api\/canaries\/[^/]+\/trips$/, { trips: canaryTrips }],
   ["GET", /^\/api\/orgs\/[^/]+\/audit$/, {
     entries: auditEntries, pagination: { total: 638, offset: 0, limit: 50, hasMore: true },

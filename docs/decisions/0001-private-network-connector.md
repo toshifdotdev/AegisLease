@@ -1,6 +1,6 @@
 # 0001. Reaching databases in private networks
 
-Status: accepted · December 2026
+Status: accepted · December 2026 · protocol and built version in [0002](0002-connector-protocol.md), which replaces client certificates with signed requests
 
 ## Context
 

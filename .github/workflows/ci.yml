@@ -90,6 +90,7 @@ jobs:
           npm --workspace=@aegislease/shared run build
           npm --workspace=@aegislease/sdk run build
           npm --workspace=@aegislease/mcp-server run build
+          npm --workspace=@aegislease/connector run build
           npm --workspace=@aegislease/cli run build
 
       - name: Deploy migrations to a fresh database and verify schema parity

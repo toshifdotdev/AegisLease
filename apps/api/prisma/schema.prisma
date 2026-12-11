@@ -117,6 +117,9 @@ enum AuditAction {
   PROXY_SECRET_ECHO
   LEASE_QUERY_EXECUTED
   DB_TARGET_ROLES_UPDATED
+  CONNECTOR_CREATED
+  CONNECTOR_ENROLLED
+  CONNECTOR_REVOKED
   SECRETS_EXPORTED
   CANARY_ACKNOWLEDGED
   CANARY_REMOVED
@@ -222,6 +225,7 @@ model Organization {
   scimTokens     ScimToken[]
   serviceTokens  ServiceToken[]
   projects       Project[]
+  connectors     DatabaseConnector[]
   leases         Lease[]
   accessRequests AccessRequest[]
   webhooks       ProjectWebhook[]
@@ -319,6 +323,7 @@ model Project {
   organization    Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   environments    Environment[]
   databaseTargets DatabaseTarget[]
+  connectors      DatabaseConnector[]
   leases          Lease[]
   serviceTokens   ServiceToken[]
   accessRequests  AccessRequest[]
@@ -434,10 +439,18 @@ model DatabaseTarget {
   drillLastOk        Boolean?
   /// Set while a drill runs, so two API instances never drill the same database at once.
   drillRunningSince  DateTime?
+  /// Set when leases on this database go through a connector in the customer's network.
+  /// The envelope then holds only a placeholder; the admin password stays with the connector.
+  connectorId        String?
+  /// The database's name in the connector's own config.
+  connectorDatabase  String?
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 
   project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  // NoAction is checked at the end of the statement, so a cascading project delete
+  // can remove both rows; deleting a connector that still has databases is refused.
+  connector DatabaseConnector? @relation(fields: [connectorId], references: [id], onDelete: NoAction)
   environment Environment? @relation(fields: [projectId, environmentName], references: [projectId, name], onDelete: NoAction, onUpdate: NoAction)
   leases  Lease[]
   roles   DatabaseTargetRole[]
@@ -445,6 +458,35 @@ model DatabaseTarget {
 
   @@unique([projectId, name])
   @@index([projectId, environmentName])
+}
+
+/// Runs inside a customer's network, connects out to AegisLease and manages leases
+/// on the databases in its own config. See docs/decisions/0002-connector-protocol.md.
+model DatabaseConnector {
+  id                  String    @id @default(uuid())
+  organizationId      String
+  projectId           String
+  name                String
+  /// sha256 of the one-time enrollment token. Cleared when the connector enrolls.
+  enrollmentTokenHash String?   @unique
+  enrollmentExpiresAt DateTime?
+  /// Raw Ed25519 public key, base64. The private key never leaves the connector.
+  publicKey           String?
+  enrolledAt          DateTime?
+  keyRotatedAt        DateTime?
+  lastSeenAt          DateTime?
+  version             String?
+  /// What the connector last advertised: [{ key, clientUrl }]. No credentials.
+  databases           Json      @default("[]")
+  createdByUserId     String?
+  revokedAt           DateTime?
+  createdAt           DateTime  @default(now())
+
+  organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  project      Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  targets      DatabaseTarget[]
+
+  @@unique([projectId, name])
 }
 
 /// An existing role on the customer database that a lease may be granted.

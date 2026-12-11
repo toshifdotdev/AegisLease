@@ -232,6 +232,9 @@ export const AuditActionSchema = z.enum([
   "PROXY_SECRET_ECHO",
   "LEASE_QUERY_EXECUTED",
   "DB_TARGET_ROLES_UPDATED",
+  "CONNECTOR_CREATED",
+  "CONNECTOR_ENROLLED",
+  "CONNECTOR_REVOKED",
   "SECRETS_EXPORTED",
   "CANARY_ACKNOWLEDGED",
   "CANARY_REMOVED",
@@ -399,6 +402,7 @@ export const RegisterDatabaseTargetSchema = z.object({
     .min(2)
     .max(64)
     .regex(/^[a-zA-Z0-9_-]+$/),
+  /** Direct connection. Leave out when a connector in your network manages this database. */
   adminConnectionUrl: z
     .string()
     .trim()
@@ -406,7 +410,11 @@ export const RegisterDatabaseTargetSchema = z.object({
     .refine(
       (val) => val.startsWith("postgres://") || val.startsWith("postgresql://"),
       "Connection URL must be a PostgreSQL connection string"
-    ),
+    )
+    .optional(),
+  /** A connector in this project, and the database's name in that connector's config. */
+  connectorId: z.string().uuid().optional(),
+  connectorDatabase: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,62}$/).optional(),
   defaultSchema: z
     .string()
     .trim()
@@ -415,10 +423,18 @@ export const RegisterDatabaseTargetSchema = z.object({
     .regex(/^[a-zA-Z_][a-zA-Z0-9_]*$/)
     .default("public"),
   maxLeaseTtlSeconds: z.number().int().min(10).max(604800).default(3600),
-});
+}).refine(
+  (t) => (t.adminConnectionUrl !== undefined) !== (t.connectorId !== undefined) && (t.connectorId === undefined) === (t.connectorDatabase === undefined),
+  "Give either an admin connection URL, or a connector and its database name"
+);
 export type RegisterDatabaseTargetInput = z.infer<
   typeof RegisterDatabaseTargetSchema
 >;
+
+export const CreateDatabaseConnectorSchema = z.object({
+  name: z.string().trim().min(2).max(64).regex(/^[a-zA-Z0-9_-]+$/),
+});
+export type CreateDatabaseConnectorInput = z.infer<typeof CreateDatabaseConnectorSchema>;
 
 export const SecretFolderSchema = z
   .string()

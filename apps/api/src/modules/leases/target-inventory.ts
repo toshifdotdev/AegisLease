@@ -1,7 +1,7 @@
 import type { Lease } from "@prisma/client";
 import { targetClient } from "./target-egress";
 import { prisma } from "../../config/prisma";
-import { databaseTargetUrl } from "./target-credential";
+import { connectorInventory, targetAccess } from "./target-ops";
 
 type LeaseRecord = Pick<Lease, "id" | "pgRoleName" | "pgOwnershipMarker" | "status" | "expiresAt">;
 type Role = { name: string; marker: string | null; login: boolean; deadline: Date | null; sessions: number };
@@ -53,8 +53,20 @@ export async function inspectLeaseTarget(targetId: string) {
   if (target.keyType === "org" && !target.project.organization.orgKekEnvelope) {
     throw new Error("Target organization key is missing");
   }
-  const connectionString = await databaseTargetUrl(target, target.project.organizationId);
-  const client = await targetClient(connectionString, target.isSandbox);
+  const leasesFor = (roles: Role[]) => prisma.lease.findMany({
+    where: { databaseTargetId: targetId, type: "POSTGRES_DYNAMIC", OR: [
+      { status: { notIn: ["REVOKED", "EXPIRED"] } },
+      { pgRoleName: { in: roles.map(role => role.name) } },
+    ] },
+    select: { id: true, status: true, pgRoleName: true, pgOwnershipMarker: true, expiresAt: true },
+  });
+  const access = await targetAccess(target, target.project.organizationId);
+  if (access.kind === "connector") {
+    const found = await connectorInventory(access, targetId);
+    return { ...compareLeaseInventory(targetId, await leasesFor(found.roles), found.roles, new Date()),
+      hasUnattributedSession: found.hasUnattributedSession };
+  }
+  const client = await targetClient(access.adminUrl, target.isSandbox);
   await client.connect();
   try {
     const { rows: roles } = await client.query<Role>(`
@@ -65,13 +77,7 @@ export async function inspectLeaseTarget(targetId: string) {
           OR starts_with(shobj_description(r.oid, 'pg_authid'), $1)
        ORDER BY rolname
     `, [`aegislease:v1:${targetId}:`]);
-    const leases = await prisma.lease.findMany({
-      where: { databaseTargetId: targetId, type: "POSTGRES_DYNAMIC", OR: [
-        { status: { notIn: ["REVOKED", "EXPIRED"] } },
-        { pgRoleName: { in: roles.map(role => role.name) } },
-      ] },
-      select: { id: true, status: true, pgRoleName: true, pgOwnershipMarker: true, expiresAt: true },
-    });
+    const leases = await leasesFor(roles);
     // An externally dropped role can leave a backend with only its former role OID.
     // Ownership of such a session cannot be established from the live catalog.
     const unresolved = await client.query(

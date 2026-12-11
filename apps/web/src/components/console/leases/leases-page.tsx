@@ -10,6 +10,7 @@ import { PageHeader } from "../section-page";
 import { sectionHref } from "../sections";
 import { ConsoleSelect, EnvDot, Segmented } from "../ui";
 import { useProjectLeases } from "../use-attention";
+import { ConnectorsPanel } from "./connectors";
 import { DatabasesTable, RegisterDatabaseDialog } from "./databases";
 import { IssueLeaseDialog } from "./issue-lease-dialog";
 import { isLive } from "./lease-model";
@@ -123,6 +124,7 @@ export function LeasesPage() {
           <DatabasesTable targets={targets} leases={all} onIssue={(id) => setIssueFor(id)}
             historyLoading={leasesQuery.isPending} historyError={leasesQuery.isError}
             historyPartial={(leasesQuery.data?.length ?? 0) >= 200} retryHistory={() => void leasesQuery.refetch()} />
+          <ConnectorsPanel />
         </section>
       )}
 
