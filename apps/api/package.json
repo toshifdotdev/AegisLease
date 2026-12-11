@@ -13,6 +13,7 @@
     "db:migrate": "prisma migrate dev"
   },
   "dependencies": {
+    "@aegislease/connector": "*",
     "@aegislease/mcp-server": "*",
     "@aegislease/shared": "*",
     "@aws-sdk/client-s3": "^3.1189.0",

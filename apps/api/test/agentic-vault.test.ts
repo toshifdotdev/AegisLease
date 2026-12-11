@@ -348,6 +348,7 @@ describe("Agentic vault — MCP server, verified rotation, dead-man proxies, usa
       .expect(200);
     const hosted = tools.body.result.tools.map((t: { name: string }) => t.name);
     expect(hosted).toContain("aegis_query");
+    expect(hosted).toContain("aegis_proxy_call");
     // The hosted transport never offers the tool that returns a database password.
     expect(hosted).not.toContain("aegis_lease_database");
 
@@ -356,6 +357,26 @@ describe("Agentic vault — MCP server, verified rotation, dead-man proxies, usa
       .post("/api/mcp")
       .send({ jsonrpc: "2.0", id: 3, method: "tools/list" })
       .expect(401);
+  });
+
+  it("lists and dispatches only read tools on hosted MCP requests with the read-only header", async () => {
+    const call = (name: string, readOnly = "1") => request(server).post("/api/mcp").set("x-api-key", ownerPat)
+      .set("X-Aegis-MCP-Read-Only", readOnly)
+      .send({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name, arguments: {} } });
+
+    const list = await request(server).post("/api/mcp").set("x-api-key", ownerPat).set("X-Aegis-MCP-Read-Only", "1")
+      .send({ jsonrpc: "2.0", id: 1, method: "tools/list" }).expect(200);
+    expect(list.body.result.tools.map((tool: { name: string }) => tool.name).sort()).toEqual([
+      "aegis_list_agents", "aegis_list_projects", "aegis_list_secret_keys", "aegis_query", "aegis_whoami",
+    ]);
+    for (const name of ["aegis_proxy_call", "aegis_revoke_lease", "aegis_heartbeat", "aegis_share_burn_link", "aegis_lease_database"]) {
+      const refused = await call(name).expect(200);
+      expect(refused.body).toEqual({ jsonrpc: "2.0", id: 2, error: { code: -32602, message: `Unknown tool: ${name}` } });
+    }
+    const whoami = await call("aegis_whoami").expect(200);
+    expect(whoami.body.result.content[0].text).toContain(`agentic-owner-${runSuffix}@aegislease.dev`);
+    const invalid = await call("aegis_share_burn_link", "true").expect(400);
+    expect(invalid.body.error.code).toBe(-32600);
   });
 
   it("takes the proxy token from a header, never forwards it, and marks the path form deprecated", async () => {

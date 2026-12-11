@@ -9,7 +9,7 @@ import { prisma } from "../../config/prisma";
 import { redis, registerActiveLeaseInRedis } from "../../config/redis";
 import { HttpError } from "../../utils/http-error";
 import { requireApprovedHttpDestination, requestApprovedHttpDestination } from "../../utils/http-egress";
-import { recordAuditEvent } from "../audit/audit.service";
+import { recordAuditEvent, recordProxyDenialAudit } from "../audit/audit.service";
 import {
   assertOrgRole,
   assertServiceTokenScope,
@@ -31,6 +31,8 @@ import {
   type PriceOverride,
   type TokenUsage,
 } from "./proxy-metering";
+import { DENIAL_FLUSH_DELAY_MS, denialSummary, DENIAL_WINDOW_SECONDS, PROBING_CODES, PROBING_THRESHOLD } from "./proxy-denials";
+import { credentialPatterns, ResponseScrubber } from "./proxy-redaction";
 
 const PROXY_REDIS_PREFIX = "aegis:proxy:token:";
 const REVOKED_LEASE_PREFIX = "aegis:revoked:lease:";
@@ -75,20 +77,62 @@ if redis.call("EXISTS", proxyKey) == 0 then
 end
 
 local leaseId = redis.call("HGET", proxyKey, "leaseId")
-if leaseId and redis.call("EXISTS", revokedPrefix .. leaseId) == 1 then
-  return { -2, "LEASE_REVOKED" }
+-- Only policy refusals point at probing. Rate, quota and spend refusals are
+-- normal for a busy agent whose SDK retries, so they're counted but don't warn.
+local probingCodes = ",${PROBING_CODES.join(",")},"
+-- Keep just the newest 21 timestamps: the oldest of those determines exactly
+-- when the ten-minute warning expires, even when many requests arrive at once.
+local function refuse(number, label, publicCode, amount, limit)
+  local count = redis.call("HINCRBY", proxyKey, "denied:" .. publicCode, 1)
+  redis.call("HSET", proxyKey, "lastDenial", publicCode)
+  local project = redis.call("HGET", proxyKey, "projectId")
+  if string.find(probingCodes, "," .. publicCode .. ",", 1, true) then
+    local recent = proxyKey .. ":refusals"
+    -- Concurrent API workers may submit requests out of timestamp order.
+    local clock = redis.call("TIME")
+    local refusedAt = tonumber(clock[1]) * 1000 + math.floor(tonumber(clock[2]) / 1000)
+    redis.call("LPUSH", recent, refusedAt)
+    redis.call("LTRIM", recent, 0, ${PROBING_THRESHOLD - 1})
+    redis.call("EXPIRE", recent, ${DENIAL_WINDOW_SECONDS})
+    local oldest = redis.call("LINDEX", recent, ${PROBING_THRESHOLD - 1})
+    if oldest and project and leaseId and tonumber(oldest) + ${DENIAL_WINDOW_SECONDS * 1000} > refusedAt then
+      local alerts = "aegis:proxy:probing:" .. project
+      redis.call("ZREMRANGEBYSCORE", alerts, "-inf", refusedAt)
+      redis.call("ZADD", alerts, tonumber(oldest) + ${DENIAL_WINDOW_SECONDS * 1000}, leaseId)
+      redis.call("EXPIRE", alerts, ${DENIAL_WINDOW_SECONDS})
+    end
+  end
+  local report = redis.call("SET", proxyKey .. ":audit:" .. publicCode, "1", "EX", 60, "NX")
+  return {number, label, amount or "", limit or "", publicCode, project, leaseId,
+          tostring(report and count or 0), redis.call("HGET", proxyKey, "organizationId")}
 end
 
 local expiresAtMs = tonumber(redis.call("HGET", proxyKey, "expiresAtMs") or "0")
+-- The reaper also writes a revocation marker on normal expiry. An earlier
+-- explicit revocation remains the cause; a later cleanup is still expiry.
+local revokedAt = leaseId and redis.call("GET", revokedPrefix .. leaseId)
+if revokedAt and (nowMs < expiresAtMs or (tonumber(revokedAt) or 0) < expiresAtMs) then
+  return refuse(-2, "LEASE_REVOKED", "LEASE_REVOKED")
+end
+
 if nowMs >= expiresAtMs then
-  return { -3, "LEASE_EXPIRED" }
+  return refuse(-3, "LEASE_EXPIRED", "LEASE_EXPIRED")
 end
 
 -- Check HTTP Method allowlist (comma-wrapped e.g. ",GET,POST,")
 local allowedMethods = redis.call("HGET", proxyKey, "allowedMethods") or ""
 if allowedMethods ~= "" then
   if string.find(allowedMethods, "," .. reqMethod .. ",", 1, true) == nil then
-    return { -5, "METHOD_FORBIDDEN" }
+    return refuse(-5, "METHOD_FORBIDDEN", "PROXY_METHOD_FORBIDDEN")
+  end
+end
+
+-- Blocked prefixes are stored lowercase: a deny rule must not miss "/OAuth/token".
+local blocked = redis.call("HGET", proxyKey, "blockedPrefixes") or ""
+local lowerPath = string.lower(reqPath)
+for prefix in string.gmatch(blocked, "[^\\n]+") do
+  if string.sub(lowerPath, 1, string.len(prefix)) == prefix then
+    return refuse(-10, "PATH_BLOCKED", "PROXY_PATH_BLOCKED")
   end
 end
 
@@ -103,7 +147,7 @@ if allowedPrefixes ~= "/" then
     end
   end
   if not matched then
-    return { -6, "PATH_FORBIDDEN" }
+    return refuse(-6, "PATH_FORBIDDEN", "PROXY_PATH_FORBIDDEN")
   end
 end
 
@@ -114,7 +158,7 @@ if maxRpm and maxRpm > 0 then
   local rpmKey = proxyKey .. ":rpm:" .. tostring(minuteBucket)
   local currentRpm = tonumber(redis.call("GET", rpmKey) or "0")
   if currentRpm >= maxRpm then
-    return { -7, "RATE_LIMITED" }
+    return refuse(-7, "RATE_LIMITED", "PROXY_RATE_LIMITED")
   end
   local nextRpm = redis.call("INCR", rpmKey)
   if nextRpm == 1 then
@@ -132,7 +176,7 @@ if costMicro > 0 then
   hold = costMicro
 elseif worstMicro >= 0 then
   if maxCallMicro > 0 and worstMicro > maxCallMicro then
-    return { -9, "CALL_COST_LIMIT", tostring(worstMicro), tostring(maxCallMicro) }
+    return refuse(-9, "CALL_COST_LIMIT", "PROXY_CALL_COST_LIMIT", tostring(worstMicro), tostring(maxCallMicro))
   end
   hold = worstMicro
 else
@@ -147,12 +191,12 @@ end
 local spent = tonumber(spentRaw)
 local reserved = tonumber(redis.call("HGET", proxyKey, "reservedMicroUsd") or "0")
 if capMicro > 0 and spent + reserved + hold > capMicro then
-  return { -8, "SPEND_CAP_EXCEEDED", tostring(spent), tostring(reserved) }
+  return refuse(-8, "SPEND_CAP_EXCEEDED", "SPEND_CAP_EXCEEDED", tostring(spent), tostring(reserved))
 end
 
 local remaining = tonumber(redis.call("HGET", proxyKey, "remainingRequests") or "0")
 if remaining <= 0 then
-  return { -4, "QUOTA_EXHAUSTED" }
+  return refuse(-4, "QUOTA_EXHAUSTED", "QUOTA_EXHAUSTED")
 end
 
 local after = redis.call("HINCRBY", proxyKey, "remainingRequests", -1)
@@ -202,7 +246,8 @@ function getProxyRedisKey(rawToken: string): string {
 }
 
 function proxyPath(value: string): string {
-  const path = value.startsWith("/") ? value : "/" + value;
+  // Most upstreams treat "//a" as "/a"; collapse so prefix rules see the same path.
+  const path = ("/" + value).replace(/\/{2,}/g, "/");
   // Express has already decoded the route. Never pass ambiguous delimiters or
   // a second layer of escaping to an upstream with different path semantics.
   if (/[\\%?#\u0000-\u001f\u007f]/.test(path) ||
@@ -313,6 +358,7 @@ export async function issueScopedProxyLease(
   const normalizedMethods = Array.from(
     new Set(input.allowedMethods.map((m) => m.toUpperCase()))
   );
+  const blockedPrefixes = [...new Set((input.blockedPathPrefixes ?? []).map((p) => proxyPath(p).replace(/[A-Z]/g, (c) => c.toLowerCase())))]; // ASCII only, like Lua's string.lower
   const normalizedPrefixes = Array.from(
     new Set(input.allowedPathPrefixes.map(proxyPath))
   );
@@ -345,6 +391,7 @@ export async function issueScopedProxyLease(
       scope: "READ_ONLY",
       status: "ACTIVE",
       issuedTo,
+      labels: input.labels ?? [],
       agentIdentityId,
       ttlSeconds: effectiveTtlSeconds,
       heartbeatIntervalSeconds: input.heartbeatIntervalSeconds ?? null,
@@ -367,16 +414,17 @@ export async function issueScopedProxyLease(
       maxRequests: String(input.maxRequests),
       maxRpm: String(input.maxRequestsPerMinute ?? 0),
       allowedMethods: `,${normalizedMethods.join(",")},`,
+      blockedPrefixes: blockedPrefixes.join("\n"),
       allowedPrefixes: normalizedPrefixes.join("\n"),
       expiresAtMs: String(expiresAt.getTime()),
     })
-    .expire(proxyRedisKey, effectiveTtlSeconds)
+    .expire(proxyRedisKey, effectiveTtlSeconds + DENIAL_WINDOW_SECONDS)
     .exec();
 
   // Reverse index so usage/dead-man tooling can find the proxy hash by leaseId.
   await redis
     .multi()
-    .set(`aegis:proxy:lease-index:${lease.id}`, proxyRedisKey, "EX", effectiveTtlSeconds)
+    .set(`aegis:proxy:lease-index:${lease.id}`, proxyRedisKey, "EX", effectiveTtlSeconds + DENIAL_WINDOW_SECONDS)
     .hset(proxyRedisKey, {
       issuedTo,
       meter: spend.meter,
@@ -400,6 +448,7 @@ export async function issueScopedProxyLease(
     targetId: lease.id,
     metadata: {
       leaseType: "SCOPED_PROXY",
+      labels: lease.labels,
       secretKey: secret.key,
       environment: environment.name,
       upstreamOrigin: new URL(normalizedBaseUrl).origin,
@@ -407,6 +456,7 @@ export async function issueScopedProxyLease(
       maxRequestsPerMinute: input.maxRequestsPerMinute ?? null,
       allowedMethods: normalizedMethods,
       allowedPathPrefixes: normalizedPrefixes,
+      blockedPathPrefixes: blockedPrefixes,
       ttlSeconds: effectiveTtlSeconds,
       cappedByPolicy,
       meter: spend.meter,
@@ -431,6 +481,7 @@ export async function issueScopedProxyLease(
       maxRequestsPerMinute: input.maxRequestsPerMinute ?? null,
       allowedMethods: normalizedMethods,
       allowedPathPrefixes: normalizedPrefixes,
+      blockedPathPrefixes: blockedPrefixes,
       ttlSeconds: effectiveTtlSeconds,
       cappedByPolicy,
       expiresAt: expiresAt.toISOString(),
@@ -462,6 +513,21 @@ export interface ScopedProxyUsage {
   outputTokens: number;
   /** Calls whose cost couldn't be read and were charged their full reservation. */
   unmeteredCalls: number;
+  denials: ReturnType<typeof denialSummary>;
+  secretEcho: boolean;
+}
+
+/** Audits refusals counted since the last entry for this reason. Safe to call twice: the audit keeps the watermark. */
+export async function flushProxyDenialAudit(d: {
+  proxyKey: string; organizationId: string; projectId: string; leaseId: string; code: string;
+}) {
+  try {
+    const total = Number(await redis.hget(d.proxyKey, `denied:${d.code}`));
+    if (!Number.isSafeInteger(total) || total <= 0) return;
+    await recordProxyDenialAudit(d.organizationId, d.projectId, d.leaseId, d.code, total);
+  } catch {
+    log("warn", "Proxy denial audit could not be flushed", { leaseId: d.leaseId, code: d.code });
+  }
 }
 
 export async function getScopedProxyUsage(leaseId: string): Promise<ScopedProxyUsage | null> {
@@ -492,6 +558,8 @@ export async function getScopedProxyUsage(leaseId: string): Promise<ScopedProxyU
     reservedUsd: num("reservedMicroUsd") / 1_000_000,
     inputTokens: num("inputTokens"),
     outputTokens: num("outputTokens"),
+    denials: denialSummary(fields),
+    secretEcho: fields.secretEcho === "1",
     unmeteredCalls: num("unmeteredCalls"),
   };
 }
@@ -555,13 +623,28 @@ export async function consumeAndForwardScopedProxy(params: {
     upstreamBaseUrl,
     headerName,
     headerPrefix,
-    ,
+    leaseId,
     holdRaw,
     spendLeftRaw,
   ] = luaResult;
 
   if (statusLabel === "NOT_FOUND") {
     throw new HttpError(401, "Invalid or expired scoped proxy token", "PROXY_TOKEN_INVALID");
+  }
+  if (codeOrRemaining < 0) {
+    // Refusals return policy information only, never a path, query or credential.
+    const [, , , , code, projectId, deniedLeaseId, auditTotal, organizationId] = luaResult;
+    if (code && projectId && deniedLeaseId && organizationId && Number(auditTotal) > 0) {
+      const denial = { proxyKey, organizationId, projectId, leaseId: deniedLeaseId, code };
+      try {
+        await recordProxyDenialAudit(organizationId, projectId, deniedLeaseId, code, Number(auditTotal));
+      } catch {
+        log("warn", "Proxy denial audit could not be recorded", { leaseId: deniedLeaseId, code });
+      }
+      // Refusals later in this minute have no reporter of their own. Without this, a
+      // burst that stops would stay out of the audit log for good.
+      setTimeout(() => void flushProxyDenialAudit(denial), DENIAL_FLUSH_DELAY_MS).unref();
+    }
   }
   if (statusLabel === "LEASE_REVOKED") {
     throw new HttpError(403, "This scoped proxy lease has been revoked", "LEASE_REVOKED");
@@ -576,10 +659,13 @@ export async function consumeAndForwardScopedProxy(params: {
       "PROXY_METHOD_FORBIDDEN"
     );
   }
+  if (statusLabel === "PATH_BLOCKED") {
+    throw new HttpError(403, "This path is on the token's blocked list", "PROXY_PATH_BLOCKED");
+  }
   if (statusLabel === "PATH_FORBIDDEN") {
     throw new HttpError(
       403,
-      `Path "${normalizedSubPath}" is outside this proxy token's allowed path prefixes`,
+      "The requested path is outside this token's allowed prefixes",
       "PROXY_PATH_FORBIDDEN"
     );
   }
@@ -613,7 +699,7 @@ export async function consumeAndForwardScopedProxy(params: {
     );
   }
 
-  if (!secretId || !upstreamBaseUrl || !headerName) {
+  if (!secretId || !upstreamBaseUrl || !headerName || !leaseId) {
     throw new HttpError(500, "Corrupted proxy lease metadata", "PROXY_METADATA_ERROR");
   }
 
@@ -695,6 +781,7 @@ export async function consumeAndForwardScopedProxy(params: {
       outboundHeaders[key] = Array.isArray(val) ? val.join(", ") : val;
     }
 
+    outboundHeaders["accept-encoding"] = "identity";
     outboundHeaders[headerName] = `${headerPrefix ?? ""}${decryptedApiKey}`;
 
     sent = true;
@@ -714,34 +801,62 @@ export async function consumeAndForwardScopedProxy(params: {
       responseHeaders["x-aegis-spend-remaining-usd"] = (spendLeft / 1_000_000).toFixed(6);
     }
 
+    const encoding = upstreamResponse.headers["content-encoding"];
+    if (encoding && encoding !== "identity") {
+      upstreamResponse.destroy();
+      throw new HttpError(502, "Unsupported upstream response encoding", "PROXY_RESPONSE_ENCODING");
+    }
+    const patterns = credentialPatterns(decryptedApiKey, headerPrefix ?? "");
+    const bodyScrubber = new ResponseScrubber(patterns);
+    let reported = false;
+    const reportEcho = async () => {
+      if (reported) return;
+      reported = true;
+      const guard = `aegis:proxy:echo:${leaseId}`;
+      await redis.eval("if redis.call('EXISTS', KEYS[1]) == 1 then redis.call('HSET', KEYS[1], 'secretEcho', '1') end", 1, proxyKey);
+      if (!await redis.set(guard, "1", "EX", 60, "NX")) return;
+      await recordAuditEvent({
+        organizationId: secret.environment.project.organizationId,
+        projectId: secret.environment.project.id,
+        actor: "proxy", action: "PROXY_SECRET_ECHO", targetId: leaseId,
+      });
+    };
     const passthroughHeaders = ["content-type", "x-request-id", "retry-after"];
     for (const h of passthroughHeaders) {
       const val = upstreamResponse.headers[h];
-      if (typeof val === "string") responseHeaders[h] = val;
+      if (typeof val !== "string") continue;
+      const scrubber = new ResponseScrubber(patterns);
+      responseHeaders[h] = scrubber.push(Buffer.from(val, "latin1"), true).toString("latin1");
+      if (scrubber.matched) await reportEcho();
     }
 
     const status = upstreamResponse.statusCode ?? 502;
 
     // SSE / streaming upstreams pass through incrementally — buffering would
     // destroy the token-by-token streaming experience AI clients depend on.
-    // The chunks are read for usage on the way through, unchanged.
-    if (responseHeaders["content-type"]?.includes("text/event-stream")) {
+    // Meter the original bytes and send only scrubbed bytes to the client.
+    if (upstreamResponse.headers["content-type"]?.toLowerCase().includes("text/event-stream")) {
       const source = (Readable.toWeb(upstreamResponse) as ReadableStream<Uint8Array>).getReader();
       const collector = new StreamUsageCollector();
       const bodyStream = new ReadableStream<Uint8Array>({
         async pull(controller) {
           try {
-            const { done, value } = await source.read();
-            if (done) {
-              settleFrom(collector.result(), status);
-              controller.close();
-              return;
+            while (true) {
+              const { done, value } = await source.read();
+              if (value) collector.push(value);
+              const clean = bodyScrubber.push(value ?? Buffer.alloc(0), done);
+              if (bodyScrubber.matched) await reportEcho();
+              if (clean.length) controller.enqueue(clean);
+              if (done) {
+                settleFrom(collector.result(), status);
+                controller.close();
+              }
+              if (done || clean.length) return;
             }
-            collector.push(value);
-            controller.enqueue(value);
           } catch (err) {
             // The provider may have produced tokens it didn't report: keep the whole hold.
             settle(holdMicro, collector.result(), false);
+            await source.cancel().catch(() => undefined);
             controller.error(err);
           }
         },
@@ -765,6 +880,8 @@ export async function consumeAndForwardScopedProxy(params: {
     if (/json/i.test(responseHeaders["content-type"] ?? "") && bodyBuffer.length <= 10_000_000) {
       try { usage = usageFromJson(JSON.parse(bodyBuffer.toString("utf8"))); } catch { usage = null; }
     }
+    bodyBuffer = bodyScrubber.push(bodyBuffer, true);
+    if (bodyScrubber.matched) await reportEcho();
     settleFrom(usage, status);
 
     return {

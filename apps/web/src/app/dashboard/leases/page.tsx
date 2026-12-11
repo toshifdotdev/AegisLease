@@ -1,7 +1,8 @@
 "use client";
 
+import { Suspense } from "react";
 import { LeasesPage } from "@/components/console/leases/leases-page";
 
 export default function Page() {
-  return <LeasesPage />;
+  return <Suspense><LeasesPage /></Suspense>;
 }

@@ -1,5 +1,5 @@
-import { AegisApiClient } from "@aegislease/sdk";
 import { createInterface } from "node:readline";
+import { AegisApiClient } from "@aegislease/sdk";
 
 /**
  * AegisLease MCP server — exposes ephemeral credential leasing to AI agents
@@ -11,6 +11,8 @@ import { createInterface } from "node:readline";
  *   AEGIS_API_TOKEN — agl_pat_... / agl_st_... (prefer an env-locked service token)
  *   AEGIS_MCP_ALLOW_DB_CREDENTIALS=1 — also offer aegis_lease_database, which
  *     puts a temporary database password into the conversation. Off by default.
+ *   AEGIS_MCP_READ_ONLY=1 or --read-only — expose only read tools, overriding
+ *     the credential-tool opt-in.
  *
  * Design rule: no tool returns a secret value by default. Agents read data
  * through aegis_query (the server runs the statement and the credential never
@@ -24,6 +26,8 @@ const MAX_QUERY_OUTPUT_CHARS = 20_000;
 export interface McpHandlerOptions {
   /** Offer aegis_lease_database, which returns a database password. */
   allowCredentialTools?: boolean;
+  /** Limit discovery and dispatch to tools explicitly marked read-only. */
+  readOnly?: boolean;
   /** Called with every lease the tools issue, so the session can end them. */
   onLeaseIssued?: (leaseId: string) => void;
   /** Dead-man interval for issued leases; set when the session sends heartbeats. */
@@ -43,6 +47,8 @@ function buildClient(): AegisApiClient {
 
 interface McpTool {
   name: string;
+  /** The tool only reads data and keeps credentials on the server. */
+  readOnly?: true;
   description: string;
   inputSchema: Record<string, unknown>;
   handler: (args: Record<string, unknown>) => Promise<string>;
@@ -98,6 +104,7 @@ function buildTools(
   return [
     {
       name: "aegis_whoami",
+      readOnly: true,
       description:
         "Verify the AegisLease identity and token scope behind this MCP server.",
       inputSchema: { type: "object", properties: {}, additionalProperties: false },
@@ -105,6 +112,7 @@ function buildTools(
     },
     {
       name: "aegis_list_projects",
+      readOnly: true,
       description:
         "List the projects (with environments) visible to this token. Use a project id with the leasing tools.",
       inputSchema: { type: "object", properties: {}, additionalProperties: false },
@@ -125,6 +133,7 @@ function buildTools(
     },
     {
       name: "aegis_list_secret_keys",
+      readOnly: true,
       description:
         "List secret KEY NAMES (plus folder/tags) for a project environment. Never returns values — safe for model context.",
       inputSchema: {
@@ -157,6 +166,7 @@ function buildTools(
     },
     {
       name: "aegis_query",
+      readOnly: true,
       description:
         "Run ONE read-only SQL statement (SELECT, WITH … SELECT, or VALUES) on a project's PostgreSQL database and get the rows back. No credential enters this conversation: AegisLease issues a 60-second read-only login, runs the statement in a read-only transaction, returns at most maxRows rows and revokes the login.",
       inputSchema: {
@@ -357,6 +367,7 @@ function buildTools(
     },
     {
       name: "aegis_list_agents",
+      readOnly: true,
       description:
         "List registered agent identities for a project (agent registry, used to attribute proxy usage).",
       inputSchema: {
@@ -406,7 +417,9 @@ function buildTools(
 }
 
 export function createMcpMessageHandler(client: AegisApiClient, options: McpHandlerOptions = {}) {
-  const tools = buildTools(client, options);
+  // Use the same registry for discovery and direct calls. New tools are
+  // unavailable in read-only mode until explicitly classified.
+  const tools = buildTools(client, options).filter((tool) => !options.readOnly || tool.readOnly);
 
   return async function handleMessage(
     message: Record<string, unknown>
@@ -529,6 +542,7 @@ export async function runMcpServer(): Promise<void> {
   const tracker = createSessionLeaseTracker(client);
   const handleMessage = createMcpMessageHandler(client, {
     allowCredentialTools: process.env.AEGIS_MCP_ALLOW_DB_CREDENTIALS === "1",
+    readOnly: process.argv.slice(2).includes("--read-only") || process.env.AEGIS_MCP_READ_ONLY === "1",
     onLeaseIssued: tracker.add,
     heartbeatIntervalSeconds: SESSION_HEARTBEAT_SECONDS,
   });

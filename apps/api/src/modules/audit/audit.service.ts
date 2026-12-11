@@ -200,6 +200,26 @@ export async function recordAuditEvent(
   return entry;
 }
 
+/** Keep the per-code watermark in the same transaction as its audit entry.
+ * Redis selects at most one reporter per minute. A delayed or failed reporter
+ * cannot lose the next batch or count a committed batch a second time.
+ */
+export async function recordProxyDenialAudit(
+  organizationId: string, projectId: string, leaseId: string, code: string, totalForCode: number,
+) {
+  await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${computeChainLockId(organizationId)});`;
+    const last = await tx.auditLog.findFirst({
+      where: { organizationId, targetId: leaseId, action: "PROXY_REQUEST_DENIED", metadata: { path: ["code"], equals: code } },
+      orderBy: { sequence: "desc" }, select: { metadata: true },
+    });
+    const previous = (last?.metadata as { totalForCode?: number } | null)?.totalForCode ?? 0;
+    if (totalForCode <= previous) return;
+    await recordAuditEvent({ organizationId, projectId, targetId: leaseId, actor: "proxy",
+      action: "PROXY_REQUEST_DENIED", metadata: { code, count: totalForCode - previous, totalForCode } }, tx);
+  });
+}
+
 export interface AuditIntegrityReport {
   valid: boolean;
   organizationId: string;

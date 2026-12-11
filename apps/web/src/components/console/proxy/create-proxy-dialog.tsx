@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Modal } from "@heroui/react";
 import { Bot } from "lucide-react";
-import type { EnvironmentName } from "@aegislease/shared";
+import { ProxyLabelsSchema, type EnvironmentName } from "@aegislease/shared";
 import { API_BASE_URL, apiFetch } from "@/lib/api";
 import type { AgentIdentityRecord } from "@/components/dashboard/types";
 import { useConsole } from "../console-context";
@@ -31,6 +31,7 @@ export function CreateProxyDialog({ open, onClose, agents }: { open: boolean; on
   const [rpm, setRpm] = useState("60");
   const [length, setLength] = useState(3600);
   const [agentId, setAgentId] = useState("");
+  const [labels, setLabels] = useState("");
   const [meter, setMeter] = useState<"tokens" | "requests">("tokens");
   const [price, setPrice] = useState("");
   const [cap, setCap] = useState("");
@@ -55,22 +56,26 @@ export function CreateProxyDialog({ open, onClose, agents }: { open: boolean; on
   const header = preset === "bearer" ? { headerName: "Authorization", headerPrefix: "Bearer " }
     : preset === "x-api-key" ? { headerName: "x-api-key", headerPrefix: "" }
       : { headerName: customHeader.trim(), headerPrefix: "" };
+  const [blockedPaths, setBlockedPaths] = useState("");
   const pathList = paths.split(",").map((p) => p.trim()).filter(Boolean);
+  const parsedLabels = ProxyLabelsSchema.safeParse(labels.split(/\r?\n/).map((label) => label.trim()).filter(Boolean));
+  const labelError = parsedLabels.success ? null : parsedLabels.error.issues[0]?.message;
   const valid = !!secretKey && /^https?:\/\//.test(upstream.trim()) && !!header.headerName && methods.length > 0 && pathList.length > 0 && Number(maxRequests) >= 1;
-  const close = () => { onClose(); setIssued(null); };
+  const close = () => { onClose(); setIssued(null); setLabels(""); };
 
   const submit = async () => {
-    if (!activeProject || !valid) return;
+    if (!activeProject || !valid || !parsedLabels.success) return;
     setBusy(true);
     try {
       const res = await apiFetch<{ lease: { id: string; issuedTo: string }; proxy: { proxyToken: string; proxyUrlPath: string; tokenHeader: string } }>("/api/leases/scoped-proxy", {
         method: "POST",
         body: JSON.stringify({
           projectId: activeProject.id, environment: env, secretKey, upstreamBaseUrl: upstream.trim(), ...header,
-          allowedMethods: methods, allowedPathPrefixes: pathList, maxRequests: Number(maxRequests),
+          allowedMethods: methods, allowedPathPrefixes: pathList, blockedPathPrefixes: blockedPaths.split(",").map((p) => p.trim()).filter(Boolean), maxRequests: Number(maxRequests),
           ...(Number(rpm) > 0 && { maxRequestsPerMinute: Number(rpm) }),
           ttlSeconds: Math.min(length, maxLength),
           ...(agentId && { agentId }),
+          ...(parsedLabels.data.length > 0 && { labels: parsedLabels.data }),
           ...(meter === "requests" && Number(price) > 0 && { costPerRequestUsd: Number(price) }),
           ...(meter === "tokens" && Number(perCall) > 0 && { maxCostPerCallUsd: Number(perCall) }),
           ...(Number(cap) > 0 && { spendCapUsd: Number(cap) }),
@@ -105,12 +110,12 @@ export function CreateProxyDialog({ open, onClose, agents }: { open: boolean; on
         <Modal.Container size="lg">
           <Modal.Dialog aria-label="Create proxy token" className="font-console sm:max-w-[640px]">
             {issued ? <ShownOnce credential={issued} onDone={close} /> : (
-              <form onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-                <Modal.Header className="flex flex-col items-start gap-1">
+              <form className="flex min-h-0 flex-1 flex-col" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+                <Modal.Header className="flex shrink-0 flex-col items-start gap-1">
                   <Modal.Heading className="text-[15px] font-semibold">Create proxy token</Modal.Heading>
                   <p className="text-[13px] text-console-ink-3">The agent sends requests to AegisLease with this token. AegisLease checks the limits below, adds the real key and forwards the call. The key never leaves the vault.</p>
                 </Modal.Header>
-                <Modal.Body className="space-y-5 py-4 text-[13px]">
+                <Modal.Body className="min-h-0 flex-1 space-y-5 overflow-y-auto py-4 text-[13px]">
                   <Segmented label="Environment" value={env} onChange={setEnv}
                     options={(["prod", "staging", "dev"] as EnvironmentName[]).map((e) => ({ id: e, label: <><EnvDot env={e} />{e === "prod" ? "Prod" : e === "staging" ? "Staging" : "Dev"}</> }))} />
 
@@ -153,11 +158,28 @@ export function CreateProxyDialog({ open, onClose, agents }: { open: boolean; on
                     </label>
                   </div>
 
+                  <div>
+                    <label className="block">Blocked paths <span className="text-console-ink-3">(optional)</span>
+                      <input value={blockedPaths} onChange={(e) => setBlockedPaths(e.target.value)} placeholder="/oauth/token, /v1/tokens" aria-describedby="blocked-paths-hint" className={`mt-1.5 ${fieldClass} font-console-mono text-xs`} />
+                    </label>
+                    <p id="blocked-paths-hint" className="mt-1 text-xs text-console-ink-3">Refused before they reach the provider, even inside an allowed path. Use this for endpoints that issue new keys.</p>
+                  </div>
+
                   <div className="grid gap-4 sm:grid-cols-3">
                     <label className="block">Total requests<input type="number" min={1} value={maxRequests} onChange={(e) => setMaxRequests(e.target.value)} className={`mt-1.5 ${fieldClass} tabular-nums`} /></label>
                     <label className="block">Per minute <span className="text-console-ink-3">(0 = no limit)</span><input type="number" min={0} value={rpm} onChange={(e) => setRpm(e.target.value)} className={`mt-1.5 ${fieldClass} tabular-nums`} /></label>
                     <ConsoleSelect label="Agent" value={agentId || "none"} onChange={(v) => setAgentId(v === "none" ? "" : v)}
                       options={[{ id: "none", textValue: "Not linked", label: "Not linked" }, ...agents.filter((a) => !a.revokedAt).map((a) => ({ id: a.id, textValue: a.name, label: <span className="flex items-center gap-2"><Bot className="h-3.5 w-3.5 text-[#a7abff]" />{a.name}</span> }))]} />
+                  </div>
+
+                  <div>
+                    <label htmlFor="proxy-labels">Labels <span className="text-console-ink-3">(optional)</span></label>
+                    <textarea id="proxy-labels" rows={2} value={labels} onChange={(e) => setLabels(e.target.value)}
+                      placeholder={"ticket=OPS-12\nrun=nightly"}
+                      aria-invalid={Boolean(labelError)} aria-describedby={labelError ? "proxy-labels-help proxy-labels-error" : "proxy-labels-help"}
+                      className={`mt-1.5 ${fieldClass} h-auto! min-h-16 resize-y py-2 font-console-mono text-xs`} />
+                    <p id="proxy-labels-help" className="mt-1 text-xs text-console-ink-3">Up to 20 labels, one key=value per line. Labels appear in the audit log. Keep secrets out.</p>
+                    {labelError && <p id="proxy-labels-error" className="mt-1 text-xs text-[var(--al-red)]">{labelError}</p>}
                   </div>
 
                   <div className="space-y-1.5">
@@ -190,9 +212,9 @@ export function CreateProxyDialog({ open, onClose, agents }: { open: boolean; on
                     </div>
                   </details>
                 </Modal.Body>
-                <Modal.Footer className="flex justify-end gap-2">
+                <Modal.Footer className="flex shrink-0 justify-end gap-2">
                   <Button type="button" variant="ghost" size="sm" onPress={close}>Cancel</Button>
-                  <Button type="submit" variant="primary" size="sm" isDisabled={busy || !valid}>{busy ? "Creating…" : "Create token"}</Button>
+                  <Button type="submit" variant="primary" size="sm" isDisabled={busy || !valid || !parsedLabels.success}>{busy ? "Creating…" : "Create token"}</Button>
                 </Modal.Footer>
               </form>
             )}

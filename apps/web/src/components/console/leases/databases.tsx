@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Button, Dropdown } from "@heroui/react";
 import { Database, Ellipsis, KeyRound, Plus, Trash2 } from "lucide-react";
 import type { EnvironmentName, LeaseScope } from "@aegislease/shared";
@@ -8,17 +9,20 @@ import { apiFetch } from "@/lib/api";
 import type { DatabaseTargetRoleRecord, DatabaseTargetSummary, LeaseRecord } from "@/components/dashboard/types";
 import { useConsole } from "../console-context";
 import { FormModal } from "../form-modal";
-import { ConsoleSelect, EnvDot, fieldClass, Tag } from "../ui";
+import { ConsoleSelect, EnvDot, fieldClass, Segmented, Tag } from "../ui";
+import { useConnectors } from "./connectors";
 import { DrillDialog } from "./drill-dialog";
 import { useServerNow } from "@/lib/server-clock";
+import { AccessHistoryStrip } from "./access-history-strip";
 import { ENV_LABEL, formatDuration, formatLength, isLive, timeAgo } from "./lease-model";
 
 const ENV_OPTIONS = (["prod", "staging", "dev"] as EnvironmentName[]).map((e) => ({
   id: e, textValue: ENV_LABEL[e], label: <span className="flex items-center gap-2"><EnvDot env={e} />{ENV_LABEL[e]}</span>,
 }));
 
-export function DatabasesTable({ targets, leases, onIssue }: {
+export function DatabasesTable({ targets, leases, onIssue, historyLoading, historyError, historyPartial, retryHistory }: {
   targets: DatabaseTargetSummary[]; leases: LeaseRecord[]; onIssue: (targetId: string) => void;
+  historyLoading: boolean; historyError: boolean; historyPartial: boolean; retryHistory: () => void;
 }) {
   const { canManage, activeProject, notify, reloadProjects } = useConsole();
   const [rolesFor, setRolesFor] = useState<DatabaseTargetSummary | null>(null);
@@ -47,13 +51,15 @@ export function DatabasesTable({ targets, leases, onIssue }: {
       <div className="console-card flex flex-col items-center px-6 py-14 text-center">
         <span className="grid h-10 w-10 place-items-center rounded-xl bg-white/[0.04] text-console-ink-2"><Database className="h-5 w-5" /></span>
         <p className="mt-3 font-medium">No databases yet</p>
-        <p className="mt-1 max-w-sm text-console-ink-3">Register a PostgreSQL database with an admin connection. AegisLease stores it encrypted and uses it to create and remove temporary logins.</p>
+        <p className="mt-1 max-w-sm text-console-ink-3">Register a PostgreSQL database with an admin connection, or through a connector if it sits in a private network. AegisLease uses it only to create and remove temporary logins.</p>
       </div>
     );
   }
 
   return (
     <>
+      {historyError && <p className="mb-3 text-xs text-console-ink-2" role="alert">Couldn’t load lease history. <button type="button" className="text-[var(--al-accent)] underline" onClick={retryHistory}>Try again</button></p>}
+      {historyPartial && <p className="mb-3 text-xs text-console-ink-3">History uses the latest 200 project lease records.</p>}
       <ul className="grid gap-3 md:grid-cols-2" aria-label="Databases">
         {visible.map((t, i) => {
           const liveHere = leases.filter((l) => l.databaseTargetId === t.id && isLive(l));
@@ -79,7 +85,7 @@ export function DatabasesTable({ targets, leases, onIssue }: {
                 </span>
                 <div className="min-w-0 flex-1">
                   <div className="truncate font-console-mono text-[13px] font-medium text-console-ink">{t.name}</div>
-                  <div className="mt-0.5 text-xs text-console-ink-3">PostgreSQL · schema {t.defaultSchema}</div>
+                  <div className="mt-0.5 text-xs text-console-ink-3">PostgreSQL · schema {t.defaultSchema}{t.connectorId ? " · through a connector" : ""}</div>
                 </div>
                 {canManage && !t.disconnectRequestedAt && (
                   <Dropdown>
@@ -89,8 +95,9 @@ export function DatabasesTable({ targets, leases, onIssue }: {
                     <Dropdown.Popover placement="bottom end" className="min-w-56 font-console">
                       <Dropdown.Menu aria-label={`Actions for ${t.name}`} onAction={(key) => (key === "roles" ? setRolesFor(t) : key === "drill" ? setDrillFor(t) : void rotate(t))}>
                         <Dropdown.Item id="roles" textValue="Approved roles">Approved roles…</Dropdown.Item>
-                        {t.environmentName && <Dropdown.Item id="drill" textValue="Revocation drill">Revocation drill…</Dropdown.Item>}
-                        <Dropdown.Item id="rotate" textValue="Rotate admin password" isDisabled={busy === t.id}>{busy === t.id ? "Rotating…" : "Rotate admin password"}</Dropdown.Item>
+                        {t.environmentName && !t.connectorId && <Dropdown.Item id="drill" textValue="Revocation drill">Revocation drill…</Dropdown.Item>}
+                        {/* The connector holds this database's admin password, so it's rotated on that host. */}
+                        {!t.connectorId && <Dropdown.Item id="rotate" textValue="Rotate admin password" isDisabled={busy === t.id}>{busy === t.id ? "Rotating…" : "Rotate admin password"}</Dropdown.Item>}
                       </Dropdown.Menu>
                     </Dropdown.Popover>
                   </Dropdown>
@@ -134,7 +141,9 @@ export function DatabasesTable({ targets, leases, onIssue }: {
                 ) : <span className="text-console-ink-2">Built-in read and write scopes</span>}
               </div>
 
-              <div className="mt-4 flex items-center gap-3 border-t border-console-line bg-black/10 px-4 py-2.5">
+              {!historyError && <AccessHistoryStrip leases={leases} targetId={t.id} targetName={t.name} now={now} loading={historyLoading} />}
+              <div className="mt-auto pt-4">
+              <div className="flex items-center gap-3 border-t border-console-line bg-black/10 px-4 py-2.5">
                 <span className="flex min-w-0 flex-1 items-center gap-2 text-xs">
                   {t.disconnectRequestedAt ? <Tag tone="warn" dot>Disconnecting</Tag>
                     : env ? <><EnvDot env={env} /><span className="text-console-ink-2">{ENV_LABEL[env]}</span><span className="text-console-ink-3">· up to {formatLength(t.maxLeaseTtlSeconds)}</span></>
@@ -146,6 +155,7 @@ export function DatabasesTable({ targets, leases, onIssue }: {
                     <KeyRound className="h-3.5 w-3.5" aria-hidden />Issue lease
                   </Button>
                 )}
+              </div>
               </div>
             </li>
           );
@@ -161,6 +171,7 @@ export function DatabasesTable({ targets, leases, onIssue }: {
 /** The last drill result, or whether drills are on. Opens the drill dialog. */
 function DrillStatus({ target: t, onOpen }: { target: DatabaseTargetSummary; onOpen: () => void }) {
   if (!t.environmentName || t.disconnectRequestedAt) return <span className="text-console-ink-3">—</span>;
+  if (t.connectorId) return <span className="text-xs text-console-ink-3" title="Drills hold a test login open from AegisLease, which can't reach this network">Not available</span>;
   const when = t.drillLastRunAt ? timeAgo(t.drillLastRunAt, Date.now()) : null;
   return (
     <button type="button" onClick={onOpen} aria-label={`Revocation drill for ${t.name}`} className="group inline-flex items-center gap-2 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-[var(--al-accent)]">
@@ -173,25 +184,37 @@ function DrillStatus({ target: t, onOpen }: { target: DatabaseTargetSummary; onO
 
 export function RegisterDatabaseDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { activeProject, env, notify, reloadProjects } = useConsole();
+  const queryClient = useQueryClient();
+  const connectors = useConnectors(open ? activeProject?.id : undefined);
   const [name, setName] = useState("");
   const [environment, setEnvironment] = useState<string>(env);
+  const [via, setVia] = useState<"direct" | "connector">("direct");
   const [url, setUrl] = useState("");
+  const [connectorId, setConnectorId] = useState("");
+  const [connectorDatabase, setConnectorDatabase] = useState("");
   const [schema, setSchema] = useState("public");
   const [maxTtl, setMaxTtl] = useState("3600");
   const [busy, setBusy] = useState(false);
   useEffect(() => { if (open) setEnvironment(env); }, [open, env]);
-  const close = () => { onClose(); setName(""); setUrl(""); setSchema("public"); setMaxTtl("3600"); };
+  const close = () => { onClose(); setName(""); setUrl(""); setVia("direct"); setConnectorId(""); setConnectorDatabase(""); setSchema("public"); setMaxTtl("3600"); };
+  const enrolled = (connectors.data ?? []).filter((c) => c.status === "ONLINE" || c.status === "OFFLINE");
+  const chosen = enrolled.find((c) => c.id === connectorId);
+  const free = (chosen?.databases ?? []).filter((d) => !chosen?.targets?.some((t) => t.connectorDatabase === d.key));
+  const ready = via === "direct" ? Boolean(url.trim()) : Boolean(chosen && connectorDatabase && chosen.status === "ONLINE");
 
   const submit = async () => {
     if (!activeProject) return;
     setBusy(true);
     try {
+      const reach = via === "direct" ? { adminConnectionUrl: url.trim() } : { connectorId, connectorDatabase };
       await apiFetch(`/api/projects/${activeProject.id}/db-targets`, {
         method: "POST",
-        body: JSON.stringify({ name: name.trim(), environment, adminConnectionUrl: url.trim(), defaultSchema: schema.trim() || "public", maxLeaseTtlSeconds: Number(maxTtl) }),
+        body: JSON.stringify({ name: name.trim(), environment, ...reach, defaultSchema: schema.trim() || "public", maxLeaseTtlSeconds: Number(maxTtl) }),
       });
       await reloadProjects();
-      notify("ok", `Registered ${name.trim()}. Its admin connection is stored encrypted.`);
+      await queryClient.invalidateQueries({ queryKey: ["connectors", activeProject.id] });
+      notify("ok", via === "direct" ? `Registered ${name.trim()}. Its admin connection is stored encrypted.`
+        : `Registered ${name.trim()} through ${chosen?.name}. Its admin password stays on the connector.`);
       close();
     } catch (err) {
       notify("err", (err as Error).message);
@@ -201,17 +224,40 @@ export function RegisterDatabaseDialog({ open, onClose }: { open: boolean; onClo
   };
 
   return (
-    <FormModal open={open} onClose={close} onSubmit={() => void submit()} busy={busy} disabled={!name.trim() || !url.trim()} size="md"
+    <FormModal open={open} onClose={close} onSubmit={() => void submit()} busy={busy} disabled={!name.trim() || !ready} size="md"
       title="Register a database" submitLabel="Register database"
-      description="AegisLease connects once to check the connection, then stores it encrypted. It uses this login only to create and remove temporary logins.">
+      description={via === "direct"
+        ? "AegisLease connects once to check the connection, then stores it encrypted. It uses this login only to create and remove temporary logins."
+        : "The connector checks the database and runs every login change beside it. AegisLease never sees the admin password."}>
       <div className="grid gap-4 sm:grid-cols-2">
         <label className="block">Name<input required autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="orders-prod-replica" pattern="[A-Za-z0-9_-]{2,64}" title="2–64 letters, digits, _ or -" className={`mt-1.5 ${fieldClass} font-console-mono text-xs`} /></label>
         <ConsoleSelect label="Environment" value={environment} onChange={setEnvironment} options={ENV_OPTIONS} />
       </div>
-      <label className="block">Admin connection URL
-        <input required type="password" autoComplete="off" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="postgresql://aegis_connector:…@db.internal:5432/orders" className={`mt-1.5 ${fieldClass} font-console-mono text-xs`} />
-        <span className="mt-1 block text-xs text-console-ink-3">Use a role with CREATEROLE, not a superuser. Hidden as you type.</span>
-      </label>
+      <div className="space-y-1.5">
+        <div className="text-console-ink-2">How AegisLease reaches it</div>
+        <Segmented label="How AegisLease reaches it" value={via} onChange={setVia} options={[
+          { id: "direct", label: "Direct connection" }, { id: "connector", label: "Through a connector" },
+        ]} />
+      </div>
+      {via === "direct" ? (
+        <label className="block">Admin connection URL
+          <input required type="password" autoComplete="off" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="postgresql://aegis_connector:…@db.internal:5432/orders" className={`mt-1.5 ${fieldClass} font-console-mono text-xs`} />
+          <span className="mt-1 block text-xs text-console-ink-3">Use a role with CREATEROLE, not a superuser. Hidden as you type.</span>
+        </label>
+      ) : enrolled.length ? (
+        <div className="grid gap-4 sm:grid-cols-2">
+          <ConsoleSelect label="Connector" value={connectorId} onChange={(v) => { setConnectorId(v); setConnectorDatabase(""); }}
+            options={enrolled.map((c) => ({ id: c.id, textValue: c.name, disabled: c.status !== "ONLINE",
+              label: <span className="flex items-center gap-2"><span className="font-console-mono text-xs">{c.name}</span>{c.status !== "ONLINE" && <span className="text-xs text-console-ink-3">offline</span>}</span> }))} />
+          <ConsoleSelect label="Database on the connector" value={connectorDatabase} onChange={setConnectorDatabase}
+            placeholder={chosen ? (free.length ? "Select…" : "All registered") : "Pick a connector"}
+            options={free.map((d) => ({ id: d.key, textValue: d.key, label: <span className="font-console-mono text-xs">{d.key}</span>, hint: new URL(d.clientUrl).host }))} />
+        </div>
+      ) : (
+        <p className="rounded-lg border border-console-line px-3 py-2.5 text-xs text-console-ink-3">
+          No enrolled connectors yet. Add one under Connectors on this page, then come back.
+        </p>
+      )}
       <div className="grid gap-4 sm:grid-cols-2">
         <label className="block">Default schema<input value={schema} onChange={(e) => setSchema(e.target.value)} className={`mt-1.5 ${fieldClass} font-console-mono text-xs`} /></label>
         <ConsoleSelect label="Longest lease" value={maxTtl} onChange={setMaxTtl}

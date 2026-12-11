@@ -1,6 +1,7 @@
 import type { AuditAction } from "@aegislease/shared";
 import type { AuditEntry } from "@/components/dashboard/types";
 import { formatLength, reasonLabel } from "../leases/lease-model";
+import { denialLabel } from "../proxy/denials";
 
 export type AuditCategory = "access" | "secrets" | "security" | "people" | "workspace";
 
@@ -15,10 +16,14 @@ export const CATEGORY_LABEL: Record<AuditCategory, string> = {
 /** Which group each action is filtered under. */
 export const CATEGORY: Record<AuditAction, AuditCategory> = {
   LEASE_ISSUED: "access", LEASE_RENEWED: "access", LEASE_EXPIRED: "access", LEASE_REVOKED: "access",
+  PROXY_REQUEST_DENIED: "security",
+  PROXY_SECRET_ECHO: "security",
   LEASE_QUERY_EXECUTED: "access", SANDBOX_QUERY_EXECUTED: "access", KILL_SWITCH_TRIGGERED: "access",
-  ACCESS_REQUEST_CREATED: "access", ACCESS_REQUEST_APPROVED: "access", ACCESS_REQUEST_DENIED: "access",
+  ACCESS_REQUEST_CREATED: "access", ACCESS_REQUEST_APPROVED: "access", ACCESS_REQUEST_DENIED: "access", EMERGENCY_APPROVERS_UPDATED: "access",
+  ACCESS_REQUEST_FIRST_APPROVAL: "access", PROD_APPROVAL_POLICY_UPDATED: "access",
   DB_TARGET_REGISTERED: "access", DB_TARGET_ROTATED: "access", DB_TARGET_DISCONNECTING: "access", DB_TARGET_DISCONNECTED: "access",
   DB_TARGET_ENVIRONMENT_ASSIGNED: "access", DB_TARGET_ROLES_UPDATED: "access",
+  CONNECTOR_CREATED: "workspace", CONNECTOR_ENROLLED: "workspace", CONNECTOR_REVOKED: "workspace",
   AGENT_IDENTITY_CREATED: "access", AGENT_IDENTITY_REVOKED: "access", BURN_LINK_CREATED: "access", BURN_LINK_CONSUMED: "access",
   SECRET_CREATED: "secrets", SECRET_ROTATED: "secrets", SECRET_DELETED: "secrets", SECRETS_BULK_IMPORTED: "secrets",
   SECRET_REVEALED: "secrets", SECRETS_EXPORTED: "secrets", PERSONAL_OVERRIDE_SET: "secrets", KEK_ROTATED: "secrets",
@@ -77,11 +82,19 @@ export function describe(e: Pick<AuditEntry, "action" | "metadata" | "targetId">
     case "LEASE_RENEWED": return `Extended ${str(m.pgRoleName) ?? "a lease"}${n("newRemainingSeconds") ? `, ${formatLength(n("newRemainingSeconds")!)} left` : ""}`;
     case "LEASE_EXPIRED": return "A lease ran out and was removed";
     case "LEASE_REVOKED": return `Revoked a lease${str(m.reason) ? `: ${reasonLabel(String(m.reason))}` : ""}`;
+    case "PROXY_REQUEST_DENIED": return `Refused ${n("count") ?? 1} proxy request${(n("count") ?? 1) === 1 ? "" : "s"}: ${denialLabel(m.code)}`;
+    case "PROXY_SECRET_ECHO": return "Removed the proxy's key from an upstream response";
     case "LEASE_QUERY_EXECUTED": return `Ran a query${m.ok === false ? " that failed" : ""}${str(m.grantedRole) ? ` as ${m.grantedRole}` : ""}`;
     case "SANDBOX_QUERY_EXECUTED": return "Ran a query in the sandbox";
     case "KILL_SWITCH_TRIGGERED": return `Ran the kill switch: ${n("revokedLeaseCount") ?? 0} leases ended${str(m.reason) ? ` (${String(m.reason).replace(/_/g, " ")})` : ""}`;
     case "ACCESS_REQUEST_CREATED": return `Requested ${scope(m) ? `${scope(m)} ` : ""}access${env(m)}${length(m)}`;
-    case "ACCESS_REQUEST_APPROVED": return `Approved ${str(m.requestedBy) ? `${m.requestedBy}'s` : "an"} access request${env(m)}${length(m)}`;
+    case "ACCESS_REQUEST_APPROVED": return `Approved ${str(m.requestedBy) ? `${m.requestedBy}'s` : "an"} access request${env(m)}${length(m)}${m.namedApprover === true ? " as a named emergency approver" : ""}`;
+    case "EMERGENCY_APPROVERS_UPDATED": return "Changed the project's emergency approvers";
+    case "CONNECTOR_CREATED": return `Added the connector ${str(m.name) ?? ""}`.trim();
+    case "CONNECTOR_ENROLLED": return "A connector enrolled and connected";
+    case "CONNECTOR_REVOKED": return `Removed the connector ${str(m.name) ?? ""}`.trim();
+    case "ACCESS_REQUEST_FIRST_APPROVAL": return `Recorded the first of two approvals${env(m)}${length(m)}`;
+    case "PROD_APPROVAL_POLICY_UPDATED": return m.prodRequiresTwoApprovals === true ? "Required two approvals for production" : "Restored one approval for new production reviews";
     case "ACCESS_REQUEST_DENIED": return "Denied an access request";
     case "DB_TARGET_REGISTERED": return `Registered the database ${str(m.name) ?? str(m.targetName) ?? ""}`.trim();
     case "DB_TARGET_ROTATED": return `Rotated the admin password of ${str(m.targetName) ?? "a database"}`;

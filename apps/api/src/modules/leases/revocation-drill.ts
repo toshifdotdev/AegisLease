@@ -40,7 +40,8 @@ async function withStep<T>(step: DrillStep, fn: () => Promise<T>): Promise<T> {
   }
 }
 
-const drillTargetWhere = { isSandbox: false, disconnectRequestedAt: null, environmentName: { not: null } } as const;
+// A drill holds a test login open from the API, which can't reach a database behind a connector.
+const drillTargetWhere = { isSandbox: false, disconnectRequestedAt: null, environmentName: { not: null }, connectorId: null } as const;
 
 /** Runs one drill on a database and records the result. Throws 409 if one is already running there. */
 export async function runRevocationDrill(targetId: string, trigger: "schedule" | "manual", requestedBy: string) {
@@ -52,7 +53,7 @@ export async function runRevocationDrill(targetId: string, trigger: "schedule" |
   });
   if (!claimed.count) {
     const exists = await prisma.databaseTarget.findFirst({ where: { id: targetId, ...drillTargetWhere }, select: { id: true } });
-    if (!exists) throw new HttpError(409, "Drills run only on databases assigned to an environment and not being disconnected.", "DRILL_UNAVAILABLE");
+    if (!exists) throw new HttpError(409, "Drills run only on directly connected databases that are assigned to an environment and not being disconnected.", "DRILL_UNAVAILABLE");
     throw new HttpError(409, "A drill is already running on this database.", "DRILL_RUNNING");
   }
 

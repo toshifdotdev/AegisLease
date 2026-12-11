@@ -169,7 +169,9 @@ test("overview shows who has access to each database and ends access from there"
   const primary = page.getByRole("table", { name: "Live leases on payments-prod-primary" });
   const row = primary.getByRole("row").filter({ hasText: "clara@kestrel.systems" });
   await row.getByRole("button", { name: "Revoke" }).click();
-  await row.getByRole("button", { name: "Confirm revoke" }).click();
+  const impact = page.getByRole("dialog", { name: "Revoke this PostgreSQL lease?" });
+  await expect(impact.getByText("1 affected grant")).toBeVisible();
+  await impact.getByRole("button", { name: "Confirm revoke" }).click();
   await expect.poll(() => calls.some((c) => c.path === "/api/leases/lse_b91e04/revoke")).toBe(true);
   await expect(page.getByText(/database confirmed the login/)).toBeVisible();
 
@@ -245,20 +247,108 @@ test("access requests page reviews inline and hands over an approved credential"
   await expect(table.getByRole("row").filter({ hasText: "migration lock" })).toContainText("Use the runbook job instead");
 });
 
+test("an admin can manage named emergency approvers and sees approval eligibility on requests and in the Inbox", async ({ page }) => {
+  const calls = await mockApi(page, { signedIn: true, emergencyApprovers: true });
+  await page.goto("/dashboard/access-requests");
+  const table = page.getByRole("table", { name: "Access requests" });
+  await expect(page.getByText("Only named emergency approvers can approve.")).toBeVisible();
+  await expect(table.getByRole("button", { name: "Deny", exact: true })).toBeVisible();
+  await expect(table.getByRole("button", { name: "Approve", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: /^Inbox,/ }).click();
+  const inbox = page.getByRole("dialog", { name: "Inbox" });
+  await expect(inbox.getByRole("button", { name: "Deny", exact: true })).toBeVisible();
+  await expect(inbox.getByRole("button", { name: "Approve", exact: true })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Emergency approvers" }).click();
+  const dialog = page.getByRole("dialog", { name: "Emergency approvers" });
+  await expect(dialog.getByRole("checkbox", { name: /Amara Osei/ })).toBeChecked();
+  await dialog.getByRole("checkbox", { name: /Clara Okafor/ }).check();
+  await dialog.getByRole("button", { name: "Save approvers" }).click();
+  await expect.poll(() => calls.find((call) => call.method === "PUT" && call.path.endsWith("/emergency-approvers"))?.body)
+    .toEqual({ approverIds: ["usr_amara", "usr_clara"] });
+  await expect(table.getByRole("button", { name: "Approve", exact: true })).toBeVisible();
+  await page.getByRole("radio", { name: /Approved/ }).click();
+  await expect(table.getByText("Named approver", { exact: true })).toBeVisible();
+});
+
+test("the production approval setting records a first vote and shows the remaining review in both queues", async ({ page }) => {
+  const calls = await mockApi(page, { signedIn: true, productionReview: "waiting" });
+  await page.goto("/dashboard/access-requests");
+  await page.getByRole("button", { name: "Emergency approvers" }).click();
+  const dialog = page.getByRole("dialog", { name: "Emergency approvers" });
+  const twoApprovals = dialog.getByRole("checkbox", { name: "Require two approvals for production" });
+  await expect(twoApprovals).not.toBeChecked();
+  await twoApprovals.check();
+  await dialog.getByRole("button", { name: "Save settings" }).click();
+  await expect.poll(() => calls.find((call) => call.method === "PUT" && call.path.endsWith("/emergency-approvers"))?.body)
+    .toEqual({ prodRequiresTwoApprovals: true });
+  const requests = page.getByRole("table", { name: "Access requests" });
+  await expect(requests.getByText("0 of 2 approvals")).toBeVisible();
+  await requests.getByRole("button", { name: "Approve", exact: true }).click();
+  await expect(page.getByText("First approval recorded. One more is needed.")).toBeVisible();
+  await expect(requests.getByText("1 of 2 approvals · First by Clara Okafor")).toBeVisible();
+  await expect(requests.getByRole("button", { name: "Approve", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: /^Inbox,/ }).click();
+  const inbox = page.getByRole("dialog", { name: "Inbox" });
+  await expect(inbox.getByText(/1 of 2 approvals · First by Clara Okafor/)).toBeVisible();
+  await expect(inbox.getByRole("button", { name: "Approve", exact: true })).toHaveCount(0);
+  await expect(inbox.getByRole("button", { name: "Deny", exact: true })).toBeVisible();
+});
+
+test("a refused token shows the last rule and its probing warning opens the token page", async ({ page }) => {
+  await mockApi(page, { signedIn: true, probing: true });
+  await page.goto("/dashboard/ai-proxy");
+  await expect(page.getByText("23 refused · last: blocked path")).toBeVisible();
+  await page.getByRole("button", { name: /^Inbox,/ }).click();
+  const drawer = page.getByRole("dialog", { name: "Inbox" });
+  await expect(drawer.getByText("An agent may be probing")).toBeVisible();
+  await expect(drawer.getByText(/support-triage had more than 20/)).toBeVisible();
+  await expect(drawer.getByRole("link", { name: "An agent may be probing" })).toHaveAttribute("href", "/dashboard/ai-proxy");
+});
+
+test("proxy tokens accept labels, display them and filter live tokens by label", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const calls = await openConsole(page, "/dashboard/ai-proxy");
+  await expect(page.getByText("ticket=OPS-12", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Create proxy token" }).click();
+  const dialog = page.getByRole("dialog", { name: "Create proxy token" });
+  const labels = dialog.getByLabel("Labels (optional)");
+  await labels.fill("run=nightly\nrun=weekly");
+  await expect(dialog.getByText("Use each label key only once.")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Create token" })).toBeDisabled();
+  await labels.fill("ticket=OPS-45\nrun=weekly");
+  await dialog.getByRole("button", { name: "Create token" }).click();
+  await expect.poll(() => calls.find((c) => c.path === "/api/leases/scoped-proxy")?.body).toMatchObject({
+    labels: ["ticket=OPS-45", "run=weekly"],
+  });
+  await dialog.getByRole("button", { name: "Done" }).click();
+  const filter = page.getByRole("searchbox", { name: "Filter by label" });
+  await filter.fill("ops-45");
+  await expect(page.getByText("ticket=OPS-45", { exact: true })).toBeVisible();
+  await expect(page.getByText("ticket=OPS-12", { exact: true })).toHaveCount(0);
+  await filter.fill("run=missing");
+  await expect(page.getByText("No live tokens match this label.")).toBeVisible();
+  await page.getByRole("button", { name: "Clear filter" }).click();
+  await expect(page.getByText("ticket=OPS-12", { exact: true })).toBeVisible();
+  await expect(page.getByText("ticket=OPS-45", { exact: true })).toBeVisible();
+});
+
 test("AI proxy page shows token usage, creates a token and revokes an agent with its tokens", async ({ page }) => {
   const calls = await openConsole(page, "/dashboard/ai-proxy");
   const tokens = page.getByRole("table", { name: "Live proxy tokens" });
   const row = tokens.getByRole("row").filter({ hasText: "support-triage" });
+  await expect(row).toContainText("Credential echo blocked");
   await expect(row).toContainText("186 of 200");
   await expect(row).toContainText("$3.72 of $5.00");
 
   await page.getByRole("button", { name: "Create proxy token" }).click();
   const dialog = page.getByRole("dialog", { name: "Create proxy token" });
   await expect(dialog.getByRole("button", { name: /OPENAI_API_KEY/ })).toBeVisible();
+  await dialog.getByLabel("Blocked paths (optional)").fill("/oauth/token");
   await dialog.getByRole("button", { name: "Create token" }).click();
   await expect.poll(() => calls.find((c) => c.path === "/api/leases/scoped-proxy")?.body).toMatchObject({
     secretKey: "OPENAI_API_KEY", upstreamBaseUrl: "https://api.openai.com", headerName: "Authorization", headerPrefix: "Bearer ",
-    allowedMethods: ["POST"], allowedPathPrefixes: ["/v1/chat/completions"], maxRequests: 200, maxRequestsPerMinute: 60, ttlSeconds: 3600,
+    blockedPathPrefixes: ["/oauth/token"], allowedMethods: ["POST"], allowedPathPrefixes: ["/v1/chat/completions"], maxRequests: 200, maxRequestsPerMinute: 60, ttlSeconds: 3600,
   });
   await expect(dialog.getByText("lse_pxy_test0000only").first()).toBeVisible();
   await dialog.getByRole("button", { name: "Done" }).click();
@@ -266,12 +356,37 @@ test("AI proxy page shows token usage, creates a token and revokes an agent with
   await page.getByRole("tab", { name: /Agents/ }).click();
   const agent = page.getByRole("table", { name: "Agents" }).getByRole("row").filter({ hasText: "support-triage" });
   await agent.getByRole("button", { name: "Revoke" }).click();
-  await agent.getByRole("button", { name: "Revoke agent and 1 token" }).click();
+  const impact = page.getByRole("dialog", { name: "Revoke support-triage?" });
+  await expect(impact.getByText("1 token shown as active in the usage report.")).toBeVisible();
+  await impact.getByRole("button", { name: "Revoke agent and 1 token" }).click();
   await expect.poll(() => calls.some((c) => c.method === "DELETE" && c.path.endsWith("/agents/agt_support"))).toBe(true);
   await expect(page.getByText("Revoked support-triage and its 1 live token.")).toBeVisible();
 
   await page.getByRole("tab", { name: "Connect an agent" }).click();
   await expect(page.getByRole("table", { name: "MCP tools" })).toContainText("aegis_query");
+});
+
+test("agent connection shows standard and read-only configs and tool availability", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openConsole(page, "/dashboard/ai-proxy");
+  await page.getByRole("tab", { name: "Connect an agent" }).click();
+  const panel = page.getByRole("tabpanel", { name: "Connect an agent" });
+  const modes = panel.getByRole("radiogroup", { name: "MCP mode" });
+  const configs = panel.locator("pre");
+  await expect(configs).toHaveCount(2);
+  await expect(modes.getByRole("radio", { name: "Standard" })).toBeChecked();
+  await expect(configs.first()).not.toContainText("--read-only");
+  await expect(configs.last()).not.toContainText("X-Aegis-MCP-Read-Only");
+  await modes.getByRole("radio", { name: "Read-only" }).click();
+  await expect(configs.first()).toContainText("--read-only");
+  await expect(configs.last()).toContainText("X-Aegis-MCP-Read-Only: 1");
+  await expect(panel.getByText("Send the read-only header on every request.")).toBeVisible();
+  const tools = panel.getByRole("table", { name: "MCP tools" });
+  await expect(tools.getByRole("row").filter({ hasText: "Both modes" })).toHaveCount(5);
+  await expect(tools.getByRole("row").filter({ hasText: "aegis_proxy_call" })).toContainText("Standard only");
+  await expect(tools.getByRole("row").filter({ hasText: "aegis_lease_database" })).toContainText("Local opt-in");
+  await modes.getByRole("radio", { name: "Standard" }).click();
+  await expect(configs.last()).not.toContainText("X-Aegis-MCP-Read-Only");
 });
 
 test("secrets page reveals values on demand, switches versions and keeps folder and tags on a new value", async ({ page }) => {
@@ -605,7 +720,7 @@ test("sign-in page warns about few recovery codes, manages sessions and shows SS
 
   await expect(page.getByText(/SAML sign-in and SCIM user provisioning are paused/)).toBeVisible();
   await page.getByRole("button", { name: "Revoke SCIM token agl_scim_7d21c0" }).click();
-  await page.getByRole("dialog", { name: "Revoke this SCIM token?" }).getByRole("button", { name: "Revoke" }).click();
+  await page.getByRole("dialog", { name: "Revoke SCIM token agl_scim_7d21c0?" }).getByRole("button", { name: "Revoke" }).click();
   await expect.poll(() => calls.some((c) => c.method === "DELETE" && c.path.endsWith("/scim/tokens/scim_okta"))).toBe(true);
 
   await page.getByRole("button", { name: "Turn off" }).click();

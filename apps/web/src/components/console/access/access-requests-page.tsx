@@ -11,8 +11,10 @@ import { useConsole } from "../console-context";
 import { CredentialDialog, type ShownCredential } from "../credential-dialog";
 import { isLive, timeAgo } from "../leases/lease-model";
 import { PageHeader } from "../section-page";
-import { EnvDot, Holder, Segmented } from "../ui";
+import { EnvDot, Holder, Segmented, Tag } from "../ui";
 import { useProjectLeases } from "../use-attention";
+import { approvalProgressLabel } from "./approval-progress";
+import { EmergencyApproversDialog } from "./emergency-approvers-dialog";
 import { ClaimButton, minutes, ReviewControls } from "./review-controls";
 
 type Filter = "PENDING" | "APPROVED" | "DENIED" | "ALL";
@@ -31,13 +33,14 @@ export function AccessRequestsPage() {
     queryKey: ["access-requests", activeProject?.id],
     enabled: Boolean(activeProject),
     refetchInterval: 30_000,
-    queryFn: () => apiFetch<{ requests: AccessRequestRecord[] }>(`/api/projects/${activeProject!.id}/access-requests?limit=200`).then((r) => r.requests ?? []),
+    queryFn: () => apiFetch<{ requests: AccessRequestRecord[]; namedApproversRequired?: boolean }>(`/api/projects/${activeProject!.id}/access-requests?limit=200`),
   });
   const [filter, setFilter] = useState<Filter>("PENDING");
   const [mineOnly, setMineOnly] = useState(false);
   const [credential, setCredential] = useState<ShownCredential | null>(null);
+  const [approversOpen, setApproversOpen] = useState(false);
 
-  const all = requests.data ?? [];
+  const all = requests.data?.requests ?? [];
   const count = (s: Filter) => all.filter((r) => s === "ALL" || r.status === s).length;
   const shown = all.filter((r) => (filter === "ALL" || r.status === filter) && (!mineOnly || r.requestedBy.id === profile.id));
   // Approved credentials can be collected only while their lease is still running.
@@ -56,7 +59,10 @@ export function AccessRequestsPage() {
 
   return (
     <>
-      <PageHeader id="jit" actions={<Button size="sm" variant="primary" onPress={() => openRequestAccess()}><Send className="h-3.5 w-3.5" />Request access</Button>} />
+      <PageHeader id="jit" actions={<div className="flex flex-wrap items-center gap-2">
+        {canManage && <Button size="sm" variant="secondary" onPress={() => setApproversOpen(true)}>Emergency approvers</Button>}
+        <Button size="sm" variant="primary" onPress={() => openRequestAccess()}><Send className="h-3.5 w-3.5" />Request access</Button>
+      </div>} />
 
       <div className="mb-3 flex flex-wrap items-center gap-3">
         <Segmented label="Request status" value={filter} onChange={setFilter} options={[
@@ -69,7 +75,8 @@ export function AccessRequestsPage() {
           <input type="checkbox" checked={mineOnly} onChange={(e) => setMineOnly(e.target.checked)} className="h-4 w-4 accent-[var(--al-accent)]" />
           Only my requests
         </label>
-        {!canManage && <span className="ml-auto text-xs text-console-ink-3">Workspace admins review requests.</span>}
+        {requests.data?.namedApproversRequired ? <span className="text-xs text-console-ink-3">Only named emergency approvers can approve.</span>
+          : !canManage && <span className="ml-auto text-xs text-console-ink-3">Workspace admins review requests.</span>}
       </div>
 
       <div className="overflow-hidden console-card">
@@ -83,45 +90,55 @@ export function AccessRequestsPage() {
           </div>
         ) : (
           <div className="relative overflow-x-auto">
-            <table className="w-full border-collapse text-[13px]" aria-label="Access requests">
-              <thead>
-                <tr className="border-b border-console-line">
-                  <th scope="col" className={th}>Requested by</th>
-                  <th scope="col" className={th}>Access</th>
-                  <th scope="col" className={`${th} hidden lg:table-cell`}>Reason</th>
-                  <th scope="col" className={th}>Status</th>
-                  <th scope="col" className={`${th} w-px`}><span className="sr-only">Actions</span></th>
+            <table role="table" className="w-full border-collapse text-[13px] max-sm:block" aria-label="Access requests">
+              <thead role="rowgroup" className="max-sm:sr-only">
+                <tr role="row" className="border-b border-console-line">
+                  <th role="columnheader" scope="col" className={th}>Requested by</th>
+                  <th role="columnheader" scope="col" className={th}>Access</th>
+                  <th role="columnheader" scope="col" className={`${th} hidden max-sm:table-cell lg:table-cell`}>Reason</th>
+                  <th role="columnheader" scope="col" className={th}>Status</th>
+                  <th role="columnheader" scope="col" className={`${th} w-px`}><span className="sr-only">Actions</span></th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup" className="max-sm:block max-sm:space-y-2 max-sm:p-2">
                 {shown.map((r) => {
                   const mine = r.requestedBy.id === profile.id;
-                  const reviewable = r.status === "PENDING" && canManage && (!mine || owner);
+                  // The server decides; the fallback mirrors its rule for an API without these fields.
+                  const canApprove = r.status === "PENDING" && (r.canApprove ?? (canManage && (!mine || owner)));
+                  const canDeny = r.status === "PENDING" && (r.canDeny ?? (canManage && (!mine || owner)));
                   const claimable = r.status === "APPROVED" && mine && !r.claimedAt && !!r.issuedLeaseId && liveLeases.has(r.issuedLeaseId);
                   const granted = r.approvedTtlSeconds ?? r.requestedTtlSeconds;
                   return (
-                    <tr key={r.id} className="border-b border-console-line last:border-b-0">
-                      <td className={td}>
+                    <tr key={r.id} role="row" className="border-b border-console-line max-sm:grid max-sm:grid-cols-2 max-sm:rounded-lg max-sm:border sm:last:border-b-0">
+                      <td role="cell" className={`${td} max-sm:col-span-2 max-sm:min-w-0 max-sm:border-b max-sm:border-console-line`}>
                         <Holder issuedTo={r.requestedBy.email} sub={`${mine ? "You · " : ""}${timeAgo(r.createdAt, now)}`} />
                       </td>
-                      <td className={td}>
+                      <td role="cell" className={`${td} max-sm:min-w-0`}>
+                        <span aria-hidden className="mb-1 hidden text-xs text-console-ink-3 max-sm:block">Access</span>
                         <span className="flex items-center gap-2 text-console-ink">
                           <EnvDot env={r.environmentName} />
                           {r.leaseType === "STATIC_ENV_BUNDLE" ? "Environment bundle" : r.scope === "READ_WRITE" ? "Read & write" : "Read only"}
                         </span>
                         <span className="mt-0.5 block text-xs text-console-ink-3">
-                          {r.leaseType === "POSTGRES_DYNAMIC" && <span className="font-console-mono">{targetName(r.databaseTargetId) ?? r.environmentName}</span>}
+                          {r.leaseType === "POSTGRES_DYNAMIC" && <span className="font-console-mono max-sm:break-words">{targetName(r.databaseTargetId) ?? r.environmentName}</span>}
                           {r.leaseType === "POSTGRES_DYNAMIC" ? " · " : `${r.environmentName} · `}
                           {r.status === "APPROVED" && granted < r.requestedTtlSeconds ? `${minutes(granted)} of ${minutes(r.requestedTtlSeconds)} asked` : minutes(r.requestedTtlSeconds)}
                         </span>
-                        <span className="mt-1 block text-xs text-console-ink-2 lg:hidden">“{r.reason}”</span>
+                        <span className="mt-1 block text-xs text-console-ink-2 max-sm:hidden lg:hidden">“{r.reason}”</span>
                       </td>
-                      <td className={`${td} hidden max-w-[22rem] text-console-ink-2 lg:table-cell`}><span className="line-clamp-2" title={r.reason}>{r.reason}</span></td>
-                      <td className={td}><Status request={r} now={now} live={!!r.issuedLeaseId && liveLeases.has(r.issuedLeaseId)} /></td>
-                      <td className={`${td} whitespace-nowrap text-right`}>
-                        {reviewable && <ReviewControls layout="inline" requestId={r.id} requestedTtlSeconds={r.requestedTtlSeconds} />}
+                      <td role="cell" className={`${td} hidden max-w-[22rem] text-console-ink-2 max-sm:col-span-2 max-sm:block max-sm:max-w-none lg:table-cell`}>
+                        <span aria-hidden className="mb-1 hidden text-xs text-console-ink-3 max-sm:block">Reason</span>
+                        <span className="line-clamp-2 max-sm:line-clamp-none max-sm:break-words" title={r.reason}>{r.reason}</span>
+                      </td>
+                      <td role="cell" className={`${td} max-sm:col-start-2 max-sm:row-start-2 max-sm:min-w-0 max-sm:break-words`}>
+                        <span aria-hidden className="mb-1 hidden text-xs text-console-ink-3 max-sm:block">Status</span>
+                        <Status request={r} now={now} live={!!r.issuedLeaseId && liveLeases.has(r.issuedLeaseId)} />
+                      </td>
+                      <td role="cell" className={`${td} whitespace-nowrap text-right max-sm:col-span-2 max-sm:min-w-0 max-sm:whitespace-normal max-sm:empty:hidden max-sm:[&:not(:empty)]:border-t max-sm:border-console-line`}>
+                        {(canApprove || canDeny) && <ReviewControls layout="inline" requestId={r.id} requestedTtlSeconds={r.requestedTtlSeconds}
+                          firstApprovedTtlSeconds={r.firstApprovedTtlSeconds} canApprove={canApprove} canDeny={canDeny} />}
                         {claimable && <ClaimButton requestId={r.id} onClaimed={setCredential} />}
-                        {r.status === "PENDING" && mine && !reviewable && <span className="text-xs text-console-ink-3">Waiting for an admin</span>}
+                        {r.status === "PENDING" && mine && !canApprove && <span className="text-xs text-console-ink-3">Someone else must approve</span>}
                       </td>
                     </tr>
                   );
@@ -132,13 +149,18 @@ export function AccessRequestsPage() {
         )}
       </div>
       <CredentialDialog credential={credential} onClose={() => setCredential(null)} />
+      {canManage && approversOpen && <EmergencyApproversDialog key={activeProject.id} projectId={activeProject.id} onClose={() => setApproversOpen(false)} />}
     </>
   );
 }
 
 function Status({ request: r, now, live }: { request: AccessRequestRecord; now: number; live: boolean }) {
   if (r.status === "PENDING") {
-    return <span className="flex items-center gap-1.5 text-[var(--al-accent)]"><Clock3 className="h-3.5 w-3.5" aria-hidden />Waiting</span>;
+    const progress = approvalProgressLabel(r);
+    return <span className="block">
+      <span className="flex items-center gap-1.5 text-[var(--al-accent)]"><Clock3 className="h-3.5 w-3.5 shrink-0" aria-hidden />Waiting</span>
+      {progress && <span className="mt-1 block min-w-32 text-xs text-console-ink-2 max-sm:min-w-0">{progress}</span>}
+    </span>;
   }
   const by = r.reviewedBy ? ` by ${r.reviewedBy.name}` : "";
   if (r.status === "DENIED") {
@@ -154,6 +176,7 @@ function Status({ request: r, now, live }: { request: AccessRequestRecord; now: 
     return (
       <span className="block">
         <span className="flex items-center gap-1.5 text-console-ink-2"><CircleCheck className="h-3.5 w-3.5 text-[var(--al-green)]" aria-hidden />Approved{by}</span>
+        {r.approvedByNamedApprover && <Tag className="mt-1">Named approver</Tag>}
         <span className="mt-0.5 block text-xs text-console-ink-3">{after}{r.reviewedAt ? ` · ${timeAgo(r.reviewedAt, now)}` : ""}</span>
       </span>
     );

@@ -12,6 +12,8 @@ import { fieldClass } from "../ui";
 
 /** What each event means, in the order the dialog lists them. */
 export const EVENT_INFO: Record<WebhookEvent, { label: string; hint: string }> = {
+  ACCESS_REQUEST_CREATED: { label: "Access requested", hint: "Someone asked for break-glass access, with a link to review it" },
+  ACCESS_REQUEST_FIRST_APPROVAL: { label: "First of two approvals", hint: "A production request needs one more approval, with a link to review it" },
   CANARY_TRIGGERED: { label: "Canary used", hint: "A canary key or honey burn link was called" },
   KILL_SWITCH_TRIGGERED: { label: "Kill switch", hint: "Every lease in the project was ended at once" },
   LEASE_REVOKED: { label: "Lease revoked", hint: "Access was ended early, by a person, the kill switch or missed heartbeats" },

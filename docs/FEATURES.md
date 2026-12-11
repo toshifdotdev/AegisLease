@@ -46,6 +46,9 @@ _(branch `account-access-hardening`)_
 
 - **Policy firewall in atomic Redis Lua** — kill switch → millisecond expiry → HTTP method allowlist → URL path prefix allowlist → per-minute RPM → total quota decrement (`CONSUME_PROXY_QUOTA_LUA`); 403/429 responses with quota headers.
 - **Ephemeral proxy tokens (`lse_pxy_…`)** — real upstream API keys never leave the vault; per-request header injection in RAM.
+- **Proxy refusal accounting** — per-token rule counts, throttled audit summaries and a ten-minute probing warning in the project Inbox.
+- **Proxy response protection** — the proxy redacts exact credential echoes in forwarded headers and response bodies, including SSE. Block provider token-issuing paths when granting access.
+- **Proxy token labels** — attach up to 20 `key=value` labels when creating a token and use them to filter the live token table. The lease, usage reports and issuance audit retain them after Redis expires.
 - **Kill Switch integration** — proxy lease revocation is checked O(1) inside the Lua gate.
 
 ## Secret Sharing (Burn Links)
@@ -56,6 +59,8 @@ _(branch `account-access-hardening`)_
 ## Just-In-Time Break-Glass
 
 - **Access requests** with mandatory incident reason; admin review (approve/deny); approved credentials parked in Redis with matching TTL.
+- **Named emergency approvers** — each project can restrict approvals to named workspace admins or owners. Only owners change the list. An empty list uses the usual roles; with names on the list, every request needs a different person to approve it. Policy changes and approvals by named reviewers appear in the audit log.
+- **Two approvals for production** — an owner can require two distinct eligible reviewers on a project. The requester is ineligible for either approval. Issuance happens after the second approval, for the shorter approved duration.
 - **One-time atomic claim** — only the original requester can `POST …/claim`; Redis `GETDEL` guarantees single retrieval.
 
 ## Intrusion Detection
@@ -152,6 +157,7 @@ _(branch `agentic-vault`)_
 - **Spend caps metered on real token usage** — `spendCapUsd` on scoped proxy leases. Before a call goes upstream, the Lua firewall atomically reserves its worst case (every request byte as an input token plus its `max_tokens`, at the model's price); afterwards a second Lua call releases the hold and charges what the provider's `usage` says (OpenAI Chat Completions and Responses, Anthropic Messages, JSON or SSE; OpenAI streams get `stream_options.include_usage`). Settled spend + holds in flight can't pass the cap, so concurrent calls can't overshoot it together; answers `429 SPEND_CAP_EXCEEDED`. `maxCostPerCallUsd` (default $1 or the cap) refuses calls whose worst case is higher (`429 PROXY_CALL_COST_LIMIT`). Prices come from a built-in table (`proxy-metering.ts`, dated) plus per-lease `modelPrices`. A call whose cost can't be read (no usage, unpriced model, client left mid-stream) pays its whole hold; a refused call (status ≥ 400, no usage) pays nothing. `costPerRequestUsd` keeps a fixed price per request for APIs without token usage. Usage endpoints report settled `spentUsd`, `reservedUsd` and token counts.
   **Why:** budgets that are recorded but not enforced, or enforced after the fact, are the most reported failure of LLM gateways. **Limit:** a call without `max_tokens` holds the per-call amount; if it costs more than that, the overshoot is recorded and the next call is refused. Long-context and batch price tiers aren't modelled.
 - **Hosted MCP HTTP transport** — `POST /api/mcp` speaks the MCP protocol directly (JSON-RPC over HTTP, bearer/PAT auth): agents connect to the hosted endpoint without running the stdio server locally. Every tool call rides the normal auth, RBAC, per-token rate limit, and audit stack.
+- **Read-only MCP mode** — pass `--read-only` or set `AEGIS_MCP_READ_ONLY=1` for stdio. Send `X-Aegis-MCP-Read-Only: 1` on each hosted request. The server lists and dispatches only `aegis_whoami`, `aegis_list_projects`, `aegis_list_secret_keys`, `aegis_list_agents`, and `aegis_query`. The mode limits MCP tools while normal token permissions still apply.
 
 - **Agent identity registry** — `POST/GET/DELETE /api/projects/:projectId/agents`: named persistent identities per project. Scoped proxy leases accept `agentId` and link to the identity (`issuedTo` becomes `agent:<name>`, `Lease.agentIdentityId`), so usage reports aggregate by registered agent name and revoking an identity blocks any new lease under it. Audited (`AGENT_IDENTITY_CREATED` / `AGENT_IDENTITY_REVOKED`).
   **Why:** free-text `issuedTo` strings are unenforceable — any caller could claim to be any agent. A registry makes spend attribution tamper-evident and gives ops a clean kill switch per agent.

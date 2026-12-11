@@ -6,6 +6,7 @@ import type {
   PlanQuota,
   PlanPricing,
   PlanTier,
+  ProxyDenialCode,
 } from "@aegislease/shared";
 
 export type ConsoleSection =
@@ -78,6 +79,22 @@ export interface DatabaseTargetSummary {
   drillBlocksLeases?: boolean;
   drillLastRunAt?: string | null;
   drillLastOk?: boolean | null;
+  /** Set when a connector in the customer's network manages this database. */
+  connectorId?: string | null;
+  connectorDatabase?: string | null;
+}
+
+/** A connector running in the customer's network. */
+export interface DatabaseConnectorRecord {
+  id: string;
+  name: string;
+  status: "AWAITING_ENROLLMENT" | "ONLINE" | "OFFLINE" | "REVOKED";
+  enrolledAt: string | null;
+  lastSeenAt: string | null;
+  version: string | null;
+  enrollmentExpiresAt: string | null;
+  databases: Array<{ key: string; clientUrl: string }>;
+  targets?: Array<{ id: string; name: string; connectorDatabase: string | null }>;
 }
 
 /** One run of a database's revocation drill. */
@@ -188,7 +205,11 @@ export interface LeaseRecord {
   grantedRole?: string | null;
   databaseTargetId?: string | null;
   databaseTarget?: { id: string; name: string } | null;
+  /** User who issued the lease, when the API can attribute it. */
+  createdByUserId?: string | null;
   issuedTo: string;
+  /** Operational labels stored for a scoped proxy token. */
+  labels?: string[];
   agentIdentityId: string | null;
   ttlSeconds: number;
   heartbeatIntervalSeconds: number | null;
@@ -218,11 +239,17 @@ export interface AgentUsageReport {
     activeLeases: number;
     leases?: Array<{
       leaseId: string;
+      /** Token labels stay available when the live usage counters expire. */
+      labels?: string[];
       usedRequests: number | null;
       remainingRequests: number | null;
       maxRequests: number | null;
       /** Settled cost: the provider's token usage, or the fixed price per request. */
       spentUsd?: number | null;
+      /** Requests the proxy refused, by reason, while Redis keeps the token's counters. */
+      denials?: { total: number; byCode: Partial<Record<ProxyDenialCode, number>>; lastCode: ProxyDenialCode | null } | null;
+      /** The proxy removed the injected key from an upstream response. */
+      secretEcho?: boolean;
       /** Held for calls still in flight. */
       reservedUsd?: number | null;
       spendCapUsd?: number | null;
@@ -235,7 +262,16 @@ export interface AgentUsageReport {
   generatedAt: string;
 }
 
-export interface AccessRequestRecord {
+export interface AccessApprovalProgress {
+  /** Reviewers required and approvals recorded for this request. */
+  approvalsRequired?: number;
+  approvalsReceived?: number;
+  /** The reviewer and duration recorded for a first approval. */
+  firstApprovedBy?: { id: string; name: string } | null;
+  firstApprovedTtlSeconds?: number | null;
+}
+
+export interface AccessRequestRecord extends AccessApprovalProgress {
   id: string;
   projectId: string;
   environmentName: EnvironmentName;
@@ -249,6 +285,11 @@ export interface AccessRequestRecord {
   reviewedAt: string | null;
   /** Set when the reviewer approved for less time than requested. */
   approvedTtlSeconds?: number | null;
+  /** The approval was made by someone named in the project's policy. */
+  approvedByNamedApprover?: boolean;
+  /** Approval and denial eligibility for the current viewer. */
+  canApprove?: boolean;
+  canDeny?: boolean;
   issuedLeaseId: string | null;
   /** When the requester collected the one-time credential. */
   claimedAt?: string | null;

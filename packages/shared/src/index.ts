@@ -163,6 +163,12 @@ export const AccessRequestStatusSchema = z.enum([
 ]);
 export type AccessRequestStatus = z.infer<typeof AccessRequestStatusSchema>;
 
+export const ProxyDenialCodeSchema = z.enum([
+  "PROXY_PATH_BLOCKED", "PROXY_PATH_FORBIDDEN", "PROXY_METHOD_FORBIDDEN", "PROXY_RATE_LIMITED",
+  "QUOTA_EXHAUSTED", "SPEND_CAP_EXCEEDED", "PROXY_CALL_COST_LIMIT", "LEASE_EXPIRED", "LEASE_REVOKED",
+]);
+export type ProxyDenialCode = z.infer<typeof ProxyDenialCodeSchema>;
+
 export const AuditActionSchema = z.enum([
   "ORG_CREATED",
   "MEMBER_ADDED",
@@ -188,6 +194,9 @@ export const AuditActionSchema = z.enum([
   "WEBHOOK_ENDPOINT_CREATED",
   "ACCESS_REQUEST_CREATED",
   "ACCESS_REQUEST_APPROVED",
+  "ACCESS_REQUEST_FIRST_APPROVAL",
+  "EMERGENCY_APPROVERS_UPDATED",
+  "PROD_APPROVAL_POLICY_UPDATED",
   "ACCESS_REQUEST_DENIED",
   "CANARY_CREATED",
   "CANARY_TRIGGERED",
@@ -219,8 +228,13 @@ export const AuditActionSchema = z.enum([
   "SCIM_USER_UPDATED",
   "SCIM_USER_DEACTIVATED",
   "BILLING_SUBSCRIPTION_UPDATED",
+  "PROXY_REQUEST_DENIED",
+  "PROXY_SECRET_ECHO",
   "LEASE_QUERY_EXECUTED",
   "DB_TARGET_ROLES_UPDATED",
+  "CONNECTOR_CREATED",
+  "CONNECTOR_ENROLLED",
+  "CONNECTOR_REVOKED",
   "SECRETS_EXPORTED",
   "CANARY_ACKNOWLEDGED",
   "CANARY_REMOVED",
@@ -388,6 +402,7 @@ export const RegisterDatabaseTargetSchema = z.object({
     .min(2)
     .max(64)
     .regex(/^[a-zA-Z0-9_-]+$/),
+  /** Direct connection. Leave out when a connector in your network manages this database. */
   adminConnectionUrl: z
     .string()
     .trim()
@@ -395,7 +410,11 @@ export const RegisterDatabaseTargetSchema = z.object({
     .refine(
       (val) => val.startsWith("postgres://") || val.startsWith("postgresql://"),
       "Connection URL must be a PostgreSQL connection string"
-    ),
+    )
+    .optional(),
+  /** A connector in this project, and the database's name in that connector's config. */
+  connectorId: z.string().uuid().optional(),
+  connectorDatabase: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,62}$/).optional(),
   defaultSchema: z
     .string()
     .trim()
@@ -404,10 +423,18 @@ export const RegisterDatabaseTargetSchema = z.object({
     .regex(/^[a-zA-Z_][a-zA-Z0-9_]*$/)
     .default("public"),
   maxLeaseTtlSeconds: z.number().int().min(10).max(604800).default(3600),
-});
+}).refine(
+  (t) => (t.adminConnectionUrl !== undefined) !== (t.connectorId !== undefined) && (t.connectorId === undefined) === (t.connectorDatabase === undefined),
+  "Give either an admin connection URL, or a connector and its database name"
+);
 export type RegisterDatabaseTargetInput = z.infer<
   typeof RegisterDatabaseTargetSchema
 >;
+
+export const CreateDatabaseConnectorSchema = z.object({
+  name: z.string().trim().min(2).max(64).regex(/^[a-zA-Z0-9_-]+$/),
+});
+export type CreateDatabaseConnectorInput = z.infer<typeof CreateDatabaseConnectorSchema>;
 
 export const SecretFolderSchema = z
   .string()
@@ -572,6 +599,18 @@ export const HttpMethodSchema = z.enum([
 ]);
 export type AllowedHttpMethod = z.infer<typeof HttpMethodSchema>;
 
+/** Operational metadata for identifying a proxy token's run or ticket. */
+export const ProxyLabelsSchema = z.array(
+  z.string().trim().regex(
+    /^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}=[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/,
+    "Use key=value with letters, digits, underscores, dots or hyphens. Start both parts with a letter or digit. Keys can be up to 32 characters and values up to 64."
+  )
+).max(20, "Use up to 20 labels.").refine(
+  // The console filters labels case-insensitively, so "Run" and "run" are the same key.
+  (labels) => new Set(labels.map((label) => (label.split("=")[0] ?? "").toLowerCase())).size === labels.length,
+  "Use each label key only once."
+);
+
 /**
  * Policy-Aware AI-Agent & Contractor API Firewall Proxy Schema
  */
@@ -606,9 +645,12 @@ export const CreateScopedProxyLeaseSchema = z.object({
     .array(HttpMethodSchema)
     .min(1)
     .default(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"]),
+  blockedPathPrefixes: z.array(z.string().trim().min(1).max(1024)).max(64).optional(),
   allowedPathPrefixes: z.array(z.string().trim().min(1)).min(1).default(["/"]),
   ttlSeconds: z.number().int().min(10).max(604800).default(1800),
   issuedTo: z.string().trim().min(1).max(120).optional(),
+  /** Operational metadata stored with the lease and its issuance audit. */
+  labels: ProxyLabelsSchema.optional(),
   // Dead-Man's Switch for agents: the lease (and its proxy token) is reaped
   // when no heartbeat arrives for 3 consecutive intervals.
   heartbeatIntervalSeconds: z.number().int().min(5).max(3600).optional(),
@@ -685,11 +727,22 @@ export type ReviewAccessRequestInput = z.infer<
   typeof ReviewAccessRequestSchema
 >;
 
+export const UpdateEmergencyApproversSchema = z.object({
+  approverIds: z.array(z.string().uuid().transform((id) => id.toLowerCase())).max(50)
+    .refine((ids) => new Set(ids).size === ids.length, "Select each approver only once").optional(),
+  /** Require a second reviewer for the project's production break-glass requests. */
+  prodRequiresTwoApprovals: z.boolean().optional(),
+}).refine((input) => input.approverIds !== undefined || input.prodRequiresTwoApprovals !== undefined, "Supply an approver list or a production approval setting");
+
+export type UpdateEmergencyApproversInput = z.infer<typeof UpdateEmergencyApproversSchema>;
+
 /**
  * The events AegisLease actually sends to webhooks. Subscribing to any other
  * audit action would save fine and never fire, so the API refuses it.
  */
 export const WEBHOOK_EVENTS = [
+  "ACCESS_REQUEST_CREATED",
+  "ACCESS_REQUEST_FIRST_APPROVAL",
   "CANARY_TRIGGERED",
   "KILL_SWITCH_TRIGGERED",
   "LEASE_REVOKED",

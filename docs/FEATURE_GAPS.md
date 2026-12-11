@@ -14,7 +14,7 @@ December 2026. A working list to pick from, drawn from [MARKET_RESEARCH.md](MARK
 | I6 Lease ends with the agent session | The MCP server revokes the leases it issued when the session closes |
 | G2 Grant an existing role | Leases can grant approved roles such as `analytics_ro` |
 | C1–C3, C5, C6 | Honest comparison table, password tool opt-in, "estimated" spend, revocation keeps the lease's objects, proxy token in a header |
-| G1 decision | How hosted AegisLease reaches private databases is decided in [decision 0001](decisions/0001-private-network-connector.md); the connector itself is still open |
+| G1 | Connector for databases in private networks: outbound long-poll, signed jobs and requests, admin password kept on the customer's host. Protocol in [decision 0002](decisions/0002-connector-protocol.md); drills and in-console rotation aren't available on connector databases yet |
 
 ## Revocation receipts (I2), as built
 
@@ -43,18 +43,18 @@ December 2026. A working list to pick from, drawn from [MARKET_RESEARCH.md](MARK
 
 | # | Feature | Who has it | Value | Size | Status |
 |---|---|---|---|---|---|
-| G1 | **Reach a database inside a private network.** A small connector inside the customer's network that dials out, so no database is exposed to the internet | Infisical, Teleport, Tailscale PAM, Akeyless, Hoop | High for hosted customers; most production databases sit in a VPC | L | ⏳ Needed before self-serve hosted sign-up |
+| G1 | **Reach a database inside a private network.** A small connector inside the customer's network that dials out, so no database is exposed to the internet | Infisical, Teleport, Tailscale PAM, Akeyless, Hoop | High for hosted customers; most production databases sit in a VPC | L | ✅ Built; container image and systemd unit next |
 | G3 | **Spend caps from real token usage.** Read each LLM response's `usage` and charge its actual cost, instead of a fixed price per request | LiteLLM, Portkey | Medium–high while "spend cap" is in the marketing | M | ✅ Built with I4 |
-| G5 | **Approve from Slack or Teams**, with the same "for less time" option as the console | StrongDM, Tailscale PAM | Medium; reviewers live in chat | S for an approve link in a webhook, M for a real Slack app | ⏳ |
+| G5 | **Review link in Slack or Teams**, with decisions made in the signed-in console | StrongDM, Tailscale PAM | Medium; reviewers live in chat | S | ✅ |
 | G6 | **Session recording**: what was run during a person's access | Infisical, StrongDM, Teleport, Hoop (paid tiers) | Medium for teams with audit duties | L (needs a wire proxy) | ✋ Use I3 instead for now |
 | G7 | **More databases**: MySQL, MongoDB, and a Neon branch per lease | Vault, Infisical, Akeyless | Driven by lost deals; demand so far is small | M per engine | ⏳ |
 | G4 | **MCP over HTTP with OAuth** so hosted AI clients can connect without a local process | Aembit, Keycard, StrongDM | Low today; coding agents use stdio | M | ⏳ |
 | G8 | **More than three environments**, or one per pull request | Doppler (4 free, 15 on Team) | Low; three fixed environments keep labels simple | M–L | ✋ Until a pilot is blocked |
-| — | **Named emergency approvers**, and telling every skipped approver | Infisical | Medium for on-call teams | S | ⏳ |
-| — | **Two approvers for production** | Teleport | Medium for regulated teams | S–M | ⏳ |
-| — | **Read-only mode for the MCP server** that hides write tools | Doppler | Low–medium; cheap safety | S | ⏳ |
-| — | **Log proxy denials** (wrong method, cap reached) with the lease, so owners see an agent probing | Keycard | Medium | S | ⏳ |
-| — | **Labels on proxy tokens** (which run, which ticket) | Infisical | Low | S | ⏳ |
+| — | **Named emergency approvers** for break-glass requests | Infisical | Medium for on-call teams | S | ✅ |
+| — | **Two approvers for production** | Teleport | Medium for regulated teams | S–M | ✅ |
+| — | **Read-only mode for the MCP server** that hides write tools | Doppler | Low–medium; cheap safety | S | ✅ |
+| — | **Log proxy denials** (wrong method, cap reached) with the lease, so owners see an agent probing | Keycard | Medium | S | ✅ |
+| — | **Labels on proxy tokens** (which run, which ticket) | Infisical | Low | S | ✅ |
 
 ## What nobody does well that customers need
 
@@ -63,11 +63,11 @@ December 2026. A working list to pick from, drawn from [MARKET_RESEARCH.md](MARK
 | I2 | **Revocation receipts.** A signed record per lease that the database confirmed the login and its sessions are gone, plus an alert when that can't be confirmed | Credentials expire but sessions keep working; failed revocations stay failed and nobody hears (Vault issues #10681, #8602, #21558) | High; it turns our one unique claim into something a customer can hand an auditor | S–M | ✅ Built (see below) |
 | I5 | **Scheduled revocation drill per database.** Issue a lease, connect, revoke, confirm the session ended, and record pass or fail on the database | Revocation fails on a specific database (a lost privilege, RDS without a true superuser) and people find out during an incident | High; catches broken revocation before it matters | S–M | ✅ Built (see below) |
 | I4 | **Spend caps that can't be exceeded.** Reserve the maximum before each LLM call, refund the difference after | LiteLLM has at least seven 2025–2026 reports of budgets recorded but not enforced | Medium–high for agent fleets | M | ✅ Built (see below) |
-| I7 | **Scrub the real key from proxy responses**, and block token-issuing paths per upstream | An upstream can echo the injected secret back, so the agent sees it anyway | Medium; closes a real hole in "the agent never sees the key" | S buffered, M streaming | ⏳ |
+| I7 | **Scrub the real key from proxy responses**, and block token-issuing paths per upstream | An upstream can echo the injected secret back, so the agent sees it anyway | Medium; closes a real hole in "the agent never sees the key" | S buffered, M streaming | ✅ |
 | I3 | **Tie each SQL statement to a lease without a proxy** by turning on statement logging for the lease's role | Buyers want to know what was done, without deploying a gateway | Medium | S to set, M to pull logs | ⏳ Check what RDS, Neon and Supabase allow first |
-| — | **"Expiring soon" notice you can act on**, and a 24-hour access strip per database | People are cut off mid-task, and nobody can see who had access when | Medium | S–M | ⏳ Phase 5 of the console plan |
-| — | **Spend forecast for agents**: "reaches its cap around 14:20 at this rate" | Agents run out of budget without warning | Low–medium | S | ⏳ Phase 5 |
-| — | **Blast-radius preview before every destructive action**, not only the kill switch | Deletes and rotations surprise people | Medium | S each | ⏳ Phase 5 |
+| — | **"Expiring soon" notice you can act on**, and a 24-hour access strip per database | People are cut off mid-task, and nobody can see who had access when | Medium | S–M | ✅ |
+| — | **Spend forecast for agents**: "reaches its cap around 14:20 at this rate" | Agents run out of budget without warning | Low–medium | S | ✅ |
+| — | **Blast-radius preview before revoke and kill switch** | People need to know which grants will end | Medium | S | ✅ |
 
 ## Suggested order
 
@@ -76,3 +76,27 @@ December 2026. A working list to pick from, drawn from [MARKET_RESEARCH.md](MARK
 3. ✅ **I4 + G3 real spend caps.**
 4. **G1 private-network connector**, before opening hosted sign-up to companies with private databases.
 5. Small items in any order: named approvers, MCP read-only mode, proxy denial logging, I7.
+
+## Proxy response scrubbing (I7), as built
+
+The proxy redacts exact echoes of the injected credential, with or without its header prefix, and their standard base64 forms. It scans forwarded headers, buffered responses and event streams. Compressed responses are refused. An echo produces a warning on the live token and a throttled audit entry. Set blocked path prefixes at issue to exclude provider-specific token endpoints, including beneath an allowed prefix. Derived credentials require a path policy.
+
+## Proxy refusal accounting, as built
+
+The Redis policy gate counts each refused call by lease and public rule code. The AI proxy table shows total refusals and the last rule. The project Inbox warns when one token has more than 20 path, method or revoked-token refusals in ten minutes; rate, quota and spend refusals are counted but don't warn, because a busy agent's SDK retries them. Per-rule audit summaries are written at most once a minute per rule, with a follow-up a minute later for the rest of a burst, and persist after live counters expire.
+
+## Proxy token labels, as built
+
+Add up to 20 distinct `key=value` labels when creating a token. The token table shows them next to the holder and can filter by a key, value or pair. Labels stay on the lease after Redis drops live usage and appear in usage reports and the issuance audit entry.
+
+## MCP read-only mode, as built
+
+Set `--read-only` or `AEGIS_MCP_READ_ONLY=1` on the local MCP server. For hosted MCP, send `X-Aegis-MCP-Read-Only: 1` on every request. Either mode allows the read-only SQL tool and four metadata reads. Hidden tools also fail when called by name. The hosted header selects the tool set per request and leaves the underlying token permissions in effect.
+
+## Named emergency approvers, as built
+
+Owners may configure a list of eligible reviewers per project; admins can see it. A nonempty list limits approval of that project's break-glass requests to its named admins and owners, and nobody approves their own request. With an empty list, the earlier rules apply: any admin or owner approves someone else's request, and an owner may approve their own. The audit records list changes and approvals made under the named policy.
+
+## Two production approvers, as built
+
+Owners can require two approvals for a project's production break-glass requests. The first approval leaves the request pending. A different eligible person must give the second approval, and neither reviewer may be the requester. The lease uses the shorter approved duration. A denial closes the request. Staging and development keep one approval.

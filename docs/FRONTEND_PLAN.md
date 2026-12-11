@@ -90,11 +90,25 @@ The full list of gaps and opportunities, with status, is in [FEATURE_GAPS.md](FE
 - ✅ **Revocation receipts** (18 Dec 2026): ended database leases get a Receipt button. The dialog checks the signature, shows what the database confirmed (sessions ended, nothing left, which server), the audit entry it is chained to, a download, and a Node.js snippet to check it offline. Revocations still unconfirmed after 10 minutes turn critical in the Inbox and email admins.
 - ✅ **Revocation drills** (19 Dec 2026): a Revocation drill column on Databases (Passed, Failed, Scheduled or Off) opens a dialog with the five steps, which tick off in turn while a drill runs, the result with its receipt, the schedule, the option to pause leases after a failure, and earlier runs.
 
-- **Lease horizon** on every database (built in Phase 2), plus an "expiring soon" notification you can act on.
+- **Lease horizon** on every database (built in Phase 2). The Inbox shows the viewer's grants with five minutes left and offers extension for eligible PostgreSQL leases.
 - **Blast-radius preview** before any destructive action, not only the kill switch.
-- **Access history per database:** a compact 24-hour strip of who had access, and when.
-- **Spend forecast for AI agents**, for example "reaches its cap around 14:20 at the current rate".
+- **Access history per database:** the Databases cards show a 24-hour strip using issued lease timestamps and any recorded cleanup confirmation. Focus, hover or tap to see the holder and times.
+- **Spend forecast for AI agents** uses recent settled spend samples and displays an estimated cap time when the observations support it.
 - **Approve from Slack or email** with the same shorter-duration option (needs backend work).
+
+The AI proxy token row shows the refusal count and last policy rule. More than 20 refusals on one token in ten minutes raises an Inbox warning.
+
+The AI proxy token row warns when an upstream echoed its credential. The issue dialog accepts blocked path prefixes for token-issuing endpoints.
+
+The issue dialog takes optional labels, one `key=value` per line. The token table shows labels by the holder and filters the loaded live tokens by a case-insensitive match anywhere in the label.
+
+In **Connect an agent**, the **Standard** and **Read-only** choices switch both the stdio config and hosted request example. The tool table marks availability in both modes, standard only, or with the local database-password opt-in.
+
+On **Access requests**, the **Emergency approvers** dialog lets owners change the project policy and admins view it. The request table and Inbox use server-supplied eligibility for approval and denial. Approved rows identify decisions made by a named approver.
+
+When two approvals are required, the request table and Inbox show progress and the first reviewer. The first approval confirmation tells the reviewer that one more is needed.
+
+Access request webhook notices link to an authenticated review screen scoped to the request. Sign-in preserves the request ID and closed requests display their decision.
 
 ## Phase 6: Quality and finish
 

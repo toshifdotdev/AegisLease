@@ -82,6 +82,8 @@ export async function listOrganizationProjects(
             drillBlocksLeases: true,
             drillLastRunAt: true,
             drillLastOk: true,
+            connectorId: true,
+            connectorDatabase: true,
             roles: { select: { roleName: true, access: true, description: true }, orderBy: { roleName: "asc" } },
           },
           orderBy: { createdAt: "desc" },

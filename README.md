@@ -46,7 +46,7 @@ Checked against public documentation in December 2026. Every cell, with its sour
 | Tamper-evident audit log with SIEM export | ✅ hash chain, CEF/JSONL | ✅ | partial (3 or 90 days) | partial (no hash chain documented) | ? | ✅ |
 | Self-host | ✅ Helm | ✅ (some features paid) | partial (Enterprise) | ✅ | ✅ | ? |
 
-Where AegisLease is different: revocation the database itself confirms without a gateway in the connection path, and per-request policy checks in the agent proxy (revocation, expiry, method, path, rate and quota in one Redis Lua call). The proxy's dollar cap is metered on the token usage OpenAI and Anthropic report: each call holds its worst-case cost before it's sent and pays its real cost afterwards, so concurrent calls can't jointly pass the cap.
+Where AegisLease is different: revocation the database itself confirms without a gateway in the connection path, and per-request policy checks in the agent proxy (revocation, expiry, method, path, rate and quota in one Redis Lua call). The console reports refused proxy calls and warns about repeated denials. The proxy scrubs literal credential echoes from replies, and leases can block provider token-issuing paths. The proxy's dollar cap is metered on the token usage OpenAI and Anthropic report: each call holds its worst-case cost before it's sent and pays its real cost afterwards, so concurrent calls can't jointly pass the cap.
 
 ## Architecture
 

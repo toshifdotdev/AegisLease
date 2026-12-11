@@ -3,9 +3,12 @@
 import { useQuery } from "@tanstack/react-query";
 import type { EnvironmentName, LeaseScope } from "@aegislease/shared";
 import { apiFetch } from "@/lib/api";
-import { syncServerClock } from "@/lib/server-clock";
-import type { ConsoleSection, LeaseRecord } from "@/components/dashboard/types";
+import { syncServerClock, useServerNow } from "@/lib/server-clock";
+import type { AccessApprovalProgress, ConsoleSection, LeaseRecord } from "@/components/dashboard/types";
+import { approvalProgressLabel } from "./access/approval-progress";
 import { useConsole } from "./console-context";
+import { formatDuration, secondsLeft } from "./leases/lease-model";
+import { sectionHref } from "./sections";
 
 const REFRESH_MS = 30_000;
 const LEASES_REFRESH_MS = 15_000;
@@ -27,7 +30,7 @@ export function useProjectLeases() {
 }
 
 type Person = { id: string; email: string; name: string };
-interface RequestSummary {
+interface RequestSummary extends AccessApprovalProgress {
   id: string; environment: EnvironmentName; leaseType: "POSTGRES_DYNAMIC" | "STATIC_ENV_BUNDLE"; scope: LeaseScope;
   requestedTtlSeconds: number; databaseTargetId?: string | null; reason?: string; requestedBy?: Person;
   approvedTtlSeconds?: number | null; reviewedBy?: Person | null; reviewNote?: string | null; expiresAt?: string | null;
@@ -35,13 +38,15 @@ interface RequestSummary {
 /** One entry from GET /api/projects/:projectId/inbox. */
 export type InboxApiItem = { id: string; severity: "critical" | "review" | "warning" | "info"; at: string | null } & (
   | { kind: "canary_trip"; canary: { id: string; keyName: string; environment: EnvironmentName; triggeredCount: number; lastAttackerIp: string | null; autoKillSwitch: boolean } }
-  | { kind: "access_request"; reviewable: boolean; mine: boolean; request: RequestSummary }
+  | { kind: "access_request"; reviewable: boolean; canApprove?: boolean; canDeny?: boolean; mine: boolean; request: RequestSummary }
   | { kind: "ready_to_claim"; request: RequestSummary }
   | { kind: "unconfirmed_revocation"; stalled?: boolean; requestedAt?: string | null; lease: { id: string; pgRoleName: string | null; issuedTo: string; environment: EnvironmentName; databaseTarget: { id: string; name: string } | null } }
   | { kind: "webhook_failing"; webhook: { id: string; url: string }; failedDeliveries: number; retrying: number; lastStatusCode: number | null; lastError: string | null }
+  | { kind: "proxy_probing"; lease: { id: string; issuedTo: string | null } }
   | { kind: "proxy_limit"; lease: { id: string; issuedTo: string; expiresAt: string | null }; usedRequests: number; maxRequests: number; spentUsd: number; spendCapUsd: number }
   | { kind: "secret_drift"; driftCount: number; missing: Record<EnvironmentName, number> }
   | { kind: "drill_failed"; target: { id: string; name: string; environment: EnvironmentName | null; blocksLeases: boolean } }
+  | { kind: "connector_offline"; connector: { id: string; name: string; targets: { id: string; name: string }[] } }
 );
 
 export function useInbox() {
@@ -56,17 +61,21 @@ export function useInbox() {
 
 export interface AttentionItem {
   id: string;
-  kind: InboxApiItem["kind"];
+  kind: InboxApiItem["kind"] | "lease_expiring";
   severity: InboxApiItem["severity"];
   title: string;
   detail: string;
   at: string | null;
   /** Where to look closer. */
   section?: ConsoleSection;
+  /** A specific view within the console section. */
+  href?: string;
   /** Present when the viewer can approve or deny. */
-  request?: RequestSummary;
+  request?: RequestSummary & { canApprove: boolean; canDeny: boolean };
   /** Present when the viewer can collect an approved credential. */
   claim?: RequestSummary;
+  /** The viewer's PostgreSQL lease may be extended through the existing controls. */
+  expiringLease?: LeaseRecord;
   /** Present for an unconfirmed revocation the viewer can retry. */
   leaseId?: string;
   /** Present for a canary trip the viewer can mark handled. */
@@ -86,9 +95,12 @@ function describe(i: InboxApiItem, isAdmin: boolean): AttentionItem {
         detail: `${i.canary.keyName}${i.canary.lastAttackerIp ? ` from ${i.canary.lastAttackerIp}` : ""}${i.canary.autoKillSwitch ? " · kill switch ran" : ""}` };
     case "access_request": {
       const r = i.request;
-      return { ...base, section: "jit", request: i.reviewable ? r : undefined,
+      const canApprove = i.canApprove ?? i.reviewable;
+      const canDeny = i.canDeny ?? i.reviewable;
+      const progress = approvalProgressLabel(r);
+      return { ...base, section: "jit", request: canApprove || canDeny ? { ...r, canApprove, canDeny } : undefined,
         title: i.mine ? "Your access request is waiting for review" : `${r.requestedBy?.name ?? "Someone"} is requesting access`,
-        detail: `${accessText(r)} in ${r.environment} · ${minutes(r.requestedTtlSeconds)}` };
+        detail: `${accessText(r)} in ${r.environment} · ${minutes(r.requestedTtlSeconds)}${progress ? ` · ${progress}` : ""}` };
     }
     case "ready_to_claim": {
       const r = i.request;
@@ -104,6 +116,9 @@ function describe(i: InboxApiItem, isAdmin: boolean): AttentionItem {
     case "webhook_failing":
       return { ...base, section: "webhooks", title: "Webhook deliveries are failing",
         detail: `${host(i.webhook.url)} · ${i.failedDeliveries} gave up in the last day${i.lastStatusCode ? ` (HTTP ${i.lastStatusCode})` : ""}` };
+    case "proxy_probing":
+      return { ...base, section: "proxy", title: "An agent may be probing",
+        detail: `${i.lease.issuedTo ?? i.lease.id} had more than 20 requests refused by its rules in 10 minutes` };
     case "proxy_limit": {
       const bySpend = i.spendCapUsd > 0 && i.spentUsd / i.spendCapUsd >= i.usedRequests / Math.max(1, i.maxRequests);
       return { ...base, section: "proxy", title: "Agent proxy is close to its limit",
@@ -112,6 +127,9 @@ function describe(i: InboxApiItem, isAdmin: boolean): AttentionItem {
     case "drill_failed":
       return { ...base, section: "leases", title: "Revocation drill failed",
         detail: `${i.target.environment ? ` in ${i.target.environment}` : ""} · revoking access there may not work${i.target.blocksLeases ? ", so new leases are paused" : ""}` };
+    case "connector_offline":
+      return { ...base, href: `${sectionHref("leases")}?view=databases`, title: `Connector offline: ${i.connector.name}`,
+        detail: `No poll for 5 minutes or more · ${i.connector.targets.map(({ name }) => name).join(", ")}` };
     case "secret_drift":
       return { ...base, section: "drift", title: `${i.driftCount} secret${i.driftCount === 1 ? " is" : "s are"} missing in some environments`,
         detail: (["prod", "staging", "dev"] as const).filter((e) => i.missing[e]).map((e) => `${i.missing[e]} missing in ${e}`).join(" · ") };
@@ -124,9 +142,29 @@ function describe(i: InboxApiItem, isAdmin: boolean): AttentionItem {
  * webhooks, proxy leases near their limits and secrets missing somewhere.
  */
 export function useAttention() {
+  const { profile, canManage } = useConsole();
   const inbox = useInbox();
+  const leases = useProjectLeases();
+  const now = useServerNow(5_000);
   // canReview is true for admins and owners, who also handle canary trips.
-  const items = (inbox.data?.items ?? []).map((i) => describe(i, inbox.data?.canReview === true));
+  const fromServer = (inbox.data?.items ?? []).map((i) => describe(i, inbox.data?.canReview === true));
+  const ordered = [...(leases.data ?? [])].sort((a, b) => Date.parse(a.expiresAt) - Date.parse(b.expiresAt));
+  const expiring = ordered.flatMap((lease): AttentionItem[] => {
+    const proxy = lease.type === "SCOPED_PROXY";
+    const holder = lease.issuedTo === profile.email || lease.issuedTo === `jit:${profile.email}`;
+    const mine = holder || (proxy && lease.createdByUserId === profile.id);
+    const left = secondsLeft(lease, now);
+    if (!mine || lease.status !== "ACTIVE" || !left || left > 300) return [];
+    const target = proxy ? lease.issuedTo : lease.databaseTarget?.name ?? "Environment bundle";
+    return [{
+      id: `expiring:${lease.id}`, kind: "lease_expiring", severity: "warning", at: null,
+      title: proxy ? "Your proxy token expires soon" : "Your lease expires soon",
+      detail: `${target} · ${lease.environment.name} · ${formatDuration(left)} left`,
+      section: proxy ? "proxy" : "leases",
+      ...(lease.type === "POSTGRES_DYNAMIC" && (canManage || lease.createdByUserId === profile.id) && { expiringLease: lease }),
+    }];
+  });
+  const items = [...fromServer.filter((i) => i.severity !== "info"), ...expiring, ...fromServer.filter((i) => i.severity === "info")];
   return {
     items,
     /** Items that ask for action. Drift is informational and not counted. */

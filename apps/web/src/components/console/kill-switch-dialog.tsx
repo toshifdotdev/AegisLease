@@ -3,7 +3,6 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertDialog, Button } from "@heroui/react";
-import { Bot, Package } from "lucide-react";
 import type { EnvironmentName } from "@aegislease/shared";
 import { apiFetch } from "@/lib/api";
 import { KillSwitchMark } from "@/components/brand/kill-switch-mark";
@@ -29,21 +28,23 @@ export function KillSwitchDialog() {
   const { overlay, setOverlay, activeProject, notify } = useConsole();
   const queryClient = useQueryClient();
   const [typed, setTyped] = useState("");
+  const [showAllHolders, setShowAllHolders] = useState(false);
   const [running, setRunning] = useState(false);
   const open = overlay === "kill" && Boolean(activeProject);
-  const close = () => { setOverlay(null); setTyped(""); };
+  const close = () => { setOverlay(null); setTyped(""); setShowAllHolders(false); };
 
   const preview = useQuery({
     queryKey: ["kill-preview", activeProject?.id],
     enabled: open,
     staleTime: 0,
+    retry: false,
     refetchInterval: open ? 10_000 : false,
     queryFn: () => apiFetch<Preview>(`/api/projects/${activeProject!.id}/kill-switch/preview`),
   });
   const p = preview.data;
 
   const run = async () => {
-    if (!activeProject) return;
+    if (!activeProject || !p?.canRun || preview.isError || running || typed !== activeProject.name) return;
     setRunning(true);
     try {
       const res = await apiFetch<{ revokedCount: number }>(`/api/projects/${activeProject.id}/kill-switch`, {
@@ -55,20 +56,14 @@ export function KillSwitchDialog() {
       await queryClient.invalidateQueries();
     } catch (err) {
       notify("err", (err as Error).message);
+      await queryClient.invalidateQueries({ queryKey: ["kill-preview", activeProject.id] });
     } finally {
       setRunning(false);
     }
   };
 
-  const sum = (k: "database" | "bundle" | "proxy") => (p ? ENVS.reduce((n, [e]) => n + (p.byEnvironment[e]?.[k] ?? 0), 0) : 0);
-  const rows: Array<[React.ReactNode, string, number]> = [
-    ...ENVS.map(([env, label]): [React.ReactNode, string, number] => [
-      <i key={env} className="inline-block h-2 w-2 rounded-full" style={{ background: `var(--al-env-${env})` }} />, `${label} database logins`, p?.byEnvironment[env]?.database ?? 0,
-    ]),
-    [<Package key="b" className="h-3.5 w-3.5" />, "Environment bundles", sum("bundle")],
-    [<Bot key="p" className="h-3.5 w-3.5" />, "AI proxy tokens", sum("proxy")],
-  ];
-  const more = p ? p.holderCount - Math.min(p.holders.length, 5) : 0;
+  const holders = p?.holders.slice(0, showAllHolders ? p.holders.length : 5) ?? [];
+  const more = p ? p.holderCount - holders.length : 0;
 
   return (
     <AlertDialog isOpen={open} onOpenChange={(o) => (o ? setOverlay("kill") : close())}>
@@ -81,24 +76,37 @@ export function KillSwitchDialog() {
               </span>
               <AlertDialog.Heading className="text-[15px] font-semibold">Run kill switch on {activeProject?.name}?</AlertDialog.Heading>
             </AlertDialog.Header>
-            <AlertDialog.Body className="space-y-4 text-[13px] text-console-ink-2">
-              <p>Every live grant in this project ends now and its database sessions are terminated. This can't be undone.</p>
+            <AlertDialog.Body className="overflow-y-auto space-y-4 text-[13px] text-console-ink-2">
+              <p>This revokes grants across the project and requests cleanup for database logins and their sessions. Unreachable databases may leave cleanup pending.</p>
               <div className="rounded-lg border border-console-line-strong bg-black/20 px-3 py-2">
                 <div className="mb-1 text-xs text-console-ink-3">
-                  {preview.isLoading ? "Counting live grants…" : preview.isError ? "The preview could not be loaded." : `What will be revoked · ${p?.total ?? 0} in total`}
+                  {preview.isLoading ? "Counting live grants…" : preview.isError ? <>The preview could not be loaded. <button type="button" onClick={() => void preview.refetch()} className="text-[var(--al-accent)] underline">Try again</button></>
+                    : `What will be revoked · ${p?.total ?? 0} in total`}
                 </div>
-                {rows.map(([icon, label, n]) => (
-                  <div key={label} className={`flex items-center justify-between py-1 ${n ? "" : "opacity-50"}`}>
-                    <span className="flex items-center gap-2">{icon}{label}</span>
-                    <b className="font-medium text-console-ink tabular-nums">{n}</b>
-                  </div>
-                ))}
+                {p && <table aria-label="Grants by environment" className="w-full text-left text-xs tabular-nums">
+                  <thead className="text-console-ink-3"><tr>
+                    <th scope="col" className="py-1.5 font-medium">Environment</th>
+                    <th scope="col" className="px-1 text-right font-medium">DB logins</th>
+                    <th scope="col" className="px-1 text-right font-medium">Bundles</th>
+                    <th scope="col" className="px-1 text-right font-medium">Proxy tokens</th>
+                  </tr></thead>
+                  <tbody>{ENVS.map(([env, label]) => (
+                    <tr key={env} className="border-t border-console-line">
+                      <th scope="row" className="py-1.5 font-medium">
+                        <i aria-hidden className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full" style={{ background: `var(--al-env-${env})` }} />{label}
+                      </th>
+                      <td className="px-1 text-right">{p.byEnvironment[env]?.database ?? 0}</td>
+                      <td className="px-1 text-right">{p.byEnvironment[env]?.bundle ?? 0}</td>
+                      <td className="px-1 text-right">{p.byEnvironment[env]?.proxy ?? 0}</td>
+                    </tr>
+                  ))}</tbody>
+                </table>}
               </div>
               {p && p.holders.length > 0 && (
                 <div>
                   <div className="mb-1.5 text-xs text-console-ink-3">Who loses access</div>
-                  <ul className="space-y-1.5" aria-label="Who loses access">
-                    {p.holders.slice(0, 5).map((h) => (
+                  <ul id="kill-switch-holders" className="space-y-1.5" aria-label="Who loses access">
+                    {holders.map((h) => (
                       <li key={h.holder} className="flex items-center justify-between gap-3">
                         <Holder issuedTo={h.holder} />
                         <span className="shrink-0 text-xs tabular-nums text-console-ink-3">{h.total} grant{h.total === 1 ? "" : "s"}</span>
@@ -106,6 +114,11 @@ export function KillSwitchDialog() {
                     ))}
                   </ul>
                   {more > 0 && <p className="mt-1.5 text-xs text-console-ink-3">and {more} more</p>}
+                  {p.holders.length > 5 && <button type="button" aria-expanded={showAllHolders} aria-controls="kill-switch-holders"
+                    onClick={() => setShowAllHolders(!showAllHolders)}
+                    className="mt-1 text-xs text-[var(--al-accent)] underline">
+                    {showAllHolders ? "Show fewer holders" : "Show more affected holders"}
+                  </button>}
                 </div>
               )}
               {p && !p.canRun ? (
@@ -126,7 +139,7 @@ export function KillSwitchDialog() {
             </AlertDialog.Body>
             <AlertDialog.Footer className="flex justify-end gap-2">
               <Button variant="ghost" size="sm" onPress={close}>Cancel</Button>
-              <Button variant="danger" size="sm" isDisabled={typed !== activeProject?.name || running || p?.canRun === false} onPress={run}>
+              <Button variant="danger" size="sm" isDisabled={typed !== activeProject?.name || running || !p?.canRun || preview.isError} onPress={run}>
                 {running ? "Revoking…" : "Revoke everything"}
               </Button>
             </AlertDialog.Footer>

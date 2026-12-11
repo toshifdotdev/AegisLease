@@ -90,6 +90,7 @@ jobs:
           npm --workspace=@aegislease/shared run build
           npm --workspace=@aegislease/sdk run build
           npm --workspace=@aegislease/mcp-server run build
+          npm --workspace=@aegislease/connector run build
           npm --workspace=@aegislease/cli run build
 
       - name: Deploy migrations to a fresh database and verify schema parity
@@ -164,3 +165,14 @@ jobs:
           docker build -f apps/web/Dockerfile \
             --build-arg NEXT_PUBLIC_API_URL=http://localhost:4000 \
             -t aegislease-web:ci .
+
+      - name: Build and check connector image
+        run: |
+          docker build -f packages/connector/Dockerfile -t aegislease-connector:ci .
+          docker run --rm --network none --read-only --entrypoint sh aegislease-connector:ci -ec '
+            test "$(id -u)" -ne 0
+            awk '\''$2 == "/" && $4 ~ /^ro(,|$)/ { ok = 1 } END { exit !ok }'\'' /proc/mounts
+            test "$AEGIS_CONNECTOR_STATE" = /data/state.json
+            touch /data/smoke
+            node -e "require(\"./packages/connector/dist/agent.js\")"
+          '

@@ -4,17 +4,20 @@ import { prisma } from "../../config/prisma";
 import { HttpError } from "../../utils/http-error";
 import { recordAuditEvent } from "../audit/audit.service";
 import { scheduleDynamicExpiry } from "../reaper/reaper.queue";
-import { generatePostgresLeaseCredentials, provisionDynamicPostgresRole } from "./pg-provisioner";
+import { generatePostgresLeaseCredentials } from "./pg-provisioner";
 import { lockBoundDatabaseTarget } from "./target-environment";
+import { provision, type TargetAccess } from "./target-ops";
 
 type Intent = Pick<Lease, "organizationId" | "projectId" | "environmentId" | "scope" |
   "issuedTo" | "expiresAt" | "ttlSeconds"> & { databaseTargetId: string } &
   Partial<Pick<Lease, "createdByUserId" | "issuedByServiceTokenId" | "heartbeatIntervalSeconds" | "lastHeartbeatAt" | "grantedRole">>;
 
+/** `target` is a direct admin URL, or how to reach the database (possibly through a connector). */
 export async function issueTrackedPostgresLease(
-  data: Intent, adminUrl: string, defaultSchema: string, actor: string,
+  data: Intent, target: string | TargetAccess, defaultSchema: string, actor: string,
   auditMetadata: Record<string, unknown> = {}, sandbox = false
 ) {
+  const access: TargetAccess = typeof target === "string" ? { kind: "direct", adminUrl: target, sandbox, defaultSchema } : target;
   const creds = generatePostgresLeaseCredentials();
   const id = randomUUID();
   const pgOwnershipMarker = `aegislease:v1:${data.databaseTargetId}:${id}`;
@@ -27,8 +30,8 @@ export async function issueTrackedPostgresLease(
   });
 
   try {
-    const provisioned = await provisionDynamicPostgresRole({
-      ...creds, adminUrl, defaultSchema, sandbox, scope: data.scope, expiresAt: data.expiresAt,
+    const provisioned = await provision(access, {
+      ...creds, scope: data.scope, expiresAt: data.expiresAt,
       ownershipMarker: pgOwnershipMarker, grantRole: data.grantedRole ?? null,
     }, async () => {
       // Check AFTER acquiring the target DDL lock. A delayed issuer must not

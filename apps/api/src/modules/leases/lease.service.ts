@@ -56,12 +56,10 @@ import {
   quoteIdent,
   quoteLiteral,
 } from "./pg-provisioner";
-import {
-  checkGrantableRoles,
-  extendDynamicPostgresRoleExpiry,
-  revokeDynamicPostgresRole,
-  verifyTargetDatabaseConnectivity,
-} from "./pg-provisioner";
+import { verifyTargetDatabaseConnectivity } from "./pg-provisioner";
+import { checkRoles, connectorPlaceholder, extend, revoke, targetAccess } from "./target-ops";
+import { runConnectorJob } from "../connectors/connector-dispatch";
+import type { AdvertisedDatabase } from "@aegislease/connector";
 
 export async function createProject(
   principal: AuthenticatedPrincipal,
@@ -159,20 +157,43 @@ export async function registerDatabaseTarget(
     "ADMIN"
   );
   await requireProjectTargetEnvironment(project.id, input.environment);
-  try {
-    await verifyTargetDatabaseConnectivity(input.adminConnectionUrl);
-  } catch (err) {
-    if (err instanceof HttpError) throw err;
-    throw new HttpError(
-      400,
-      `Failed to connect to target PostgreSQL database: ${(err as Error).message}`,
-      "DB_TARGET_UNREACHABLE"
-    );
+  let stored: string;
+  let connector: { connectorId: string; connectorDatabase: string } | undefined;
+  if (input.connectorId && input.connectorDatabase) {
+    // The admin password stays with the connector; AegisLease stores only which connector and database.
+    const row = await prisma.databaseConnector.findFirst({ where: { id: input.connectorId, projectId: project.id, revokedAt: null } });
+    if (!row?.enrolledAt) throw new HttpError(404, "Connector not found in this project, or not enrolled yet", "NOT_FOUND");
+    if (!(row.databases as AdvertisedDatabase[]).some((d) => d.key === input.connectorDatabase)) {
+      throw new HttpError(400, `Connector ${row.name} has no database named ${input.connectorDatabase} in its config`, "CONNECTOR_DATABASE_UNKNOWN");
+    }
+    const taken = await prisma.databaseTarget.findFirst({ where: { connectorId: row.id, connectorDatabase: input.connectorDatabase }, select: { name: true } });
+    if (taken) throw new HttpError(409, `That database is already registered as ${taken.name}`, "DB_TARGET_EXISTS");
+    connector = { connectorId: row.id, connectorDatabase: input.connectorDatabase };
+    try {
+      await runConnectorJob(connector, { op: "describe" });
+    } catch (err) {
+      if (err instanceof HttpError) throw err;
+      throw new HttpError(400, `The connector couldn't reach ${input.connectorDatabase}: ${(err as Error).message}`, "DB_TARGET_UNREACHABLE");
+    }
+    stored = connectorPlaceholder(row.id, input.connectorDatabase);
+  } else {
+    if (!input.adminConnectionUrl) throw new HttpError(400, "Give an admin connection URL or a connector", "VALIDATION_ERROR");
+    try {
+      await verifyTargetDatabaseConnectivity(input.adminConnectionUrl);
+    } catch (err) {
+      if (err instanceof HttpError) throw err;
+      throw new HttpError(
+        400,
+        `Failed to connect to target PostgreSQL database: ${(err as Error).message}`,
+        "DB_TARGET_UNREACHABLE"
+      );
+    }
+    stored = input.adminConnectionUrl;
   }
 
   const orgKek = await getOrgKek(project.organizationId);
   const envelope = encryptSecret(
-    input.adminConnectionUrl,
+    stored,
     orgKek.hex,
     orgKek.version,
     "org"
@@ -200,6 +221,7 @@ export async function registerDatabaseTarget(
         defaultSchema: input.defaultSchema,
         maxLeaseTtlSeconds: input.maxLeaseTtlSeconds,
         ...envelope,
+        ...connector,
       },
       select: {
         id: true,
@@ -225,10 +247,11 @@ export async function registerDatabaseTarget(
         environment: dbTarget.environmentName,
         defaultSchema: dbTarget.defaultSchema,
         maxLeaseTtlSeconds: dbTarget.maxLeaseTtlSeconds,
+        ...(connector && { via: "connector", ...connector }),
       },
     }, tx);
 
-    return dbTarget;
+    return { ...dbTarget, connectorId: connector?.connectorId ?? null, connectorDatabase: connector?.connectorDatabase ?? null };
   });
 }
 
@@ -302,7 +325,7 @@ export async function setDatabaseTargetRoles(
   if (added.length) {
     let problems: Record<string, string>;
     try {
-      problems = await checkGrantableRoles(await databaseTargetUrl(target, project.organizationId), added);
+      problems = await checkRoles(await targetAccess(target, project.organizationId), added);
     } catch (err) {
       if (err instanceof HttpError) throw err;
       throw new HttpError(400, `Could not check roles on ${target.name}: ${(err as Error).message}`, "DB_TARGET_UNREACHABLE");
@@ -423,7 +446,7 @@ export async function issueDynamicPostgresLease(
   const cappedByPolicy = effectiveTtlSeconds < input.ttlSeconds;
   const expiresAt = new Date(Date.now() + effectiveTtlSeconds * 1000);
 
-  const adminUrl = await databaseTargetUrl(target, project.organizationId);
+  const access = await targetAccess(target, project.organizationId);
 
   const { lease, creds, provisioned } = await issueTrackedPostgresLease({
     organizationId: organization.id, projectId: project.id, environmentId: environment.id,
@@ -432,8 +455,9 @@ export async function issueDynamicPostgresLease(
     issuedTo: input.issuedTo ?? principal.email, ttlSeconds: effectiveTtlSeconds,
     heartbeatIntervalSeconds: input.heartbeatIntervalSeconds ?? null,
     lastHeartbeatAt: input.heartbeatIntervalSeconds ? new Date() : null, expiresAt,
-  }, adminUrl, target.defaultSchema, principal.email, {
+  }, access, target.defaultSchema, principal.email, {
     environment: environment.name, cappedByPolicy, heartbeatIntervalSeconds: input.heartbeatIntervalSeconds ?? null,
+    ...(access.kind === "connector" && { via: "connector", connectorId: access.connectorId }),
   });
 
   return {
@@ -562,12 +586,10 @@ export async function renewActiveLease(
     );
 
     if (lease.type === "POSTGRES_DYNAMIC") {
-      const adminUrl = lease.databaseTarget ? await databaseTargetUrl(lease.databaseTarget, identity.organizationId) : null;
-      if (!adminUrl || !lease.pgRoleName) throw new Error("Dynamic lease target is missing");
+      const access = lease.databaseTarget ? await targetAccess(lease.databaseTarget, identity.organizationId) : null;
+      if (!access || !lease.pgRoleName) throw new Error("Dynamic lease target is missing");
       await scheduleDynamicExpiry(lease.id, finalExpiresAt);
-      await extendDynamicPostgresRoleExpiry({
-        sandbox: target?.isSandbox,
-        adminUrl,
+      await extend(access, {
         roleName: lease.pgRoleName,
         newExpiresAt: finalExpiresAt,
         ownershipMarker: lease.pgOwnershipMarker,
@@ -649,9 +671,9 @@ async function finishPostgresLease(
   if (!target || !lease.pgRoleName) throw new Error("Dynamic lease cleanup requires its registered target and role");
   await prisma.lease.updateMany({ where: { id: lease.id, status: lease.status },
     data: { cleanupAttemptedAt: new Date() } });
-  const adminUrl = await databaseTargetUrl(target, lease.organizationId);
-  const { server, loginDisabledFirst, ...outcome } = await revokeDynamicPostgresRole({
-    adminUrl, sandbox: target.isSandbox, roleName: lease.pgRoleName, defaultSchema: target.defaultSchema, ownershipMarker: lease.pgOwnershipMarker,
+  const access = await targetAccess(target, lease.organizationId);
+  const { server, loginDisabledFirst, ...outcome } = await revoke(access, {
+    roleName: lease.pgRoleName, ownershipMarker: lease.pgOwnershipMarker,
   });
   const verifiedAt = new Date();
   const status = lease.status === "EXPIRING" ? "EXPIRED" : "REVOKED";
@@ -692,7 +714,9 @@ async function finishPostgresLease(
       await recordAuditEvent({
         organizationId: lease.organizationId, projectId: lease.projectId, actor: requestedBy,
         action: status === "EXPIRED" ? "LEASE_EXPIRED" : "LEASE_REVOKED", targetId: lease.id,
-        metadata: { pgRoleName: lease.pgRoleName, reason: savedReason, databaseTargetId: target.id, verifiedAt: verifiedAt.toISOString(), ...outcome },
+        metadata: { pgRoleName: lease.pgRoleName, reason: savedReason, databaseTargetId: target.id, verifiedAt: verifiedAt.toISOString(), ...outcome,
+          // The customer's connector ran the checks beside the database.
+          ...(access.kind === "connector" && { verifiedVia: "connector", connectorId: access.connectorId }) },
       }, tx);
       await tx.revocationReceipt.create({
         data: {
@@ -1099,6 +1123,9 @@ export async function rotateDatabaseTargetCredential(
     throw new HttpError(404, "Database target not found", "NOT_FOUND");
   }
 
+  if (target.connectorId) {
+    throw new HttpError(409, "AegisLease never holds this database's admin password. Rotate it on the connector's host and update the connector's config.", "CONNECTOR_TARGET");
+  }
   const currentUrl = await databaseTargetUrl(target, project.organizationId);
 
   const parsed = new URL(currentUrl);
@@ -1268,7 +1295,8 @@ export async function getLeaseUsage(principal: AuthenticatedPrincipal, leaseId: 
     issuedTo: lease.issuedTo,
     status: lease.status,
     expiresAt: lease.expiresAt,
-    // null when the Redis window expired alongside the lease
+    labels: lease.labels,
+    // Usage becomes unavailable once Redis drops the retained proxy metadata.
     usedRequests: usage?.usedRequests ?? null,
     remainingRequests: usage?.remainingRequests ?? null,
     maxRequests: usage?.maxRequests ?? null,
@@ -1278,6 +1306,8 @@ export async function getLeaseUsage(principal: AuthenticatedPrincipal, leaseId: 
     maxCostPerCallUsd: usage?.maxCostPerCallUsd ?? null,
     // Settled cost of finished calls, from the provider's token usage.
     spentUsd: usage?.spentUsd ?? null,
+    denials: usage?.denials ?? null,
+    secretEcho: usage?.secretEcho ?? false,
     // Held for calls still in flight.
     reservedUsd: usage?.reservedUsd ?? null,
     inputTokens: usage?.inputTokens ?? null,
@@ -1303,6 +1333,7 @@ export async function getProjectAgentUsage(
     select: {
       id: true,
       issuedTo: true,
+      labels: true,
       agentIdentityId: true,
       ttlSeconds: true,
       expiresAt: true,
@@ -1327,11 +1358,15 @@ export async function getProjectAgentUsage(
       activeLeases: number;
       leases: Array<{
         leaseId: string;
+        /** Token labels stay available when the live usage counters expire. */
+        labels: string[];
         usedRequests: number | null;
         remainingRequests: number | null;
         maxRequests: number | null;
         /** Settled cost: provider token usage, or the fixed price per request. */
         spentUsd: number | null;
+        denials: NonNullable<Awaited<ReturnType<typeof getScopedProxyUsage>>>["denials"] | null;
+        secretEcho: boolean;
         reservedUsd: number | null;
         spendCapUsd: number | null;
         meter: "tokens" | "requests" | null;
@@ -1361,10 +1396,13 @@ export async function getProjectAgentUsage(
     };
     agent.leases.push({
       leaseId: lease.id,
+      labels: lease.labels,
       usedRequests: usage?.usedRequests ?? null,
       remainingRequests: usage?.remainingRequests ?? null,
       maxRequests: usage?.maxRequests ?? null,
       spentUsd: usage?.spentUsd ?? null,
+      denials: usage?.denials ?? null,
+      secretEcho: usage?.secretEcho ?? false,
       reservedUsd: usage?.reservedUsd ?? null,
       spendCapUsd: usage?.spendCapUsd ?? null,
       meter: usage?.meter ?? null,

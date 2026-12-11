@@ -1,13 +1,16 @@
+import { redis } from "../../config/redis";
 import { prisma } from "../../config/prisma";
 import { HttpError } from "../../utils/http-error";
 import { assertOrgRole, assertServiceTokenScope, type AuthenticatedPrincipal } from "../auth/auth.middleware";
 import { isCanaryTripOpen } from "../canary/canary.service";
+import { accessApprovalProgress, accessReviewPermissions } from "../jit/review-policy";
 import { getScopedProxyUsage } from "../proxy/proxy.service";
 import { compareProjectEnvironments } from "../vault/vault.service";
 
 const DAY_MS = 86_400_000;
 const CANARY_WINDOW_MS = 7 * DAY_MS;
 const WEBHOOK_WINDOW_MS = DAY_MS;
+const CONNECTOR_WARNING_MS = 5 * 60_000;
 /** Warn when a proxy lease has used 90% of its requests or of its estimated spend limit. */
 const PROXY_WARN_RATIO = 0.9;
 
@@ -18,7 +21,7 @@ const person = { select: { id: true, email: true, name: true } } as const;
 /**
  * Everything in a project that needs a person, in one call: canary trips,
  * access requests to review, approved credentials waiting to be collected,
- * revocations the database hasn't confirmed, webhooks that gave up, proxy
+ * revocations the database hasn't confirmed, offline connectors with databases, webhooks that gave up, proxy
  * leases near their limits, and secrets missing from some environments.
  * A source that fails is left out rather than failing the whole Inbox.
  */
@@ -31,9 +34,10 @@ export async function getProjectInbox(principal: AuthenticatedPrincipal, project
   const now = Date.now();
   const safe = <T>(p: Promise<T>): Promise<T | null> => p.catch(() => null);
 
-  const [pending, approvedForMe, canaries, cleanups, failures, proxyLeases, drift, failedDrills] = await Promise.all([
+  const [pending, approvedForMe, canaries, cleanups, failures, proxyLeases, drift, failedDrills, offlineConnectors] = await Promise.all([
     safe(prisma.accessRequest.findMany({
-      where: { projectId, status: "PENDING" }, orderBy: { createdAt: "asc" }, take: 100, include: { requestedBy: person },
+      where: { projectId, status: "PENDING" }, orderBy: { createdAt: "asc" }, take: 100,
+      include: { requestedBy: person, firstApprovedBy: { select: { id: true, name: true } } },
     })),
     principal.userId ? safe(prisma.accessRequest.findMany({
       where: { projectId, status: "APPROVED", requestedByUserId: principal.userId, claimedAt: null },
@@ -65,10 +69,31 @@ export async function getProjectInbox(principal: AuthenticatedPrincipal, project
       where: { projectId, isSandbox: false, drillEnabled: true, drillLastOk: false, disconnectRequestedAt: null },
       select: { id: true, name: true, environmentName: true, drillLastRunAt: true, drillBlocksLeases: true },
     })),
+    safe(prisma.databaseConnector.findMany({
+      where: {
+        projectId, revokedAt: null, lastSeenAt: { lte: new Date(now - CONNECTOR_WARNING_MS) },
+        targets: { some: { projectId } },
+      },
+      select: {
+        id: true, name: true, lastSeenAt: true,
+        targets: { where: { projectId }, orderBy: { name: "asc" }, select: { id: true, name: true } },
+      },
+    })),
   ]);
 
   const items: Array<{ id: string; kind: string; severity: Severity; at: string | null } & Record<string, unknown>> = [];
   const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
+
+  const probingIds = await safe(redis.zrevrangebyscore(`aegis:proxy:probing:${projectId}`, "+inf", `(${now}`, "LIMIT", 0, 100));
+  if (probingIds?.length) {
+    const leases = await safe(prisma.lease.findMany({
+      where: { projectId, id: { in: probingIds }, type: "SCOPED_PROXY" },
+      select: { id: true, issuedTo: true },
+    }));
+    for (const lease of leases ?? []) {
+      items.push({ id: `probing:${lease.id}`, kind: "proxy_probing", severity: "warning", at: null, lease });
+    }
+  }
 
   // Trips an admin marked handled stay off the Inbox until the canary trips again.
   for (const c of (canaries ?? []).filter(isCanaryTripOpen)) {
@@ -78,11 +103,14 @@ export async function getProjectInbox(principal: AuthenticatedPrincipal, project
   }
   for (const r of pending ?? []) {
     const mine = r.requestedByUserId === principal.userId;
+    const progress = accessApprovalProgress(r, project.prodRequiresTwoApprovals);
+    const permissions = accessReviewPermissions(membership.role, principal.userId, r.requestedByUserId, project.emergencyApproverIds,
+      { ...progress, firstApprovedByUserId: r.firstApprovedByUserId });
     items.push({ id: `request:${r.id}`, kind: "access_request", severity: "review", at: iso(r.createdAt),
-      // Owners may approve their own requests; other admins may not.
-      reviewable: canReview && (!mine || membership.role === "OWNER"), mine,
+      reviewable: permissions.canApprove, ...permissions, mine,
       request: { id: r.id, environment: r.environmentName, leaseType: r.leaseType, scope: r.scope,
-        requestedTtlSeconds: r.requestedTtlSeconds, databaseTargetId: r.databaseTargetId, reason: r.reason, requestedBy: r.requestedBy } });
+        requestedTtlSeconds: r.requestedTtlSeconds, databaseTargetId: r.databaseTargetId, reason: r.reason, requestedBy: r.requestedBy,
+        ...progress, firstApprovedBy: r.firstApprovedBy, firstApprovedTtlSeconds: r.firstApprovedTtlSeconds } });
   }
   // Approved credentials are only worth collecting while their lease is still running.
   const approvedLeases = approvedForMe?.length ? await safe(prisma.lease.findMany({
@@ -117,6 +145,10 @@ export async function getProjectInbox(principal: AuthenticatedPrincipal, project
   for (const t of failedDrills ?? []) {
     items.push({ id: `drill:${t.id}`, kind: "drill_failed", severity: "critical", at: iso(t.drillLastRunAt),
       target: { id: t.id, name: t.name, environment: t.environmentName, blocksLeases: t.drillBlocksLeases } });
+  }
+  for (const c of offlineConnectors ?? []) {
+    items.push({ id: `connector:${c.id}`, kind: "connector_offline", severity: "warning", at: iso(c.lastSeenAt),
+      connector: { id: c.id, name: c.name, targets: c.targets } });
   }
   for (const w of byWebhook.values()) {
     if (!w.gaveUp) continue;

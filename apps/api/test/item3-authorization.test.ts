@@ -6,6 +6,8 @@ import { deletePersonalSecretOverride, upsertPersonalSecretOverride } from "../s
 import { createProjectWebhook, performWebhookDelivery } from "../src/modules/webhooks/webhook.service";
 
 const db = vi.hoisted(() => ({
+  $transaction: vi.fn(),
+  $queryRaw: vi.fn(),
   orgMember: { findUnique: vi.fn() },
   project: { findUnique: vi.fn() },
   personalSecretOverride: { findUnique: vi.fn(), delete: vi.fn() },
@@ -84,11 +86,19 @@ it("checks the approved lease is active in the requester's environment before co
   redis.getdel.mockResolvedValue(null);
   await expect(claimApprovedAccessRequestCredentials(sameWorkspacePat, request.id))
     .rejects.toMatchObject({ code: "JIT_CREDENTIALS_ALREADY_CLAIMED" });
-  expect(redis.getdel).toHaveBeenCalledExactlyOnceWith(`aegis:jit:claim:${request.id}`);
+  expect(redis.getdel.mock.calls).toEqual([
+    [`aegis:jit:claim:${request.id}:${request.issuedLeaseId}`],
+    [`aegis:jit:claim:${request.id}`],
+  ]);
 });
 
 it("checks current requester membership before approving a pending JIT request", async () => {
-  db.orgMember.findUnique.mockResolvedValueOnce({ role: "ADMIN", organization: org }).mockResolvedValueOnce(null);
+  db.$transaction.mockImplementation(async (fn) => fn(db));
+  db.$queryRaw.mockResolvedValueOnce([{ emergencyApproverIds: [], prodRequiresTwoApprovals: false }])
+    .mockResolvedValueOnce([{ status: "PENDING", firstApprovedAt: null, firstApprovedByUserId: null, firstApprovedTtlSeconds: null }])
+    .mockResolvedValueOnce([]).mockResolvedValueOnce([{ deactivatedAt: null }]);
+  db.orgMember.findUnique.mockResolvedValueOnce({ role: "ADMIN", organization: org })
+    .mockResolvedValueOnce({ role: "ADMIN", organization: org }).mockResolvedValueOnce(null);
   db.accessRequest.findUnique.mockResolvedValue({ ...request, status: "PENDING", requestedBy: {
     id: requester.userId, email: requester.email, name: requester.name, deactivatedAt: null,
   } });

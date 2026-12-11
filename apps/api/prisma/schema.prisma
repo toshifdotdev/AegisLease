@@ -79,6 +79,9 @@ enum AuditAction {
   WEBHOOK_ENDPOINT_CREATED
   ACCESS_REQUEST_CREATED
   ACCESS_REQUEST_APPROVED
+  ACCESS_REQUEST_FIRST_APPROVAL
+  EMERGENCY_APPROVERS_UPDATED
+  PROD_APPROVAL_POLICY_UPDATED
   ACCESS_REQUEST_DENIED
   CANARY_CREATED
   CANARY_TRIGGERED
@@ -110,8 +113,13 @@ enum AuditAction {
   SCIM_USER_UPDATED
   SCIM_USER_DEACTIVATED
   BILLING_SUBSCRIPTION_UPDATED
+  PROXY_REQUEST_DENIED
+  PROXY_SECRET_ECHO
   LEASE_QUERY_EXECUTED
   DB_TARGET_ROLES_UPDATED
+  CONNECTOR_CREATED
+  CONNECTOR_ENROLLED
+  CONNECTOR_REVOKED
   SECRETS_EXPORTED
   CANARY_ACKNOWLEDGED
   CANARY_REMOVED
@@ -158,6 +166,7 @@ model User {
   issuedLeases       Lease[]                  @relation("LeaseCreatedBy")
   accessRequests     AccessRequest[]          @relation("AccessRequestedBy")
   reviewedRequests   AccessRequest[]          @relation("AccessReviewedBy")
+  firstApprovedRequests AccessRequest[]       @relation("AccessFirstApprovedBy")
   sentOrgInvites     OrgInvite[]              @relation("OrgInviteSentBy")
 }
 
@@ -216,6 +225,7 @@ model Organization {
   scimTokens     ScimToken[]
   serviceTokens  ServiceToken[]
   projects       Project[]
+  connectors     DatabaseConnector[]
   leases         Lease[]
   accessRequests AccessRequest[]
   webhooks       ProjectWebhook[]
@@ -303,12 +313,17 @@ model Project {
   organizationId String
   name           String
   description    String?
+  /// Workspace admin and owner user IDs allowed to approve break-glass requests.
+  emergencyApproverIds String[] @default([])
+  /// Production break-glass requests need two distinct eligible reviewers when enabled.
+  prodRequiresTwoApprovals Boolean @default(false)
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
   organization    Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   environments    Environment[]
   databaseTargets DatabaseTarget[]
+  connectors      DatabaseConnector[]
   leases          Lease[]
   serviceTokens   ServiceToken[]
   accessRequests  AccessRequest[]
@@ -424,10 +439,18 @@ model DatabaseTarget {
   drillLastOk        Boolean?
   /// Set while a drill runs, so two API instances never drill the same database at once.
   drillRunningSince  DateTime?
+  /// Set when leases on this database go through a connector in the customer's network.
+  /// The envelope then holds only a placeholder; the admin password stays with the connector.
+  connectorId        String?
+  /// The database's name in the connector's own config.
+  connectorDatabase  String?
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 
   project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  // NoAction is checked at the end of the statement, so a cascading project delete
+  // can remove both rows; deleting a connector that still has databases is refused.
+  connector DatabaseConnector? @relation(fields: [connectorId], references: [id], onDelete: NoAction)
   environment Environment? @relation(fields: [projectId, environmentName], references: [projectId, name], onDelete: NoAction, onUpdate: NoAction)
   leases  Lease[]
   roles   DatabaseTargetRole[]
@@ -435,6 +458,35 @@ model DatabaseTarget {
 
   @@unique([projectId, name])
   @@index([projectId, environmentName])
+}
+
+/// Runs inside a customer's network, connects out to AegisLease and manages leases
+/// on the databases in its own config. See docs/decisions/0002-connector-protocol.md.
+model DatabaseConnector {
+  id                  String    @id @default(uuid())
+  organizationId      String
+  projectId           String
+  name                String
+  /// sha256 of the one-time enrollment token. Cleared when the connector enrolls.
+  enrollmentTokenHash String?   @unique
+  enrollmentExpiresAt DateTime?
+  /// Raw Ed25519 public key, base64. The private key never leaves the connector.
+  publicKey           String?
+  enrolledAt          DateTime?
+  keyRotatedAt        DateTime?
+  lastSeenAt          DateTime?
+  version             String?
+  /// What the connector last advertised: [{ key, clientUrl }]. No credentials.
+  databases           Json      @default("[]")
+  createdByUserId     String?
+  revokedAt           DateTime?
+  createdAt           DateTime  @default(now())
+
+  organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  project      Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  targets      DatabaseTarget[]
+
+  @@unique([projectId, name])
 }
 
 /// An existing role on the customer database that a lease may be granted.
@@ -475,6 +527,8 @@ model Lease {
   /// Existing target role granted to the lease role, when one was requested.
   grantedRole              String?
   issuedTo                 String
+  /// The scoped proxy token's key=value labels, retained with the lease.
+  labels                   String[]    @default([])
   agentIdentityId          String?
   ttlSeconds               Int
   heartbeatIntervalSeconds Int?
@@ -515,6 +569,14 @@ model AccessRequest {
   reviewedAt           DateTime?
   /// Set when the reviewer approved for less time than requested.
   approvedTtlSeconds   Int?
+  /// The reviewer was named in the project policy when the approval was committed.
+  approvedByNamedApprover Boolean @default(false)
+  /// The first reviewer for a production request requiring two approvals.
+  firstApprovedByUserId String?
+  /// A recorded first approval remains part of the request even if the reviewer leaves.
+  firstApprovedAt       DateTime?
+  /// The maximum lease duration approved by the first reviewer, in seconds.
+  firstApprovedTtlSeconds Int?
   issuedLeaseId        String?
   /// When the requester collected the one-time credential.
   claimedAt            DateTime?
@@ -524,6 +586,7 @@ model AccessRequest {
   project      Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
   requestedBy  User         @relation("AccessRequestedBy", fields: [requestedByUserId], references: [id], onDelete: Cascade)
   reviewedBy   User?        @relation("AccessReviewedBy", fields: [reviewedByUserId], references: [id], onDelete: SetNull)
+  firstApprovedBy User?    @relation("AccessFirstApprovedBy", fields: [firstApprovedByUserId], references: [id], onDelete: SetNull)
 
   @@index([projectId, status])
   @@index([organizationId, status])
@@ -651,6 +714,8 @@ model AuditLog {
 
   @@index([organizationId, sequence])
   @@index([projectId, sequence])
+  // Finds a lease's latest entry of one kind without scanning the org's whole log.
+  @@index([targetId, action, sequence])
 }
 
 model BillingWebhookEvent {
