@@ -59,7 +59,7 @@ _(branch `account-access-hardening`)_
 ## Just-In-Time Break-Glass
 
 - **Access requests** with mandatory incident reason; admin review (approve/deny); approved credentials parked in Redis with matching TTL.
-- **Named emergency approvers** — each project can restrict approvals to named workspace admins or owners. An empty list uses the usual roles. Every request needs a different person to approve it. Policy changes and approvals by named reviewers appear in the audit log.
+- **Named emergency approvers** — each project can restrict approvals to named workspace admins or owners. Only owners change the list. An empty list uses the usual roles; with names on the list, every request needs a different person to approve it. Policy changes and approvals by named reviewers appear in the audit log.
 - **One-time atomic claim** — only the original requester can `POST …/claim`; Redis `GETDEL` guarantees single retrieval.
 
 ## Intrusion Detection

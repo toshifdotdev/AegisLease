@@ -11,8 +11,9 @@ it("restricts approvals to named reviewers while preserving denial permission", 
   expect(accessReviewPermissions("DEVELOPER", "former-admin", "requester", ["former-admin"])).toEqual({ canApprove: false, canDeny: false });
 });
 
-it("forbids self-approval with or without an assignment, including for owners", () => {
+it("keeps owner self-approval on an empty list and forbids self-approval once approvers are named", () => {
+  expect(accessReviewPermissions("OWNER", "owner", "owner", [])).toEqual({ canApprove: true, canDeny: true });
+  expect(accessReviewPermissions("ADMIN", "admin", "admin", [])).toEqual({ canApprove: false, canDeny: false });
   expect(accessReviewPermissions("OWNER", "owner", "owner", ["owner"])).toEqual({ canApprove: false, canDeny: true });
-  expect(accessReviewPermissions("OWNER", "owner", "owner", [])).toEqual({ canApprove: false, canDeny: true });
   expect(accessReviewPermissions("ADMIN", "admin", "admin", ["admin"])).toEqual({ canApprove: false, canDeny: false });
 });

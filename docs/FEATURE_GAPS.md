@@ -95,4 +95,4 @@ Set `--read-only` or `AEGIS_MCP_READ_ONLY=1` on the local MCP server. For hosted
 
 ## Named emergency approvers, as built
 
-Admins and owners may configure a list of eligible reviewers per project. A nonempty list limits approval of that project's break-glass requests to its named admins and owners. With an empty list, any admin or owner can approve someone else's request. Everyone, including owners, needs another person to approve their own request. The audit records list changes and approvals made under the named policy.
+Owners may configure a list of eligible reviewers per project; admins can see it. A nonempty list limits approval of that project's break-glass requests to its named admins and owners, and nobody approves their own request. With an empty list, the earlier rules apply: any admin or owner approves someone else's request, and an owner may approve their own. The audit records list changes and approvals made under the named policy.

@@ -87,7 +87,7 @@ function describe(i: InboxApiItem, isAdmin: boolean): AttentionItem {
         detail: `${i.canary.keyName}${i.canary.lastAttackerIp ? ` from ${i.canary.lastAttackerIp}` : ""}${i.canary.autoKillSwitch ? " · kill switch ran" : ""}` };
     case "access_request": {
       const r = i.request;
-      const canApprove = !i.mine && (i.canApprove ?? i.reviewable);
+      const canApprove = i.canApprove ?? i.reviewable;
       const canDeny = i.canDeny ?? i.reviewable;
       return { ...base, section: "jit", request: canApprove || canDeny ? { ...r, canApprove, canDeny } : undefined,
         title: i.mine ? "Your access request is waiting for review" : `${r.requestedBy?.name ?? "Someone"} is requesting access`,

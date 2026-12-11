@@ -10,25 +10,29 @@ const eligibleMembers = (organizationId: string) => ({
   user: { deactivatedAt: null },
 }) satisfies Prisma.OrgMemberWhereInput;
 
-async function authorizeSettings(principal: AuthenticatedPrincipal, projectId: string) {
+// Admins can see the list. Only owners change it: an admin who could edit it
+// could add themselves and approve, which would make the list meaningless.
+const EDIT_ROLE = "OWNER";
+
+async function authorizeSettings(principal: AuthenticatedPrincipal, projectId: string, minimumRole: "ADMIN" | typeof EDIT_ROLE) {
   const project = await prisma.project.findUnique({ where: { id: projectId } });
   if (!project) throw new HttpError(404, "Project not found", "NOT_FOUND");
-  await assertOrgRole(principal, project.organizationId, "ADMIN");
-  return project;
+  const { membership } = await assertOrgRole(principal, project.organizationId, minimumRole);
+  return { project, membership };
 }
 
 export async function getEmergencyApprovers(principal: AuthenticatedPrincipal, projectId: string) {
-  const project = await authorizeSettings(principal, projectId);
+  const { project, membership } = await authorizeSettings(principal, projectId, "ADMIN");
   const candidates = await prisma.orgMember.findMany({
     where: eligibleMembers(project.organizationId),
     select: { role: true, user: { select: { id: true, name: true, email: true } } },
     orderBy: { user: { email: "asc" } },
   });
-  return { approverIds: project.emergencyApproverIds, candidates };
+  return { approverIds: project.emergencyApproverIds, candidates, canEdit: membership.role === EDIT_ROLE };
 }
 
 export async function updateEmergencyApprovers(principal: AuthenticatedPrincipal, projectId: string, approverIds: string[]) {
-  const project = await authorizeSettings(principal, projectId);
+  const { project } = await authorizeSettings(principal, projectId, EDIT_ROLE);
   const next = [...approverIds].sort();
   return prisma.$transaction(async (tx) => {
     // Approvals take a shared lock on this row for the entire decision.
@@ -36,7 +40,7 @@ export async function updateEmergencyApprovers(principal: AuthenticatedPrincipal
       SELECT "emergencyApproverIds" FROM "Project" WHERE id = ${projectId} FOR NO KEY UPDATE
     `;
     if (!policy) throw new HttpError(404, "Project not found", "NOT_FOUND");
-    await assertOrgRole(principal, project.organizationId, "ADMIN", tx);
+    await assertOrgRole(principal, project.organizationId, EDIT_ROLE, tx);
     const eligible = await tx.orgMember.count({
       where: { ...eligibleMembers(project.organizationId), userId: { in: next } },
     });

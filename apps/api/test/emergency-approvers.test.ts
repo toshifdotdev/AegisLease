@@ -63,16 +63,19 @@ describe("Named emergency approvers", () => {
     await prisma.$disconnect();
   });
 
-  it("restricts configuration to admins and records the previous and new list", async () => {
+  it("lets admins read and only owners change the list, and records the previous and new list", async () => {
     await request(app).get(settings()).set(developer.auth).expect(403);
     await save(developer, [admin.id]).expect(403);
     await save(outsider, [outsider.id]).expect(403);
+    // An admin who could edit the list could name themselves and approve.
+    await save(admin, [admin.id]).expect(403);
+    expect((await request(app).get(settings()).set(admin.auth).expect(200)).body).toMatchObject({ approverIds: [], canEdit: false });
     await save(owner, [outsider.id]).expect(400);
     await save(owner, [developer.id]).expect(400);
     await save(owner, [admin.id, admin.id]).expect(400);
-    await save(admin, [admin.id]).expect(200);
+    await save(owner, [admin.id]).expect(200);
     const listed = await request(app).get(settings()).set(owner.auth).expect(200);
-    expect(listed.body.approverIds).toEqual([admin.id]);
+    expect(listed.body).toMatchObject({ approverIds: [admin.id], canEdit: true });
     expect(listed.body.candidates.map((candidate: { user: { id: string } }) => candidate.user.id).sort()).toEqual([admin.id, owner.id].sort());
     const entry = await prisma.auditLog.findFirstOrThrow({ where: { projectId, action: "EMERGENCY_APPROVERS_UPDATED" } });
     expect(entry.metadata).toEqual({ previousApproverIds: [], approverIds: [admin.id] });
@@ -99,15 +102,18 @@ describe("Named emergency approvers", () => {
     expect(other.body.approvedByNamedApprover).toBe(false);
   });
 
-  it("forbids self-approval for named owners and admins and on an empty list", async () => {
+  it("forbids self-approval once approvers are named and keeps today's rules on an empty list", async () => {
     await save(owner, [owner.id, admin.id]).expect(200);
     for (const who of [owner, admin]) {
       const result = await review(who, await ask(who)).expect(403);
       expect(result.body.error).toBe("SELF_APPROVAL_FORBIDDEN");
     }
     await save(owner, []).expect(200);
-    const result = await review(owner, await ask(owner)).expect(403);
-    expect(result.body.error).toBe("SELF_APPROVAL_FORBIDDEN");
+    const adminSelf = await review(admin, await ask(admin)).expect(403);
+    expect(adminSelf.body.error).toBe("SELF_APPROVAL_FORBIDDEN");
+    // With nobody named, an owner may still approve their own request, as before.
+    const ownerSelf = await review(owner, await ask(owner)).expect(200);
+    expect(ownerSelf.body.approvedByNamedApprover).toBe(false);
     const fallback = await review(owner, await ask(developer)).expect(200);
     expect(fallback.body.approvedByNamedApprover).toBe(false);
   });

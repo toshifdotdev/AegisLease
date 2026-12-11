@@ -102,7 +102,8 @@ export function AccessRequestsPage() {
               <tbody>
                 {shown.map((r) => {
                   const mine = r.requestedBy.id === profile.id;
-                  const canApprove = r.status === "PENDING" && !mine && (r.canApprove ?? canManage);
+                  // The server decides; the fallback mirrors its rule for an API without these fields.
+                  const canApprove = r.status === "PENDING" && (r.canApprove ?? (canManage && (!mine || owner)));
                   const canDeny = r.status === "PENDING" && (r.canDeny ?? (canManage && (!mine || owner)));
                   const claimable = r.status === "APPROVED" && mine && !r.claimedAt && !!r.issuedLeaseId && liveLeases.has(r.issuedLeaseId);
                   const granted = r.approvedTtlSeconds ?? r.requestedTtlSeconds;
@@ -128,7 +129,7 @@ export function AccessRequestsPage() {
                       <td className={`${td} whitespace-nowrap text-right`}>
                         {(canApprove || canDeny) && <ReviewControls layout="inline" requestId={r.id} requestedTtlSeconds={r.requestedTtlSeconds} canApprove={canApprove} canDeny={canDeny} />}
                         {claimable && <ClaimButton requestId={r.id} onClaimed={setCredential} />}
-                        {r.status === "PENDING" && mine && <span className="text-xs text-console-ink-3">Someone else must approve</span>}
+                        {r.status === "PENDING" && mine && !canApprove && <span className="text-xs text-console-ink-3">Someone else must approve</span>}
                       </td>
                     </tr>
                   );
