@@ -16,7 +16,7 @@ const db = vi.hoisted(() => ({
   projectWebhook: { create: vi.fn(), update: vi.fn() },
   webhookDelivery: { findUnique: vi.fn(), update: vi.fn() },
 }));
-const redis = vi.hoisted(() => ({ getdel: vi.fn(), eval: vi.fn() }));
+const redis = vi.hoisted(() => ({ getdel: vi.fn(), eval: vi.fn(), hmget: vi.fn(async () => [null, null]) }));
 const resolveEnvelopeKek = vi.hoisted(() => vi.fn());
 vi.mock("../src/config/prisma", () => ({ prisma: db }));
 vi.mock("../src/config/redis", () => ({ redis }));
