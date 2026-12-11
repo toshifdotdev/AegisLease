@@ -440,9 +440,9 @@ const routes: Array<[string, RegExp, unknown]> = [
 export interface ApiCall { method: string; path: string; body: unknown }
 
 /** Mocks the API. Returns the list of non-GET calls so tests can assert on them. */
-export async function mockApi(page: Page, { signedIn, probing = false, readyToClaim = false, twoFactor = true, plan = "subscribed", emergencyApprovers = false, productionReview, reviewLink, expiring = false, history = false }: {
+export async function mockApi(page: Page, { signedIn, probing = false, readyToClaim = false, twoFactor = true, plan = "subscribed", emergencyApprovers = false, productionReview, reviewLink, expiring = false, history = false, forecast = false }: {
   signedIn: boolean; probing?: boolean; readyToClaim?: boolean; twoFactor?: boolean; plan?: "subscribed" | "free";
-  emergencyApprovers?: boolean; productionReview?: "waiting" | "partial"; reviewLink?: "pending" | "approved"; expiring?: boolean; history?: boolean;
+  emergencyApprovers?: boolean; productionReview?: "waiting" | "partial"; reviewLink?: "pending" | "approved"; expiring?: boolean; history?: boolean; forecast?: boolean;
 }) {
   // Checkout and the billing portal live on the payment provider; answer them here so tests stay offline.
   await page.route("https://billing.example.test/**", (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<title>Payment provider</title>" }));
@@ -450,6 +450,7 @@ export async function mockApi(page: Page, { signedIn, probing = false, readyToCl
   if (probing) inbox.items = [...inbox.items, { id: "probing:lse_pxy771", kind: "proxy_probing", severity: "warning", at: null,
     lease: { id: "lse_pxy771", issuedTo: "agent:support-triage" } }];
   const calls: ApiCall[] = [];
+  let usageReads = 0;
   let authenticated = signedIn;
   let linkedStatus = reviewLink === "approved" ? "APPROVED" : "PENDING";
   let approverIds = emergencyApprovers ? [amara.id] : [];
@@ -499,6 +500,13 @@ export async function mockApi(page: Page, { signedIn, probing = false, readyToCl
       return route.fulfill({ status: 200, headers: cors, json: { ...profile, twoFactorEnabled: false, recoveryCodesLeft: null } });
     }
     if (method !== "GET") calls.push({ method, path: pathname, body: req.postDataJSON() });
+    if (forecast && method === "GET" && /^\/api\/projects\/[^/]+\/agent-usage$/.test(pathname)) {
+      const first = usageReads++ === 0;
+      const agents = agentUsage.agents.map((agent) => ({
+        ...agent, leases: agent.leases.map((entry) => ({ ...entry, spentUsd: first ? 2.92 : entry.spentUsd })),
+      }));
+      return route.fulfill({ status: 200, headers: cors, json: { generatedAt: first ? at(-60) : at(0), agents } });
+    }
     if (expiring && method === "POST" && pathname === "/api/leases/lse_b91e04/renew") {
       const extended = projectLeases.find((entry) => entry.id === "lse_b91e04");
       if (extended) extended.expiresAt = at(2000);

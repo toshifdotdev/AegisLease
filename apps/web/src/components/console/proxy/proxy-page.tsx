@@ -16,6 +16,8 @@ import { EnvDot, fieldClass, Holder, Segmented, Tag } from "../ui";
 import { useProjectLeases } from "../use-attention";
 import { CreateProxyDialog } from "./create-proxy-dialog";
 import { denialBreakdown, denialLabel } from "./denials";
+import { forecastCap, type SpendSample } from "./spend-forecast";
+import { useSpendSamples } from "./use-spend-forecast";
 
 type Tab = "tokens" | "agents" | "connect";
 const th = "px-4 py-2.5 text-left text-xs font-medium text-console-ink-3";
@@ -36,6 +38,7 @@ export function ProxyPage() {
     queryFn: () => apiFetch<AgentUsageReport>(`/api/projects/${pid}/agent-usage`),
   });
   const now = useServerNow();
+  const samples = useSpendSamples(pid, usage.data);
   const [tab, setTab] = useState<Tab>("tokens");
   const [creating, setCreating] = useState(false);
   const [registering, setRegistering] = useState(false);
@@ -112,7 +115,7 @@ export function ProxyPage() {
               <p className="text-console-ink-3">No live tokens match this label.</p>
               <Button size="sm" variant="secondary" onPress={() => setLabelFilter("")}>Clear filter</Button>
             </div>
-          ) : <TokenTable tokens={matchingTokens} usage={usageByLease} now={now} />}
+          ) : <TokenTable tokens={matchingTokens} usage={usageByLease} samples={samples} now={now} />}
         </section>
       )}
       {tab === "agents" && <AgentsTable agents={agents.data ?? []} usage={usage.data} loading={agents.isLoading} now={now} />}
@@ -158,7 +161,11 @@ function SpendMeter({ u, cap }: { u: LeaseUsage; cap: number }) {
   );
 }
 
-function TokenTable({ tokens, usage, now }: { tokens: LeaseRecord[]; usage: Map<string, LeaseUsage>; now: number }) {
+const forecastTime = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+
+function TokenTable({ tokens, usage, samples, now }: {
+  tokens: LeaseRecord[]; usage: Map<string, LeaseUsage>; samples: Map<string, SpendSample[]>; now: number;
+}) {
   const { notify, activeProject } = useConsole();
   const queryClient = useQueryClient();
   const [confirming, setConfirming] = useState<string | null>(null);
@@ -189,6 +196,8 @@ function TokenTable({ tokens, usage, now }: { tokens: LeaseRecord[]; usage: Map<
         <tbody>
           {tokens.map((l) => {
             const u = usage.get(l.id);
+            const capAt = u?.spendCapUsd ? forecastCap(samples.get(l.id) ?? [], u.spendCapUsd, Date.parse(l.expiresAt), now) : null;
+            const forecast = capAt !== null ? `Cap around ${forecastTime.format(capAt)} UTC at this rate` : null;
             return (
               <tr key={l.id} className="border-b border-console-line last:border-b-0 hover:bg-white/[0.025]">
                 <td className={td}>
@@ -208,6 +217,7 @@ function TokenTable({ tokens, usage, now }: { tokens: LeaseRecord[]; usage: Map<
                       <Tag tone="warn">{u.denials.total} refused{u.denials.lastCode ? ` · last: ${denialLabel(u.denials.lastCode)}` : ""}</Tag>
                     </div>
                   )}
+                  {forecast && <p className="mt-1.5 max-w-52 pl-[38px] text-xs text-console-ink-2 md:hidden">{forecast}</p>}
                 </td>
                 <td className={td}>
                   {u?.maxRequests ? <Meter used={u.usedRequests ?? 0} max={u.maxRequests} label={`${u.usedRequests ?? 0} of ${u.maxRequests}`} /> : <span className="text-console-ink-3">—</span>}
@@ -215,6 +225,7 @@ function TokenTable({ tokens, usage, now }: { tokens: LeaseRecord[]; usage: Map<
                 <td className={`${td} hidden md:table-cell`}>
                   {u?.spendCapUsd ? <SpendMeter u={u} cap={u.spendCapUsd} />
                     : <span className="text-console-ink-3">{u?.spentUsd ? `$${u.spentUsd.toFixed(2)} · no cap` : "No cap set"}</span>}
+                  {forecast && <p className="mt-1 max-w-48 text-xs text-console-ink-2">{forecast}</p>}
                 </td>
                 <td className={`${td} tabular-nums text-console-ink-2`}>{formatDuration(secondsLeft(l, now))}</td>
                 <td className={`${td} whitespace-nowrap text-right`}>

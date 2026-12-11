@@ -93,7 +93,7 @@ The full list of gaps and opportunities, with status, is in [FEATURE_GAPS.md](FE
 - **Lease horizon** on every database (built in Phase 2). The Inbox shows the viewer's grants with five minutes left and offers extension for eligible PostgreSQL leases.
 - **Blast-radius preview** before any destructive action, not only the kill switch.
 - **Access history per database:** the Databases cards show a 24-hour strip using issued lease timestamps and any recorded cleanup confirmation. Focus, hover or tap to see the holder and times.
-- **Spend forecast for AI agents**, for example "reaches its cap around 14:20 at the current rate".
+- **Spend forecast for AI agents** uses recent settled spend samples and displays an estimated cap time when the observations support it.
 - **Approve from Slack or email** with the same shorter-duration option (needs backend work).
 
 The AI proxy token row shows the refusal count and last policy rule. More than 20 refusals on one token in ten minutes raises an Inbox warning.

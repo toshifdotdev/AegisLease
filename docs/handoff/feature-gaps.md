@@ -78,4 +78,10 @@ The reviewer reported feature 6 green in [CI run 48818826430](https://github.com
 
 - Each Databases card shows lease intervals clipped to the last 24 hours, with keyboard, pointer and touch access to holder and timestamps. An unconfirmed cleanup remains marked through the present. The strip describes lease records and cleanup evidence.
 - The console reuses the project lease response. A note appears when it reaches the existing 200-record page limit. No API changes. Preview folder `design-previews/access-history/`.
+- Local verification passed workspace typecheck, 52 API unit tests, 2 console unit tests and 57 mocked Playwright checks.
+
+## Phase 5 — Proxy spend forecast
+
+- Capped tokens display an estimated UTC cap time from recent settled spend samples in the existing usage polling. It starts after a sufficient observation window and clears on stale data, a counter reset, insufficient spend, or a projected cap after the token expires. Samples are local to the open console. The proxy's enforced budget is independent of the estimate.
+- The forecast appears by Spend on desktop and below the token holder on phones. No API changes. Preview folder `design-previews/spend-forecast/`.
 - **Review follow-up.** A first approval now counts only while its reviewer is still an active admin or owner and, when people are named, still on the list. Otherwise `jit.service.ts` clears it and the current approval becomes the first one; the audit entry carries `replacedFirstApproverId`. Saving the policy returns 400 `TOO_FEW_EMERGENCY_APPROVERS` when two approvals are on but fewer than two people could give them (one named approver, or an empty list in a workspace with a single admin or owner), because production requests could never be approved. The dialog shows the same rule before saving.
