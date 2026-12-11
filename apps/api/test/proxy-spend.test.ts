@@ -116,6 +116,63 @@ describe("Spend caps metered on real token usage", () => {
     expect(JSON.stringify(events)).not.toContain("sk-test-spend");
   });
 
+  it("counts refusals atomically, batches audits per code and warns at 21 in ten minutes", async () => {
+    const policy = { allowedMethods: ["POST"], allowedPathPrefixes: ["/v1"], blockedPathPrefixes: ["/v1/token"] };
+    const lease = await issue(policy);
+    const key = (await redis.get(`aegis:proxy:lease-index:${lease.leaseId}`))!;
+    const inbox = async () => {
+      const result = await request(app).get(`/api/projects/${projectId}/inbox`).set("Authorization", `Bearer ${token}`).expect(200);
+      return result.body.items.find((item: { id: string }) => item.id === `probing:${lease.leaseId}`);
+    };
+    const denied = () => call(lease.proxyToken, "/v1/token", {}).expect(403);
+    await Promise.all(Array.from({ length: 20 }, denied));
+    expect(await inbox()).toBeUndefined();
+    await call(lease.proxyToken, "/outside", {}).expect(403);
+    expect(await inbox()).toMatchObject({ kind: "proxy_probing", severity: "warning" });
+    // Simulate the next audit interval without sleeping.
+    await redis.del(key + ":audit:PROXY_PATH_BLOCKED");
+    await denied();
+    const u = await usage(lease.leaseId);
+    expect(u.denials).toEqual({ total: 22, lastCode: "PROXY_PATH_BLOCKED",
+      byCode: { PROXY_PATH_BLOCKED: 21, PROXY_PATH_FORBIDDEN: 1 } });
+    expect(u.remainingRequests).toBe(100);
+    const logs = await prisma.auditLog.findMany({
+      where: { targetId: lease.leaseId, action: "PROXY_REQUEST_DENIED" }, orderBy: { sequence: "asc" },
+    });
+    expect(logs.map((entry) => entry.metadata)).toEqual([
+      { code: "PROXY_PATH_BLOCKED", count: 1, totalForCode: 1 }, { code: "PROXY_PATH_FORBIDDEN", count: 1, totalForCode: 1 },
+      { code: "PROXY_PATH_BLOCKED", count: 20, totalForCode: 21 },
+    ]);
+    await redis.zadd(`aegis:proxy:probing:${projectId}`, Date.now() - 1, lease.leaseId);
+    expect(await inbox()).toBeUndefined();
+    // Move the burst outside the rolling window. One fresh refusal cannot
+    // reactivate the warning just because the lifetime total still exceeds 20.
+    await redis.del(key + ":refusals");
+    await redis.lpush(key + ":refusals", ...Array<string>(20).fill(String(Date.now() - 601_000)));
+    await denied();
+    expect(await inbox()).toBeUndefined();
+  });
+
+  it("attributes method, rate, quota, expired and revoked denials to the right lease", async () => {
+    const lease = await issue({ allowedMethods: ["POST"], maxRequestsPerMinute: 1, maxRequests: 1 });
+    const key = (await redis.get(`aegis:proxy:lease-index:${lease.leaseId}`))!;
+    await request(app).get("/api/proxy/v1/models").set("X-Aegis-Proxy-Token", lease.proxyToken).expect(403);
+    await call(lease.proxyToken, "/v1/search", {}).expect(200);
+    // Seed the rate bucket to make this independent of the wall-clock minute boundary.
+    const minute = Math.floor(Date.now() / 60000);
+    for (const bucket of [minute, minute + 1]) await redis.set(`${key}:rpm:${bucket}`, "1", "EX", 65);
+    await call(lease.proxyToken, "/v1/search", {}).expect(429);
+    await redis.hset(key, "maxRpm", "0");
+    await call(lease.proxyToken, "/v1/search", {}).expect(429);
+    await redis.hset(key, "expiresAtMs", String(Date.now() - 1));
+    await redis.set(`aegis:revoked:lease:${lease.leaseId}`, String(Date.now()), "EX", 60);
+    await call(lease.proxyToken, "/v1/search", {}).expect(403);
+    await redis.set(`aegis:revoked:lease:${lease.leaseId}`, "1", "EX", 60);
+    await call(lease.proxyToken, "/v1/search", {}).expect(403);
+    expect((await usage(lease.leaseId)).denials).toEqual({ total: 5, lastCode: "LEASE_REVOKED",
+      byCode: { PROXY_METHOD_FORBIDDEN: 1, PROXY_RATE_LIMITED: 1, QUOTA_EXHAUSTED: 1, LEASE_EXPIRED: 1, LEASE_REVOKED: 1 } });
+  });
+
   it("charges what the provider reports, priced by model", async () => {
     const lease = await issue({ spendCapUsd: 5 });
     expect(lease.spend).toMatchObject({ meter: "tokens", spendCapUsd: 5, maxCostPerCallUsd: 1 });
@@ -150,6 +207,7 @@ describe("Spend caps metered on real token usage", () => {
     const before = upstreamCalls;
     const res = await call(lease.proxyToken, "/v1/chat/completions", { model: "gpt-4o", max_tokens: 100_000 }).expect(429);
     expect(res.body.error).toBe("PROXY_CALL_COST_LIMIT");
+    expect((await usage(lease.leaseId)).denials.byCode.PROXY_CALL_COST_LIMIT).toBe(1);
     expect(res.body.message).toMatch(/up to \$1\.0\d.*per-call limit of \$0\.50/);
     expect(upstreamCalls).toBe(before);
   });
@@ -187,6 +245,7 @@ describe("Spend caps metered on real token usage", () => {
     await call(lease.proxyToken, "/v1/search", { q: "b" }).expect(200);
     const blocked = await call(lease.proxyToken, "/v1/search", { q: "c" }).expect(429);
     expect(blocked.body.error).toBe("SPEND_CAP_EXCEEDED");
+    expect((await usage(lease.leaseId)).denials.byCode.SPEND_CAP_EXCEEDED).toBe(1);
     expect((await usage(lease.leaseId)).spentUsd).toBeCloseTo(0.02, 8);
   });
 });

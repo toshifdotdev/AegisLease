@@ -163,6 +163,12 @@ export const AccessRequestStatusSchema = z.enum([
 ]);
 export type AccessRequestStatus = z.infer<typeof AccessRequestStatusSchema>;
 
+export const ProxyDenialCodeSchema = z.enum([
+  "PROXY_PATH_BLOCKED", "PROXY_PATH_FORBIDDEN", "PROXY_METHOD_FORBIDDEN", "PROXY_RATE_LIMITED",
+  "QUOTA_EXHAUSTED", "SPEND_CAP_EXCEEDED", "PROXY_CALL_COST_LIMIT", "LEASE_EXPIRED", "LEASE_REVOKED",
+]);
+export type ProxyDenialCode = z.infer<typeof ProxyDenialCodeSchema>;
+
 export const AuditActionSchema = z.enum([
   "ORG_CREATED",
   "MEMBER_ADDED",
@@ -219,6 +225,7 @@ export const AuditActionSchema = z.enum([
   "SCIM_USER_UPDATED",
   "SCIM_USER_DEACTIVATED",
   "BILLING_SUBSCRIPTION_UPDATED",
+  "PROXY_REQUEST_DENIED",
   "PROXY_SECRET_ECHO",
   "LEASE_QUERY_EXECUTED",
   "DB_TARGET_ROLES_UPDATED",

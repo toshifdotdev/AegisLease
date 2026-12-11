@@ -15,6 +15,7 @@ export const CATEGORY_LABEL: Record<AuditCategory, string> = {
 /** Which group each action is filtered under. */
 export const CATEGORY: Record<AuditAction, AuditCategory> = {
   LEASE_ISSUED: "access", LEASE_RENEWED: "access", LEASE_EXPIRED: "access", LEASE_REVOKED: "access",
+  PROXY_REQUEST_DENIED: "security",
   PROXY_SECRET_ECHO: "security",
   LEASE_QUERY_EXECUTED: "access", SANDBOX_QUERY_EXECUTED: "access", KILL_SWITCH_TRIGGERED: "access",
   ACCESS_REQUEST_CREATED: "access", ACCESS_REQUEST_APPROVED: "access", ACCESS_REQUEST_DENIED: "access",
@@ -78,6 +79,7 @@ export function describe(e: Pick<AuditEntry, "action" | "metadata" | "targetId">
     case "LEASE_RENEWED": return `Extended ${str(m.pgRoleName) ?? "a lease"}${n("newRemainingSeconds") ? `, ${formatLength(n("newRemainingSeconds")!)} left` : ""}`;
     case "LEASE_EXPIRED": return "A lease ran out and was removed";
     case "LEASE_REVOKED": return `Revoked a lease${str(m.reason) ? `: ${reasonLabel(String(m.reason))}` : ""}`;
+    case "PROXY_REQUEST_DENIED": return `The proxy refused ${n("count") ?? 1} request${n("count") === 1 ? "" : "s"} (${str(m.code) ?? "policy"}).`;
     case "PROXY_SECRET_ECHO": return "Removed the proxy's key from an upstream response";
     case "LEASE_QUERY_EXECUTED": return `Ran a query${m.ok === false ? " that failed" : ""}${str(m.grantedRole) ? ` as ${m.grantedRole}` : ""}`;
     case "SANDBOX_QUERY_EXECUTED": return "Ran a query in the sandbox";

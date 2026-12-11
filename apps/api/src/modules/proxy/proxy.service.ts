@@ -1,3 +1,4 @@
+import { denialSummary, DENIAL_WINDOW_SECONDS, PROBING_THRESHOLD } from "./proxy-denials";
 import crypto from "node:crypto";
 import { Readable } from "node:stream";
 import { buffer } from "node:stream/consumers";
@@ -9,7 +10,7 @@ import { prisma } from "../../config/prisma";
 import { redis, registerActiveLeaseInRedis } from "../../config/redis";
 import { HttpError } from "../../utils/http-error";
 import { requireApprovedHttpDestination, requestApprovedHttpDestination } from "../../utils/http-egress";
-import { recordAuditEvent } from "../audit/audit.service";
+import { recordAuditEvent, recordProxyDenialAudit } from "../audit/audit.service";
 import {
   assertOrgRole,
   assertServiceTokenScope,
@@ -76,20 +77,48 @@ if redis.call("EXISTS", proxyKey) == 0 then
 end
 
 local leaseId = redis.call("HGET", proxyKey, "leaseId")
-if leaseId and redis.call("EXISTS", revokedPrefix .. leaseId) == 1 then
-  return { -2, "LEASE_REVOKED" }
+-- Keep just the newest 21 timestamps: the oldest of those determines exactly
+-- when the ten-minute warning expires, even when many requests arrive at once.
+local function refuse(number, label, publicCode, amount, limit)
+  local count = redis.call("HINCRBY", proxyKey, "denied:" .. publicCode, 1)
+  redis.call("HSET", proxyKey, "lastDenial", publicCode)
+  local recent = proxyKey .. ":refusals"
+  -- Concurrent API workers may submit requests out of timestamp order.
+  local clock = redis.call("TIME")
+  local refusedAt = tonumber(clock[1]) * 1000 + math.floor(tonumber(clock[2]) / 1000)
+  redis.call("LPUSH", recent, refusedAt)
+  redis.call("LTRIM", recent, 0, ${PROBING_THRESHOLD - 1})
+  redis.call("EXPIRE", recent, ${DENIAL_WINDOW_SECONDS})
+  local oldest = redis.call("LINDEX", recent, ${PROBING_THRESHOLD - 1})
+  local project = redis.call("HGET", proxyKey, "projectId")
+  if oldest and project and tonumber(oldest) + ${DENIAL_WINDOW_SECONDS * 1000} > refusedAt then
+    local alerts = "aegis:proxy:probing:" .. project
+    redis.call("ZREMRANGEBYSCORE", alerts, "-inf", refusedAt)
+    redis.call("ZADD", alerts, tonumber(oldest) + ${DENIAL_WINDOW_SECONDS * 1000}, leaseId)
+    redis.call("EXPIRE", alerts, ${DENIAL_WINDOW_SECONDS})
+  end
+  local report = redis.call("SET", proxyKey .. ":audit:" .. publicCode, "1", "EX", 60, "NX")
+  return {number, label, amount or "", limit or "", publicCode, project, leaseId,
+          tostring(report and count or 0), redis.call("HGET", proxyKey, "organizationId")}
 end
 
 local expiresAtMs = tonumber(redis.call("HGET", proxyKey, "expiresAtMs") or "0")
+-- The reaper also writes a revocation marker on normal expiry. An earlier
+-- explicit revocation remains the cause; a later cleanup is still expiry.
+local revokedAt = leaseId and redis.call("GET", revokedPrefix .. leaseId)
+if revokedAt and (nowMs < expiresAtMs or (tonumber(revokedAt) or 0) < expiresAtMs) then
+  return refuse(-2, "LEASE_REVOKED", "LEASE_REVOKED")
+end
+
 if nowMs >= expiresAtMs then
-  return { -3, "LEASE_EXPIRED" }
+  return refuse(-3, "LEASE_EXPIRED", "LEASE_EXPIRED")
 end
 
 -- Check HTTP Method allowlist (comma-wrapped e.g. ",GET,POST,")
 local allowedMethods = redis.call("HGET", proxyKey, "allowedMethods") or ""
 if allowedMethods ~= "" then
   if string.find(allowedMethods, "," .. reqMethod .. ",", 1, true) == nil then
-    return { -5, "METHOD_FORBIDDEN" }
+    return refuse(-5, "METHOD_FORBIDDEN", "PROXY_METHOD_FORBIDDEN")
   end
 end
 
@@ -98,7 +127,7 @@ local blocked = redis.call("HGET", proxyKey, "blockedPrefixes") or ""
 local lowerPath = string.lower(reqPath)
 for prefix in string.gmatch(blocked, "[^\\n]+") do
   if string.sub(lowerPath, 1, string.len(prefix)) == prefix then
-    return { -10, "PATH_BLOCKED" }
+    return refuse(-10, "PATH_BLOCKED", "PROXY_PATH_BLOCKED")
   end
 end
 
@@ -113,7 +142,7 @@ if allowedPrefixes ~= "/" then
     end
   end
   if not matched then
-    return { -6, "PATH_FORBIDDEN" }
+    return refuse(-6, "PATH_FORBIDDEN", "PROXY_PATH_FORBIDDEN")
   end
 end
 
@@ -124,7 +153,7 @@ if maxRpm and maxRpm > 0 then
   local rpmKey = proxyKey .. ":rpm:" .. tostring(minuteBucket)
   local currentRpm = tonumber(redis.call("GET", rpmKey) or "0")
   if currentRpm >= maxRpm then
-    return { -7, "RATE_LIMITED" }
+    return refuse(-7, "RATE_LIMITED", "PROXY_RATE_LIMITED")
   end
   local nextRpm = redis.call("INCR", rpmKey)
   if nextRpm == 1 then
@@ -142,7 +171,7 @@ if costMicro > 0 then
   hold = costMicro
 elseif worstMicro >= 0 then
   if maxCallMicro > 0 and worstMicro > maxCallMicro then
-    return { -9, "CALL_COST_LIMIT", tostring(worstMicro), tostring(maxCallMicro) }
+    return refuse(-9, "CALL_COST_LIMIT", "PROXY_CALL_COST_LIMIT", tostring(worstMicro), tostring(maxCallMicro))
   end
   hold = worstMicro
 else
@@ -157,12 +186,12 @@ end
 local spent = tonumber(spentRaw)
 local reserved = tonumber(redis.call("HGET", proxyKey, "reservedMicroUsd") or "0")
 if capMicro > 0 and spent + reserved + hold > capMicro then
-  return { -8, "SPEND_CAP_EXCEEDED", tostring(spent), tostring(reserved) }
+  return refuse(-8, "SPEND_CAP_EXCEEDED", "SPEND_CAP_EXCEEDED", tostring(spent), tostring(reserved))
 end
 
 local remaining = tonumber(redis.call("HGET", proxyKey, "remainingRequests") or "0")
 if remaining <= 0 then
-  return { -4, "QUOTA_EXHAUSTED" }
+  return refuse(-4, "QUOTA_EXHAUSTED", "QUOTA_EXHAUSTED")
 end
 
 local after = redis.call("HINCRBY", proxyKey, "remainingRequests", -1)
@@ -383,13 +412,13 @@ export async function issueScopedProxyLease(
       allowedPrefixes: normalizedPrefixes.join("\n"),
       expiresAtMs: String(expiresAt.getTime()),
     })
-    .expire(proxyRedisKey, effectiveTtlSeconds)
+    .expire(proxyRedisKey, effectiveTtlSeconds + DENIAL_WINDOW_SECONDS)
     .exec();
 
   // Reverse index so usage/dead-man tooling can find the proxy hash by leaseId.
   await redis
     .multi()
-    .set(`aegis:proxy:lease-index:${lease.id}`, proxyRedisKey, "EX", effectiveTtlSeconds)
+    .set(`aegis:proxy:lease-index:${lease.id}`, proxyRedisKey, "EX", effectiveTtlSeconds + DENIAL_WINDOW_SECONDS)
     .hset(proxyRedisKey, {
       issuedTo,
       meter: spend.meter,
@@ -477,6 +506,7 @@ export interface ScopedProxyUsage {
   outputTokens: number;
   /** Calls whose cost couldn't be read and were charged their full reservation. */
   unmeteredCalls: number;
+  denials: ReturnType<typeof denialSummary>;
   secretEcho: boolean;
 }
 
@@ -508,6 +538,7 @@ export async function getScopedProxyUsage(leaseId: string): Promise<ScopedProxyU
     reservedUsd: num("reservedMicroUsd") / 1_000_000,
     inputTokens: num("inputTokens"),
     outputTokens: num("outputTokens"),
+    denials: denialSummary(fields),
     secretEcho: fields.secretEcho === "1",
     unmeteredCalls: num("unmeteredCalls"),
   };
@@ -580,6 +611,17 @@ export async function consumeAndForwardScopedProxy(params: {
   if (statusLabel === "NOT_FOUND") {
     throw new HttpError(401, "Invalid or expired scoped proxy token", "PROXY_TOKEN_INVALID");
   }
+  if (codeOrRemaining < 0) {
+    // Refusals return policy information only, never a path, query or credential.
+    const [, , , , code, projectId, deniedLeaseId, auditTotal, organizationId] = luaResult;
+    if (code && projectId && deniedLeaseId && organizationId && Number(auditTotal) > 0) {
+      try {
+        await recordProxyDenialAudit(organizationId, projectId, deniedLeaseId, code, Number(auditTotal));
+      } catch {
+        log("warn", "Proxy denial audit could not be recorded", { leaseId: deniedLeaseId, code });
+      }
+    }
+  }
   if (statusLabel === "LEASE_REVOKED") {
     throw new HttpError(403, "This scoped proxy lease has been revoked", "LEASE_REVOKED");
   }
@@ -599,7 +641,7 @@ export async function consumeAndForwardScopedProxy(params: {
   if (statusLabel === "PATH_FORBIDDEN") {
     throw new HttpError(
       403,
-      `Path "${normalizedSubPath}" is outside this proxy token's allowed path prefixes`,
+      "The requested path is outside this token's allowed prefixes",
       "PROXY_PATH_FORBIDDEN"
     );
   }

@@ -245,6 +245,17 @@ test("access requests page reviews inline and hands over an approved credential"
   await expect(table.getByRole("row").filter({ hasText: "migration lock" })).toContainText("Use the runbook job instead");
 });
 
+test("a refused token shows the last rule and its probing warning opens the token page", async ({ page }) => {
+  await mockApi(page, { signedIn: true, probing: true });
+  await page.goto("/dashboard/ai-proxy");
+  await expect(page.getByText("23 refused · last: path blocked")).toBeVisible();
+  await page.getByRole("button", { name: /^Inbox,/ }).click();
+  const drawer = page.getByRole("dialog", { name: "Inbox" });
+  await expect(drawer.getByText("An agent may be probing")).toBeVisible();
+  await expect(drawer.getByText(/support-triage had more than 20/)).toBeVisible();
+  await expect(drawer.getByRole("link", { name: "An agent may be probing" })).toHaveAttribute("href", "/dashboard/ai-proxy");
+});
+
 test("AI proxy page shows token usage, creates a token and revokes an agent with its tokens", async ({ page }) => {
   const calls = await openConsole(page, "/dashboard/ai-proxy");
   const tokens = page.getByRole("table", { name: "Live proxy tokens" });

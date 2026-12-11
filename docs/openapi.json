@@ -2652,7 +2652,7 @@
           "Proxy"
         ],
         "summary": "Forward a request through the policy firewall",
-        "description": "Atomic Redis Lua gate before any network I/O: kill switch → millisecond expiry → HTTP method allowlist (`403 PROXY_METHOD_FORBIDDEN`) → path prefix allowlist (`403 PROXY_PATH_FORBIDDEN`) → per-minute RPM (`429 PROXY_RATE_LIMITED`) → total quota decrement (`429 QUOTA_EXHAUSTED`). The upstream response is streamed back with `x-aegis-quota-remaining`. Deprecated: send the token in the X-Aegis-Proxy-Token header instead. Forwarded headers and buffered or streaming bodies redact literal credentials and standard base64 equivalents. The proxy requires identity encoding.",
+        "description": "Atomic Redis Lua gate before any network I/O: kill switch → millisecond expiry → HTTP method allowlist (`403 PROXY_METHOD_FORBIDDEN`) → path prefix allowlist (`403 PROXY_PATH_FORBIDDEN`) → per-minute RPM (`429 PROXY_RATE_LIMITED`) → total quota decrement (`429 QUOTA_EXHAUSTED`). The upstream response is streamed back with `x-aegis-quota-remaining`. Deprecated: send the token in the X-Aegis-Proxy-Token header instead. Forwarded headers and buffered or streaming bodies redact literal credentials and standard base64 equivalents. The proxy requires identity encoding. Attributable policy denials count per lease and public error code. PROXY_REQUEST_DENIED audits carry the count since the previous entry for that lease and code (at most one entry per minute).",
         "security": [],
         "parameters": [
           {
@@ -2698,7 +2698,7 @@
           "Proxy"
         ],
         "summary": "Forward a request through the policy firewall",
-        "description": "Atomic Redis Lua gate before any network I/O: kill switch → millisecond expiry → HTTP method allowlist (`403 PROXY_METHOD_FORBIDDEN`) → path prefix allowlist (`403 PROXY_PATH_FORBIDDEN`) → per-minute RPM (`429 PROXY_RATE_LIMITED`) → total quota decrement (`429 QUOTA_EXHAUSTED`). The upstream response is streamed back with `x-aegis-quota-remaining`. Deprecated: send the token in the X-Aegis-Proxy-Token header instead. Forwarded headers and buffered or streaming bodies redact literal credentials and standard base64 equivalents. The proxy requires identity encoding.",
+        "description": "Atomic Redis Lua gate before any network I/O: kill switch → millisecond expiry → HTTP method allowlist (`403 PROXY_METHOD_FORBIDDEN`) → path prefix allowlist (`403 PROXY_PATH_FORBIDDEN`) → per-minute RPM (`429 PROXY_RATE_LIMITED`) → total quota decrement (`429 QUOTA_EXHAUSTED`). The upstream response is streamed back with `x-aegis-quota-remaining`. Deprecated: send the token in the X-Aegis-Proxy-Token header instead. Forwarded headers and buffered or streaming bodies redact literal credentials and standard base64 equivalents. The proxy requires identity encoding. Attributable policy denials count per lease and public error code. PROXY_REQUEST_DENIED audits carry the count since the previous entry for that lease and code (at most one entry per minute).",
         "security": [],
         "parameters": [
           {
@@ -2744,7 +2744,7 @@
           "Proxy"
         ],
         "summary": "Forward a request through the policy firewall",
-        "description": "Atomic Redis Lua gate before any network I/O: kill switch → millisecond expiry → HTTP method allowlist (`403 PROXY_METHOD_FORBIDDEN`) → path prefix allowlist (`403 PROXY_PATH_FORBIDDEN`) → per-minute RPM (`429 PROXY_RATE_LIMITED`) → total quota decrement (`429 QUOTA_EXHAUSTED`). The upstream response is streamed back with `x-aegis-quota-remaining`. Deprecated: send the token in the X-Aegis-Proxy-Token header instead. Forwarded headers and buffered or streaming bodies redact literal credentials and standard base64 equivalents. The proxy requires identity encoding.",
+        "description": "Atomic Redis Lua gate before any network I/O: kill switch → millisecond expiry → HTTP method allowlist (`403 PROXY_METHOD_FORBIDDEN`) → path prefix allowlist (`403 PROXY_PATH_FORBIDDEN`) → per-minute RPM (`429 PROXY_RATE_LIMITED`) → total quota decrement (`429 QUOTA_EXHAUSTED`). The upstream response is streamed back with `x-aegis-quota-remaining`. Deprecated: send the token in the X-Aegis-Proxy-Token header instead. Forwarded headers and buffered or streaming bodies redact literal credentials and standard base64 equivalents. The proxy requires identity encoding. Attributable policy denials count per lease and public error code. PROXY_REQUEST_DENIED audits carry the count since the previous entry for that lease and code (at most one entry per minute).",
         "security": [],
         "parameters": [
           {
@@ -2790,7 +2790,7 @@
           "Proxy"
         ],
         "summary": "Forward a request through the policy firewall",
-        "description": "Atomic Redis Lua gate before any network I/O: kill switch → millisecond expiry → HTTP method allowlist (`403 PROXY_METHOD_FORBIDDEN`) → path prefix allowlist (`403 PROXY_PATH_FORBIDDEN`) → per-minute RPM (`429 PROXY_RATE_LIMITED`) → total quota decrement (`429 QUOTA_EXHAUSTED`). The upstream response is streamed back with `x-aegis-quota-remaining`. Deprecated: send the token in the X-Aegis-Proxy-Token header instead. Forwarded headers and buffered or streaming bodies redact literal credentials and standard base64 equivalents. The proxy requires identity encoding.",
+        "description": "Atomic Redis Lua gate before any network I/O: kill switch → millisecond expiry → HTTP method allowlist (`403 PROXY_METHOD_FORBIDDEN`) → path prefix allowlist (`403 PROXY_PATH_FORBIDDEN`) → per-minute RPM (`429 PROXY_RATE_LIMITED`) → total quota decrement (`429 QUOTA_EXHAUSTED`). The upstream response is streamed back with `x-aegis-quota-remaining`. Deprecated: send the token in the X-Aegis-Proxy-Token header instead. Forwarded headers and buffered or streaming bodies redact literal credentials and standard base64 equivalents. The proxy requires identity encoding. Attributable policy denials count per lease and public error code. PROXY_REQUEST_DENIED audits carry the count since the previous entry for that lease and code (at most one entry per minute).",
         "security": [],
         "parameters": [
           {
@@ -2836,7 +2836,7 @@
           "Proxy"
         ],
         "summary": "Forward a request through the policy firewall",
-        "description": "Atomic Redis Lua gate before any network I/O: kill switch → millisecond expiry → HTTP method allowlist (`403 PROXY_METHOD_FORBIDDEN`) → path prefix allowlist (`403 PROXY_PATH_FORBIDDEN`) → per-minute RPM (`429 PROXY_RATE_LIMITED`) → total quota decrement (`429 QUOTA_EXHAUSTED`). The upstream response is streamed back with `x-aegis-quota-remaining`. Deprecated: send the token in the X-Aegis-Proxy-Token header instead. Forwarded headers and buffered or streaming bodies redact literal credentials and standard base64 equivalents. The proxy requires identity encoding.",
+        "description": "Atomic Redis Lua gate before any network I/O: kill switch → millisecond expiry → HTTP method allowlist (`403 PROXY_METHOD_FORBIDDEN`) → path prefix allowlist (`403 PROXY_PATH_FORBIDDEN`) → per-minute RPM (`429 PROXY_RATE_LIMITED`) → total quota decrement (`429 QUOTA_EXHAUSTED`). The upstream response is streamed back with `x-aegis-quota-remaining`. Deprecated: send the token in the X-Aegis-Proxy-Token header instead. Forwarded headers and buffered or streaming bodies redact literal credentials and standard base64 equivalents. The proxy requires identity encoding. Attributable policy denials count per lease and public error code. PROXY_REQUEST_DENIED audits carry the count since the previous entry for that lease and code (at most one entry per minute).",
         "security": [],
         "parameters": [
           {
@@ -2924,7 +2924,7 @@
           }
         },
         "deprecated": true,
-        "description": "Deprecated: send the token in the X-Aegis-Proxy-Token header instead. Forwarded headers and buffered or streaming bodies redact literal credentials and standard base64 equivalents. The proxy requires identity encoding."
+        "description": "Deprecated: send the token in the X-Aegis-Proxy-Token header instead. Forwarded headers and buffered or streaming bodies redact literal credentials and standard base64 equivalents. The proxy requires identity encoding. Attributable policy denials count per lease and public error code. PROXY_REQUEST_DENIED audits carry the count since the previous entry for that lease and code (at most one entry per minute)."
       },
       "post": {
         "tags": [
@@ -2971,7 +2971,7 @@
           }
         },
         "deprecated": true,
-        "description": "Deprecated: send the token in the X-Aegis-Proxy-Token header instead. Forwarded headers and buffered or streaming bodies redact literal credentials and standard base64 equivalents. The proxy requires identity encoding."
+        "description": "Deprecated: send the token in the X-Aegis-Proxy-Token header instead. Forwarded headers and buffered or streaming bodies redact literal credentials and standard base64 equivalents. The proxy requires identity encoding. Attributable policy denials count per lease and public error code. PROXY_REQUEST_DENIED audits carry the count since the previous entry for that lease and code (at most one entry per minute)."
       },
       "put": {
         "tags": [
@@ -3018,7 +3018,7 @@
           }
         },
         "deprecated": true,
-        "description": "Deprecated: send the token in the X-Aegis-Proxy-Token header instead. Forwarded headers and buffered or streaming bodies redact literal credentials and standard base64 equivalents. The proxy requires identity encoding."
+        "description": "Deprecated: send the token in the X-Aegis-Proxy-Token header instead. Forwarded headers and buffered or streaming bodies redact literal credentials and standard base64 equivalents. The proxy requires identity encoding. Attributable policy denials count per lease and public error code. PROXY_REQUEST_DENIED audits carry the count since the previous entry for that lease and code (at most one entry per minute)."
       },
       "patch": {
         "tags": [
@@ -3065,7 +3065,7 @@
           }
         },
         "deprecated": true,
-        "description": "Deprecated: send the token in the X-Aegis-Proxy-Token header instead. Forwarded headers and buffered or streaming bodies redact literal credentials and standard base64 equivalents. The proxy requires identity encoding."
+        "description": "Deprecated: send the token in the X-Aegis-Proxy-Token header instead. Forwarded headers and buffered or streaming bodies redact literal credentials and standard base64 equivalents. The proxy requires identity encoding. Attributable policy denials count per lease and public error code. PROXY_REQUEST_DENIED audits carry the count since the previous entry for that lease and code (at most one entry per minute)."
       },
       "delete": {
         "tags": [
@@ -3112,7 +3112,7 @@
           }
         },
         "deprecated": true,
-        "description": "Deprecated: send the token in the X-Aegis-Proxy-Token header instead. Forwarded headers and buffered or streaming bodies redact literal credentials and standard base64 equivalents. The proxy requires identity encoding."
+        "description": "Deprecated: send the token in the X-Aegis-Proxy-Token header instead. Forwarded headers and buffered or streaming bodies redact literal credentials and standard base64 equivalents. The proxy requires identity encoding. Attributable policy denials count per lease and public error code. PROXY_REQUEST_DENIED audits carry the count since the previous entry for that lease and code (at most one entry per minute)."
       }
     },
     "/api/leases/{leaseId}/heartbeat": {
@@ -5882,7 +5882,7 @@
           "Access requests"
         ],
         "summary": "Everything in a project that needs a person",
-        "description": "One call for the console Inbox: canary trips in the last 7 days, pending access requests (with reviewable for the caller), the caller's approved credentials not yet collected, revocations the database hasn't confirmed, webhooks whose deliveries used every retry in the last day, proxy leases at 90% of their request quota or estimated spend limit, and secrets missing from some environments. Sorted critical, review, warning, info. READER and above.",
+        "description": "One call for the console Inbox: canary trips in the last 7 days, pending access requests (with reviewable for the caller), the caller's approved credentials not yet collected, revocations the database hasn't confirmed, webhooks whose deliveries used every retry in the last day, proxy leases at 90% of their request quota or estimated spend limit, and secrets missing from some environments. Sorted critical, review, warning, info. READER and above. A proxy_probing warning identifies the lease by id and issuedTo while more than 20 calls have been refused in the last ten minutes.",
         "parameters": [
           {
             "name": "projectId",
@@ -5935,7 +5935,8 @@
                               "unconfirmed_revocation",
                               "webhook_failing",
                               "proxy_limit",
-                              "secret_drift"
+                              "secret_drift",
+                              "proxy_probing"
                             ]
                           },
                           "severity": {
@@ -6589,6 +6590,9 @@
                     "secretEcho": {
                       "type": "boolean",
                       "description": "A credential echo was blocked during this live lease."
+                    },
+                    "denials": {
+                      "$ref": "#/components/schemas/ProxyDenialSummary"
                     }
                   }
                 }
@@ -6632,6 +6636,9 @@
                                 "secretEcho": {
                                   "type": "boolean",
                                   "description": "A credential echo was blocked during this live lease."
+                                },
+                                "denials": {
+                                  "$ref": "#/components/schemas/ProxyDenialSummary"
                                 }
                               }
                             }
@@ -8144,6 +8151,80 @@
           "roleName",
           "access"
         ]
+      },
+      "ProxyDenialSummary": {
+        "type": "object",
+        "nullable": true,
+        "description": "Refusals during this token’s attribution window. Null after its Redis metadata expires.",
+        "required": [
+          "total",
+          "byCode",
+          "lastCode"
+        ],
+        "properties": {
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "byCode": {
+            "type": "object",
+            "properties": {
+              "PROXY_PATH_BLOCKED": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "PROXY_PATH_FORBIDDEN": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "PROXY_METHOD_FORBIDDEN": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "PROXY_RATE_LIMITED": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "QUOTA_EXHAUSTED": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "SPEND_CAP_EXCEEDED": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "PROXY_CALL_COST_LIMIT": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "LEASE_EXPIRED": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "LEASE_REVOKED": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "additionalProperties": false
+          },
+          "lastCode": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "PROXY_PATH_BLOCKED",
+              "PROXY_PATH_FORBIDDEN",
+              "PROXY_METHOD_FORBIDDEN",
+              "PROXY_RATE_LIMITED",
+              "QUOTA_EXHAUSTED",
+              "SPEND_CAP_EXCEEDED",
+              "PROXY_CALL_COST_LIMIT",
+              "LEASE_EXPIRED",
+              "LEASE_REVOKED",
+              null
+            ]
+          }
+        }
       }
     },
     "responses": {

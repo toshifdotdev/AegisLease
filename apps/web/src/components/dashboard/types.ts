@@ -6,6 +6,7 @@ import type {
   PlanQuota,
   PlanPricing,
   PlanTier,
+  ProxyDenialCode,
 } from "@aegislease/shared";
 
 export type ConsoleSection =
@@ -224,6 +225,7 @@ export interface AgentUsageReport {
       /** Settled cost: the provider's token usage, or the fixed price per request. */
       spentUsd?: number | null;
       /** The proxy removed the injected key from an upstream response. */
+      denials?: { total: number; byCode: Partial<Record<ProxyDenialCode, number>>; lastCode: ProxyDenialCode | null } | null;
       secretEcho?: boolean;
       /** Held for calls still in flight. */
       reservedUsd?: number | null;

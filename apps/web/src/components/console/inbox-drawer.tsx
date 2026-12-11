@@ -15,7 +15,7 @@ import { type AttentionItem, timeAgo, useAttention } from "./use-attention";
 
 const ICON: Record<AttentionItem["kind"], React.ComponentType<{ className?: string }>> = {
   canary_trip: Flame, access_request: UserCheck, ready_to_claim: KeyRound, unconfirmed_revocation: AlertTriangle,
-  webhook_failing: Webhook, proxy_limit: Bot, secret_drift: GitCompare, drill_failed: ShieldAlert,
+  webhook_failing: Webhook, proxy_probing: ShieldAlert, proxy_limit: Bot, secret_drift: GitCompare, drill_failed: ShieldAlert,
 };
 const TONE = {
   critical: "text-[var(--al-red)]", review: "text-[var(--al-accent)]", warning: "text-brand-amber", info: "text-console-ink-3",

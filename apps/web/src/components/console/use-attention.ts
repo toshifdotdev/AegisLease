@@ -39,6 +39,7 @@ export type InboxApiItem = { id: string; severity: "critical" | "review" | "warn
   | { kind: "ready_to_claim"; request: RequestSummary }
   | { kind: "unconfirmed_revocation"; stalled?: boolean; requestedAt?: string | null; lease: { id: string; pgRoleName: string | null; issuedTo: string; environment: EnvironmentName; databaseTarget: { id: string; name: string } | null } }
   | { kind: "webhook_failing"; webhook: { id: string; url: string }; failedDeliveries: number; retrying: number; lastStatusCode: number | null; lastError: string | null }
+  | { kind: "proxy_probing"; lease: { id: string; issuedTo: string | null } }
   | { kind: "proxy_limit"; lease: { id: string; issuedTo: string; expiresAt: string | null }; usedRequests: number; maxRequests: number; spentUsd: number; spendCapUsd: number }
   | { kind: "secret_drift"; driftCount: number; missing: Record<EnvironmentName, number> }
   | { kind: "drill_failed"; target: { id: string; name: string; environment: EnvironmentName | null; blocksLeases: boolean } }
@@ -104,6 +105,9 @@ function describe(i: InboxApiItem, isAdmin: boolean): AttentionItem {
     case "webhook_failing":
       return { ...base, section: "webhooks", title: "Webhook deliveries are failing",
         detail: `${host(i.webhook.url)} · ${i.failedDeliveries} gave up in the last day${i.lastStatusCode ? ` (HTTP ${i.lastStatusCode})` : ""}` };
+    case "proxy_probing":
+      return { ...base, section: "proxy", title: "An agent may be probing",
+        detail: `${i.lease.issuedTo ?? i.lease.id} had more than 20 requests refused in 10 minutes.` };
     case "proxy_limit": {
       const bySpend = i.spendCapUsd > 0 && i.spentUsd / i.spendCapUsd >= i.usedRequests / Math.max(1, i.maxRequests);
       return { ...base, section: "proxy", title: "Agent proxy is close to its limit",

@@ -96,6 +96,8 @@ The full list of gaps and opportunities, with status, is in [FEATURE_GAPS.md](FE
 - **Spend forecast for AI agents**, for example "reaches its cap around 14:20 at the current rate".
 - **Approve from Slack or email** with the same shorter-duration option (needs backend work).
 
+The AI proxy token row shows the refusal count and last policy rule. More than 20 refusals on one token in ten minutes raises an Inbox warning.
+
 The AI proxy token row warns when an upstream echoed its credential. The issue dialog accepts blocked path prefixes for token-issuing endpoints.
 
 ## Phase 6: Quality and finish

@@ -1268,7 +1268,7 @@ export async function getLeaseUsage(principal: AuthenticatedPrincipal, leaseId: 
     issuedTo: lease.issuedTo,
     status: lease.status,
     expiresAt: lease.expiresAt,
-    // null when the Redis window expired alongside the lease
+    // Usage becomes unavailable once Redis drops the retained proxy metadata.
     usedRequests: usage?.usedRequests ?? null,
     remainingRequests: usage?.remainingRequests ?? null,
     maxRequests: usage?.maxRequests ?? null,
@@ -1278,6 +1278,7 @@ export async function getLeaseUsage(principal: AuthenticatedPrincipal, leaseId: 
     maxCostPerCallUsd: usage?.maxCostPerCallUsd ?? null,
     // Settled cost of finished calls, from the provider's token usage.
     spentUsd: usage?.spentUsd ?? null,
+    denials: usage?.denials ?? null,
     secretEcho: usage?.secretEcho ?? false,
     // Held for calls still in flight.
     reservedUsd: usage?.reservedUsd ?? null,
@@ -1333,6 +1334,7 @@ export async function getProjectAgentUsage(
         maxRequests: number | null;
         /** Settled cost: provider token usage, or the fixed price per request. */
         spentUsd: number | null;
+        denials: NonNullable<Awaited<ReturnType<typeof getScopedProxyUsage>>>["denials"] | null;
         secretEcho: boolean;
         reservedUsd: number | null;
         spendCapUsd: number | null;
@@ -1367,6 +1369,7 @@ export async function getProjectAgentUsage(
       remainingRequests: usage?.remainingRequests ?? null,
       maxRequests: usage?.maxRequests ?? null,
       spentUsd: usage?.spentUsd ?? null,
+      denials: usage?.denials ?? null,
       secretEcho: usage?.secretEcho ?? false,
       reservedUsd: usage?.reservedUsd ?? null,
       spendCapUsd: usage?.spendCapUsd ?? null,

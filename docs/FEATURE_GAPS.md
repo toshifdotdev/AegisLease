@@ -53,7 +53,7 @@ December 2026. A working list to pick from, drawn from [MARKET_RESEARCH.md](MARK
 | — | **Named emergency approvers**, and telling every skipped approver | Infisical | Medium for on-call teams | S | ⏳ |
 | — | **Two approvers for production** | Teleport | Medium for regulated teams | S–M | ⏳ |
 | — | **Read-only mode for the MCP server** that hides write tools | Doppler | Low–medium; cheap safety | S | ⏳ |
-| — | **Log proxy denials** (wrong method, cap reached) with the lease, so owners see an agent probing | Keycard | Medium | S | ⏳ |
+| — | **Log proxy denials** (wrong method, cap reached) with the lease, so owners see an agent probing | Keycard | Medium | S | ✅ |
 | — | **Labels on proxy tokens** (which run, which ticket) | Infisical | Low | S | ⏳ |
 
 ## What nobody does well that customers need
@@ -80,3 +80,7 @@ December 2026. A working list to pick from, drawn from [MARKET_RESEARCH.md](MARK
 ## Proxy response scrubbing (I7), as built
 
 The proxy redacts exact echoes of the injected credential, with or without its header prefix, and their standard base64 forms. It scans forwarded headers, buffered responses and event streams. Compressed responses are refused. An echo produces a warning on the live token and a throttled audit entry. Set blocked path prefixes at issue to exclude provider-specific token endpoints, including beneath an allowed prefix. Derived credentials require a path policy.
+
+## Proxy refusal accounting, as built
+
+The Redis policy gate counts each refused call by lease and public rule code. The AI proxy table shows total refusals and the last rule. The project Inbox warns when more than 20 refusals occur for one token in ten minutes. Per-rule audit summaries persist after live counters expire.

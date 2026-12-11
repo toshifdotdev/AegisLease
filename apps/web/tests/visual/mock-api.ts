@@ -102,7 +102,7 @@ const agentUsage = {
   generatedAt: NOW.toISOString(),
   agents: [{
     agentId: "agt_support", name: "support-triage", totalUsed: 186, totalRemaining: 14, activeLeases: 1,
-    leases: [{ leaseId: "lse_pxy771", secretEcho: true, usedRequests: 186, remainingRequests: 14, maxRequests: 200, spentUsd: 3.72, reservedUsd: 0.04, spendCapUsd: 5, meter: "tokens", inputTokens: 412000, outputTokens: 96000, expiresAt: at(2140) }],
+    leases: [{ leaseId: "lse_pxy771", secretEcho: true, denials: { total: 23, byCode: { PROXY_PATH_BLOCKED: 23 }, lastCode: "PROXY_PATH_BLOCKED" }, usedRequests: 186, remainingRequests: 14, maxRequests: 200, spentUsd: 3.72, reservedUsd: 0.04, spendCapUsd: 5, meter: "tokens", inputTokens: 412000, outputTokens: 96000, expiresAt: at(2140) }],
   }],
 };
 
@@ -440,12 +440,14 @@ const routes: Array<[string, RegExp, unknown]> = [
 export interface ApiCall { method: string; path: string; body: unknown }
 
 /** Mocks the API. Returns the list of non-GET calls so tests can assert on them. */
-export async function mockApi(page: Page, { signedIn, readyToClaim = false, twoFactor = true, plan = "subscribed" }: {
-  signedIn: boolean; readyToClaim?: boolean; twoFactor?: boolean; plan?: "subscribed" | "free";
+export async function mockApi(page: Page, { signedIn, probing = false, readyToClaim = false, twoFactor = true, plan = "subscribed" }: {
+  signedIn: boolean; probing?: boolean; readyToClaim?: boolean; twoFactor?: boolean; plan?: "subscribed" | "free";
 }) {
   // Checkout and the billing portal live on the payment provider; answer them here so tests stay offline.
   await page.route("https://billing.example.test/**", (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<title>Payment provider</title>" }));
-  const inbox = { projectId: project.id, canReview: true, serverTime: NOW.toISOString(), items: readyToClaim ? [...inboxItems.slice(0, 2), READY_TO_CLAIM, ...inboxItems.slice(2)] : inboxItems };
+  const inbox: { projectId: string; canReview: boolean; serverTime: string; items: Array<{ id: string; kind: string } & Record<string, unknown>> } = { projectId: project.id, canReview: true, serverTime: NOW.toISOString(), items: readyToClaim ? [...inboxItems.slice(0, 2), READY_TO_CLAIM, ...inboxItems.slice(2)] : inboxItems };
+  if (probing) inbox.items = [...inbox.items, { id: "probing:lse_pxy771", kind: "proxy_probing", severity: "warning", at: null,
+    lease: { id: "lse_pxy771", issuedTo: "agent:support-triage" } }];
   const calls: ApiCall[] = [];
   await page.clock.setFixedTime(NOW);
   if (signedIn) {

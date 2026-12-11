@@ -167,7 +167,15 @@ function TokenTable({ tokens, usage, now }: { tokens: LeaseRecord[]; usage: Map<
             const u = usage.get(l.id);
             return (
               <tr key={l.id} className="border-b border-console-line last:border-b-0 hover:bg-white/[0.025]">
-                <td className={td}><Holder issuedTo={l.issuedTo} sub={<span className="flex items-center gap-1.5"><EnvDot env={l.environment.name} />{l.environment.name}{l.heartbeatIntervalSeconds ? ` · heartbeat ${l.heartbeatIntervalSeconds}s` : ""}</span>} />{u?.secretEcho && <div className="mt-1.5 pl-[38px]" title="The provider sent the real key back in a response. AegisLease removed it before the agent saw it."><Tag tone="warn">Credential echo blocked</Tag></div>}</td>
+                <td className={td}>
+                  <Holder issuedTo={l.issuedTo} sub={<span className="flex items-center gap-1.5"><EnvDot env={l.environment.name} />{l.environment.name}{l.heartbeatIntervalSeconds ? ` · heartbeat ${l.heartbeatIntervalSeconds}s` : ""}</span>} />
+                  {u?.secretEcho && <div className="mt-1.5 pl-[38px]" title="The provider sent the real key back in a response. AegisLease removed it before the agent saw it."><Tag tone="warn">Credential echo blocked</Tag></div>}
+                  {u?.denials && u.denials.total > 0 && (
+                    <div className="mt-1.5 pl-[38px]" title={u.denials.lastCode ?? undefined}>
+                      <Tag tone="warn">{u.denials.total} refused · last: {u.denials.lastCode?.replace(/^PROXY_/, "").replace(/_/g, " ").toLowerCase()}</Tag>
+                    </div>
+                  )}
+                </td>
                 <td className={td}>
                   {u?.maxRequests ? <Meter used={u.usedRequests ?? 0} max={u.maxRequests} label={`${u.usedRequests ?? 0} of ${u.maxRequests}`} /> : <span className="text-console-ink-3">—</span>}
                 </td>

@@ -1,3 +1,4 @@
+import { redis } from "../../config/redis";
 import { prisma } from "../../config/prisma";
 import { HttpError } from "../../utils/http-error";
 import { assertOrgRole, assertServiceTokenScope, type AuthenticatedPrincipal } from "../auth/auth.middleware";
@@ -69,6 +70,17 @@ export async function getProjectInbox(principal: AuthenticatedPrincipal, project
 
   const items: Array<{ id: string; kind: string; severity: Severity; at: string | null } & Record<string, unknown>> = [];
   const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
+
+  const probingIds = await safe(redis.zrevrangebyscore(`aegis:proxy:probing:${projectId}`, "+inf", `(${now}`, "LIMIT", 0, 100));
+  if (probingIds?.length) {
+    const leases = await safe(prisma.lease.findMany({
+      where: { projectId, id: { in: probingIds }, type: "SCOPED_PROXY" },
+      select: { id: true, issuedTo: true },
+    }));
+    for (const lease of leases ?? []) {
+      items.push({ id: `probing:${lease.id}`, kind: "proxy_probing", severity: "warning", at: null, lease });
+    }
+  }
 
   // Trips an admin marked handled stay off the Inbox until the canary trips again.
   for (const c of (canaries ?? []).filter(isCanaryTripOpen)) {
