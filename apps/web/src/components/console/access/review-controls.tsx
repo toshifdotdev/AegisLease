@@ -59,7 +59,7 @@ export function ReviewControls({ requestId, requestedTtlSeconds, firstApprovedTt
 
   const select = canApprove && (
     <ConsoleSelect label="Approve for" hideLabel={layout === "inline"} value={String(duration)} onChange={setTtl}
-      className={layout === "inline" ? "w-48" : "[&_label]:text-xs"}
+      className={layout === "inline" ? "w-48 max-sm:w-full" : "[&_label]:text-xs"}
       options={options.map((s, i) => ({ id: String(s), textValue: minutes(s),
         label: i === 0 ? `${minutes(s)} (${limit < requestedTtlSeconds ? "first approval" : "as asked"})` : minutes(s) }))} />
   );
@@ -70,7 +70,7 @@ export function ReviewControls({ requestId, requestedTtlSeconds, firstApprovedTt
     </>
   );
   return layout === "inline" ? (
-    <div className="flex items-center justify-end gap-2">{select}{buttons}</div>
+    <div className="flex items-center justify-end gap-2 max-sm:flex-wrap">{select}{buttons}</div>
   ) : (
     <div className="mt-3 space-y-2">{select}<div className={canApprove && canDeny ? "grid grid-cols-2 gap-2" : "grid"}>{buttons}</div></div>
   );

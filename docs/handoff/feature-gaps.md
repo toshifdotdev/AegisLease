@@ -113,3 +113,9 @@ Local verification passed the clean-archive Docker build, isolated container smo
 ## Connector offline warning
 
 The Inbox lists registered databases on a connector that has missed polls for five minutes. The warning links directly to Databases and disappears on the next Inbox refresh after a poll. Connectors with no registered targets are excluded. The connector integration suite exercises the threshold and recovery. Previews are in `design-previews/connector-offline/`.
+
+All 63 mocked browser checks passed, including same-page navigation to Databases and recovery on the real Inbox polling interval.
+
+## Phone layouts for proxy tokens and access requests
+
+Below the `sm` breakpoint, each row is presented as a card using the existing table cells. Proxy cards show request usage, spend and forecast, time left and revoke. Request cards show the complete reason, status and approval progress, and existing review and claim controls. The desktop tables retain their layout. Previews are in `design-previews/mobile-tables/`.

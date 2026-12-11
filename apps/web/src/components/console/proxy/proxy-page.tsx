@@ -133,7 +133,7 @@ function Meter({ used, max, label }: { used: number; max: number; label: string 
   const ratio = max > 0 ? Math.min(1, used / max) : 0;
   const hot = ratio >= 0.9;
   return (
-    <div className="min-w-[120px]">
+    <div className="min-w-[120px] max-sm:min-w-0">
       <div className={`tabular-nums ${hot ? "text-brand-amber" : "text-console-ink"}`}>{label}</div>
       <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-white/[0.06]" aria-hidden>
         <div className={`h-full rounded-full ${hot ? "bg-brand-amber" : "bg-[linear-gradient(90deg,var(--al-teal),var(--al-blue))]"}`} style={{ width: `${Math.max(ratio * 100, 1.5)}%` }} />
@@ -152,7 +152,7 @@ function SpendMeter({ u, cap }: { u: LeaseUsage; cap: number }) {
   const hot = ratio >= 0.9;
   const tokens = (u.inputTokens ?? 0) + (u.outputTokens ?? 0);
   return (
-    <div className="min-w-[140px]" title={u.meter === "requests" ? "Fixed price per request" : `Metered from the provider's token usage${held ? `; $${held.toFixed(4)} held for calls in flight` : ""}`}>
+    <div className="min-w-[140px] max-sm:min-w-0" title={u.meter === "requests" ? "Fixed price per request" : `Metered from the provider's token usage${held ? `; $${held.toFixed(4)} held for calls in flight` : ""}`}>
       <div className={`tabular-nums ${hot ? "text-brand-amber" : "text-console-ink"}`}>${spent.toFixed(2)} of ${cap.toFixed(2)}</div>
       <div className="relative mt-1.5 h-1 overflow-hidden rounded-full bg-white/[0.06]" aria-hidden>
         <div className="absolute inset-y-0 left-0 rounded-full bg-white/15 transition-[width] duration-500" style={{ width: `${ratio * 100}%` }} />
@@ -186,24 +186,24 @@ function TokenTable({ tokens, usage, samples, now }: {
   };
   return (
     <div className="relative overflow-x-auto">
-      <table className="w-full border-collapse text-[13px]" aria-label="Live proxy tokens">
-        <thead>
-          <tr className="border-b border-console-line">
-            <th scope="col" className={th}>Held by</th>
-            <th scope="col" className={th}>Requests</th>
-            <th scope="col" className={`${th} hidden md:table-cell`}>Spend</th>
-            <th scope="col" className={th}>Time left</th>
-            <th scope="col" className={`${th} w-px`}><span className="sr-only">Actions</span></th>
+      <table role="table" className="w-full border-collapse text-[13px] max-sm:block" aria-label="Live proxy tokens">
+        <thead role="rowgroup" className="max-sm:sr-only">
+          <tr role="row" className="border-b border-console-line">
+            <th role="columnheader" scope="col" className={th}>Held by</th>
+            <th role="columnheader" scope="col" className={th}>Requests</th>
+            <th role="columnheader" scope="col" className={`${th} hidden max-sm:table-cell md:table-cell`}>Spend</th>
+            <th role="columnheader" scope="col" className={th}>Time left</th>
+            <th role="columnheader" scope="col" className={`${th} w-px`}><span className="sr-only">Actions</span></th>
           </tr>
         </thead>
-        <tbody>
+        <tbody role="rowgroup" className="max-sm:block max-sm:space-y-2 max-sm:p-2">
           {tokens.map((l) => {
             const u = usage.get(l.id);
             const capAt = u?.spendCapUsd ? forecastCap(samples.get(l.id) ?? [], u.spendCapUsd, Date.parse(l.expiresAt), now) : null;
             const forecast = capAt !== null ? `Cap around ${forecastTime.format(capAt)} UTC at this rate` : null;
             return (
-              <tr key={l.id} className="border-b border-console-line last:border-b-0 hover:bg-white/[0.025]">
-                <td className={td}>
+              <tr key={l.id} role="row" className="border-b border-console-line hover:bg-white/[0.025] max-sm:grid max-sm:grid-cols-2 max-sm:rounded-lg max-sm:border sm:last:border-b-0">
+                <td role="cell" className={`${td} max-sm:col-span-2 max-sm:min-w-0 max-sm:border-b max-sm:border-console-line`}>
                   <Holder issuedTo={l.issuedTo} sub={<span className="flex items-center gap-1.5"><EnvDot env={l.environment.name} />{l.environment.name}{l.heartbeatIntervalSeconds ? ` · heartbeat ${l.heartbeatIntervalSeconds}s` : ""}</span>} />
                   {Boolean(l.labels?.length) && (
                     <div className="mt-1.5 flex max-w-[13rem] flex-wrap gap-1 pl-[38px] sm:max-w-sm">
@@ -220,18 +220,23 @@ function TokenTable({ tokens, usage, samples, now }: {
                       <Tag tone="warn">{u.denials.total} refused{u.denials.lastCode ? ` · last: ${denialLabel(u.denials.lastCode)}` : ""}</Tag>
                     </div>
                   )}
-                  {forecast && <p className="mt-1.5 max-w-52 pl-[38px] text-xs text-console-ink-2 md:hidden">{forecast}</p>}
+                  {forecast && <p className="mt-1.5 max-w-52 pl-[38px] text-xs text-console-ink-2 max-sm:hidden md:hidden">{forecast}</p>}
                 </td>
-                <td className={td}>
+                <td role="cell" className={`${td} max-sm:min-w-0`}>
+                  <span aria-hidden className="mb-1 hidden text-xs text-console-ink-3 max-sm:block">Requests</span>
                   {u?.maxRequests ? <Meter used={u.usedRequests ?? 0} max={u.maxRequests} label={`${u.usedRequests ?? 0} of ${u.maxRequests}`} /> : <span className="text-console-ink-3">—</span>}
                 </td>
-                <td className={`${td} hidden md:table-cell`}>
+                <td role="cell" className={`${td} hidden max-sm:block max-sm:min-w-0 md:table-cell`}>
+                  <span aria-hidden className="mb-1 hidden text-xs text-console-ink-3 max-sm:block">Spend</span>
                   {u?.spendCapUsd ? <SpendMeter u={u} cap={u.spendCapUsd} />
                     : <span className="text-console-ink-3">{u?.spentUsd ? `$${u.spentUsd.toFixed(2)} · no cap` : "No cap set"}</span>}
                   {forecast && <p className="mt-1 max-w-48 text-xs text-console-ink-2">{forecast}</p>}
                 </td>
-                <td className={`${td} tabular-nums text-console-ink-2`}>{formatDuration(secondsLeft(l, now))}</td>
-                <td className={`${td} whitespace-nowrap text-right`}>
+                <td role="cell" className={`${td} tabular-nums text-console-ink-2 max-sm:border-t max-sm:border-console-line`}>
+                  <span aria-hidden className="mb-1 hidden text-xs text-console-ink-3 max-sm:block">Time left</span>
+                  {formatDuration(secondsLeft(l, now))}
+                </td>
+                <td role="cell" className={`${td} whitespace-nowrap text-right max-sm:flex max-sm:items-center max-sm:justify-end max-sm:border-t max-sm:border-console-line`}>
                   <button type="button" onClick={() => setConfirming(l.id)} className="h-7 rounded-md px-2.5 text-xs font-medium text-[var(--al-red)] hover:bg-[var(--al-red)]/10">Revoke</button>
                 </td>
               </tr>
