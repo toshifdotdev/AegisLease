@@ -2612,6 +2612,16 @@
                         "expiresAt": {
                           "type": "string",
                           "format": "date-time"
+                        },
+                        "blockedPathPrefixes": {
+                          "type": "array",
+                          "maxItems": 64,
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 1024
+                          },
+                          "description": "Upstream-relative prefixes denied before the allowlist, including token-issuing paths."
                         }
                       },
                       "required": [
@@ -2642,7 +2652,7 @@
           "Proxy"
         ],
         "summary": "Forward a request through the policy firewall",
-        "description": "Atomic Redis Lua gate before any network I/O: kill switch → millisecond expiry → HTTP method allowlist (`403 PROXY_METHOD_FORBIDDEN`) → path prefix allowlist (`403 PROXY_PATH_FORBIDDEN`) → per-minute RPM (`429 PROXY_RATE_LIMITED`) → total quota decrement (`429 QUOTA_EXHAUSTED`). The upstream response is streamed back with `x-aegis-quota-remaining`. Deprecated: send the token in the X-Aegis-Proxy-Token header instead.",
+        "description": "Atomic Redis Lua gate before any network I/O: kill switch → millisecond expiry → HTTP method allowlist (`403 PROXY_METHOD_FORBIDDEN`) → path prefix allowlist (`403 PROXY_PATH_FORBIDDEN`) → per-minute RPM (`429 PROXY_RATE_LIMITED`) → total quota decrement (`429 QUOTA_EXHAUSTED`). The upstream response is streamed back with `x-aegis-quota-remaining`. Deprecated: send the token in the X-Aegis-Proxy-Token header instead. Forwarded headers and buffered or streaming bodies redact literal credentials and standard base64 equivalents. The proxy requires identity encoding.",
         "security": [],
         "parameters": [
           {
@@ -2675,7 +2685,7 @@
             "description": "PROXY_TOKEN_INVALID"
           },
           "403": {
-            "description": "LEASE_REVOKED / LEASE_EXPIRED / PROXY_METHOD_FORBIDDEN / PROXY_PATH_FORBIDDEN"
+            "description": "Revoked, expired, method forbidden, path outside allowlist, or PROXY_PATH_BLOCKED."
           },
           "429": {
             "description": "PROXY_RATE_LIMITED / QUOTA_EXHAUSTED"
@@ -2688,7 +2698,7 @@
           "Proxy"
         ],
         "summary": "Forward a request through the policy firewall",
-        "description": "Atomic Redis Lua gate before any network I/O: kill switch → millisecond expiry → HTTP method allowlist (`403 PROXY_METHOD_FORBIDDEN`) → path prefix allowlist (`403 PROXY_PATH_FORBIDDEN`) → per-minute RPM (`429 PROXY_RATE_LIMITED`) → total quota decrement (`429 QUOTA_EXHAUSTED`). The upstream response is streamed back with `x-aegis-quota-remaining`. Deprecated: send the token in the X-Aegis-Proxy-Token header instead.",
+        "description": "Atomic Redis Lua gate before any network I/O: kill switch → millisecond expiry → HTTP method allowlist (`403 PROXY_METHOD_FORBIDDEN`) → path prefix allowlist (`403 PROXY_PATH_FORBIDDEN`) → per-minute RPM (`429 PROXY_RATE_LIMITED`) → total quota decrement (`429 QUOTA_EXHAUSTED`). The upstream response is streamed back with `x-aegis-quota-remaining`. Deprecated: send the token in the X-Aegis-Proxy-Token header instead. Forwarded headers and buffered or streaming bodies redact literal credentials and standard base64 equivalents. The proxy requires identity encoding.",
         "security": [],
         "parameters": [
           {
@@ -2721,7 +2731,7 @@
             "description": "PROXY_TOKEN_INVALID"
           },
           "403": {
-            "description": "LEASE_REVOKED / LEASE_EXPIRED / PROXY_METHOD_FORBIDDEN / PROXY_PATH_FORBIDDEN"
+            "description": "Revoked, expired, method forbidden, path outside allowlist, or PROXY_PATH_BLOCKED."
           },
           "429": {
             "description": "PROXY_RATE_LIMITED / QUOTA_EXHAUSTED"
@@ -2734,7 +2744,7 @@
           "Proxy"
         ],
         "summary": "Forward a request through the policy firewall",
-        "description": "Atomic Redis Lua gate before any network I/O: kill switch → millisecond expiry → HTTP method allowlist (`403 PROXY_METHOD_FORBIDDEN`) → path prefix allowlist (`403 PROXY_PATH_FORBIDDEN`) → per-minute RPM (`429 PROXY_RATE_LIMITED`) → total quota decrement (`429 QUOTA_EXHAUSTED`). The upstream response is streamed back with `x-aegis-quota-remaining`. Deprecated: send the token in the X-Aegis-Proxy-Token header instead.",
+        "description": "Atomic Redis Lua gate before any network I/O: kill switch → millisecond expiry → HTTP method allowlist (`403 PROXY_METHOD_FORBIDDEN`) → path prefix allowlist (`403 PROXY_PATH_FORBIDDEN`) → per-minute RPM (`429 PROXY_RATE_LIMITED`) → total quota decrement (`429 QUOTA_EXHAUSTED`). The upstream response is streamed back with `x-aegis-quota-remaining`. Deprecated: send the token in the X-Aegis-Proxy-Token header instead. Forwarded headers and buffered or streaming bodies redact literal credentials and standard base64 equivalents. The proxy requires identity encoding.",
         "security": [],
         "parameters": [
           {
@@ -2767,7 +2777,7 @@
             "description": "PROXY_TOKEN_INVALID"
           },
           "403": {
-            "description": "LEASE_REVOKED / LEASE_EXPIRED / PROXY_METHOD_FORBIDDEN / PROXY_PATH_FORBIDDEN"
+            "description": "Revoked, expired, method forbidden, path outside allowlist, or PROXY_PATH_BLOCKED."
           },
           "429": {
             "description": "PROXY_RATE_LIMITED / QUOTA_EXHAUSTED"
@@ -2780,7 +2790,7 @@
           "Proxy"
         ],
         "summary": "Forward a request through the policy firewall",
-        "description": "Atomic Redis Lua gate before any network I/O: kill switch → millisecond expiry → HTTP method allowlist (`403 PROXY_METHOD_FORBIDDEN`) → path prefix allowlist (`403 PROXY_PATH_FORBIDDEN`) → per-minute RPM (`429 PROXY_RATE_LIMITED`) → total quota decrement (`429 QUOTA_EXHAUSTED`). The upstream response is streamed back with `x-aegis-quota-remaining`. Deprecated: send the token in the X-Aegis-Proxy-Token header instead.",
+        "description": "Atomic Redis Lua gate before any network I/O: kill switch → millisecond expiry → HTTP method allowlist (`403 PROXY_METHOD_FORBIDDEN`) → path prefix allowlist (`403 PROXY_PATH_FORBIDDEN`) → per-minute RPM (`429 PROXY_RATE_LIMITED`) → total quota decrement (`429 QUOTA_EXHAUSTED`). The upstream response is streamed back with `x-aegis-quota-remaining`. Deprecated: send the token in the X-Aegis-Proxy-Token header instead. Forwarded headers and buffered or streaming bodies redact literal credentials and standard base64 equivalents. The proxy requires identity encoding.",
         "security": [],
         "parameters": [
           {
@@ -2813,7 +2823,7 @@
             "description": "PROXY_TOKEN_INVALID"
           },
           "403": {
-            "description": "LEASE_REVOKED / LEASE_EXPIRED / PROXY_METHOD_FORBIDDEN / PROXY_PATH_FORBIDDEN"
+            "description": "Revoked, expired, method forbidden, path outside allowlist, or PROXY_PATH_BLOCKED."
           },
           "429": {
             "description": "PROXY_RATE_LIMITED / QUOTA_EXHAUSTED"
@@ -2826,7 +2836,7 @@
           "Proxy"
         ],
         "summary": "Forward a request through the policy firewall",
-        "description": "Atomic Redis Lua gate before any network I/O: kill switch → millisecond expiry → HTTP method allowlist (`403 PROXY_METHOD_FORBIDDEN`) → path prefix allowlist (`403 PROXY_PATH_FORBIDDEN`) → per-minute RPM (`429 PROXY_RATE_LIMITED`) → total quota decrement (`429 QUOTA_EXHAUSTED`). The upstream response is streamed back with `x-aegis-quota-remaining`. Deprecated: send the token in the X-Aegis-Proxy-Token header instead.",
+        "description": "Atomic Redis Lua gate before any network I/O: kill switch → millisecond expiry → HTTP method allowlist (`403 PROXY_METHOD_FORBIDDEN`) → path prefix allowlist (`403 PROXY_PATH_FORBIDDEN`) → per-minute RPM (`429 PROXY_RATE_LIMITED`) → total quota decrement (`429 QUOTA_EXHAUSTED`). The upstream response is streamed back with `x-aegis-quota-remaining`. Deprecated: send the token in the X-Aegis-Proxy-Token header instead. Forwarded headers and buffered or streaming bodies redact literal credentials and standard base64 equivalents. The proxy requires identity encoding.",
         "security": [],
         "parameters": [
           {
@@ -2859,7 +2869,7 @@
             "description": "PROXY_TOKEN_INVALID"
           },
           "403": {
-            "description": "LEASE_REVOKED / LEASE_EXPIRED / PROXY_METHOD_FORBIDDEN / PROXY_PATH_FORBIDDEN"
+            "description": "Revoked, expired, method forbidden, path outside allowlist, or PROXY_PATH_BLOCKED."
           },
           "429": {
             "description": "PROXY_RATE_LIMITED / QUOTA_EXHAUSTED"
@@ -2907,14 +2917,14 @@
             "description": "PROXY_TOKEN_INVALID"
           },
           "403": {
-            "description": "Method or path blocked by firewall policy"
+            "description": "Revoked, expired, method forbidden, path outside allowlist, or PROXY_PATH_BLOCKED."
           },
           "429": {
             "description": "RPM or total quota exceeded"
           }
         },
         "deprecated": true,
-        "description": "Deprecated: send the token in the X-Aegis-Proxy-Token header instead."
+        "description": "Deprecated: send the token in the X-Aegis-Proxy-Token header instead. Forwarded headers and buffered or streaming bodies redact literal credentials and standard base64 equivalents. The proxy requires identity encoding."
       },
       "post": {
         "tags": [
@@ -2954,14 +2964,14 @@
             "description": "PROXY_TOKEN_INVALID"
           },
           "403": {
-            "description": "Method or path blocked by firewall policy"
+            "description": "Revoked, expired, method forbidden, path outside allowlist, or PROXY_PATH_BLOCKED."
           },
           "429": {
             "description": "RPM or total quota exceeded"
           }
         },
         "deprecated": true,
-        "description": "Deprecated: send the token in the X-Aegis-Proxy-Token header instead."
+        "description": "Deprecated: send the token in the X-Aegis-Proxy-Token header instead. Forwarded headers and buffered or streaming bodies redact literal credentials and standard base64 equivalents. The proxy requires identity encoding."
       },
       "put": {
         "tags": [
@@ -3001,14 +3011,14 @@
             "description": "PROXY_TOKEN_INVALID"
           },
           "403": {
-            "description": "Method or path blocked by firewall policy"
+            "description": "Revoked, expired, method forbidden, path outside allowlist, or PROXY_PATH_BLOCKED."
           },
           "429": {
             "description": "RPM or total quota exceeded"
           }
         },
         "deprecated": true,
-        "description": "Deprecated: send the token in the X-Aegis-Proxy-Token header instead."
+        "description": "Deprecated: send the token in the X-Aegis-Proxy-Token header instead. Forwarded headers and buffered or streaming bodies redact literal credentials and standard base64 equivalents. The proxy requires identity encoding."
       },
       "patch": {
         "tags": [
@@ -3048,14 +3058,14 @@
             "description": "PROXY_TOKEN_INVALID"
           },
           "403": {
-            "description": "Method or path blocked by firewall policy"
+            "description": "Revoked, expired, method forbidden, path outside allowlist, or PROXY_PATH_BLOCKED."
           },
           "429": {
             "description": "RPM or total quota exceeded"
           }
         },
         "deprecated": true,
-        "description": "Deprecated: send the token in the X-Aegis-Proxy-Token header instead."
+        "description": "Deprecated: send the token in the X-Aegis-Proxy-Token header instead. Forwarded headers and buffered or streaming bodies redact literal credentials and standard base64 equivalents. The proxy requires identity encoding."
       },
       "delete": {
         "tags": [
@@ -3095,14 +3105,14 @@
             "description": "PROXY_TOKEN_INVALID"
           },
           "403": {
-            "description": "Method or path blocked by firewall policy"
+            "description": "Revoked, expired, method forbidden, path outside allowlist, or PROXY_PATH_BLOCKED."
           },
           "429": {
             "description": "RPM or total quota exceeded"
           }
         },
         "deprecated": true,
-        "description": "Deprecated: send the token in the X-Aegis-Proxy-Token header instead."
+        "description": "Deprecated: send the token in the X-Aegis-Proxy-Token header instead. Forwarded headers and buffered or streaming bodies redact literal credentials and standard base64 equivalents. The proxy requires identity encoding."
       }
     },
     "/api/leases/{leaseId}/heartbeat": {
@@ -6554,6 +6564,88 @@
           }
         }
       }
+    },
+    "/api/leases/{leaseId}/usage": {
+      "get": {
+        "summary": "Read proxy token usage",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "leaseId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Usage report",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "secretEcho": {
+                      "type": "boolean",
+                      "description": "A credential echo was blocked during this live lease."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{projectId}/agent-usage": {
+      "get": {
+        "summary": "Read project agent usage",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Usage report",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "agents": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "leases": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "secretEcho": {
+                                  "type": "boolean",
+                                  "description": "A credential echo was blocked during this live lease."
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -7541,6 +7633,16 @@
                 }
               }
             }
+          },
+          "blockedPathPrefixes": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024
+            },
+            "description": "Upstream-relative prefixes denied before the allowlist, including token-issuing paths."
           }
         },
         "required": [

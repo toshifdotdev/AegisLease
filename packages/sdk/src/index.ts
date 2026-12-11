@@ -249,6 +249,7 @@ export class AegisApiClient {
     maxRequests?: number;
     maxRequestsPerMinute?: number;
     allowedMethods?: string[];
+    blockedPathPrefixes?: string[];
     allowedPathPrefixes?: string[];
     ttlSeconds?: number;
     issuedTo?: string;

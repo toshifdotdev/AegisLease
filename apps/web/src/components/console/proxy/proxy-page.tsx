@@ -12,7 +12,7 @@ import { useConsole } from "../console-context";
 import { formatDuration, isLive, secondsLeft, timeAgo } from "../leases/lease-model";
 import { PageHeader } from "../section-page";
 import { sectionHref } from "../sections";
-import { EnvDot, fieldClass, Holder } from "../ui";
+import { EnvDot, fieldClass, Holder, Tag } from "../ui";
 import { useProjectLeases } from "../use-attention";
 import { CreateProxyDialog } from "./create-proxy-dialog";
 
@@ -167,7 +167,7 @@ function TokenTable({ tokens, usage, now }: { tokens: LeaseRecord[]; usage: Map<
             const u = usage.get(l.id);
             return (
               <tr key={l.id} className="border-b border-console-line last:border-b-0 hover:bg-white/[0.025]">
-                <td className={td}><Holder issuedTo={l.issuedTo} sub={<span className="flex items-center gap-1.5"><EnvDot env={l.environment.name} />{l.environment.name}{l.heartbeatIntervalSeconds ? ` · heartbeat ${l.heartbeatIntervalSeconds}s` : ""}</span>} /></td>
+                <td className={td}><Holder issuedTo={l.issuedTo} sub={<span className="flex items-center gap-1.5"><EnvDot env={l.environment.name} />{l.environment.name}{l.heartbeatIntervalSeconds ? ` · heartbeat ${l.heartbeatIntervalSeconds}s` : ""}</span>} />{u?.secretEcho && <Tag tone="warn">Credential echo blocked</Tag>}</td>
                 <td className={td}>
                   {u?.maxRequests ? <Meter used={u.usedRequests ?? 0} max={u.maxRequests} label={`${u.usedRequests ?? 0} of ${u.maxRequests}`} /> : <span className="text-console-ink-3">—</span>}
                 </td>

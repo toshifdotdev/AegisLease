@@ -55,6 +55,7 @@ export function CreateProxyDialog({ open, onClose, agents }: { open: boolean; on
   const header = preset === "bearer" ? { headerName: "Authorization", headerPrefix: "Bearer " }
     : preset === "x-api-key" ? { headerName: "x-api-key", headerPrefix: "" }
       : { headerName: customHeader.trim(), headerPrefix: "" };
+  const [blockedPaths, setBlockedPaths] = useState("");
   const pathList = paths.split(",").map((p) => p.trim()).filter(Boolean);
   const valid = !!secretKey && /^https?:\/\//.test(upstream.trim()) && !!header.headerName && methods.length > 0 && pathList.length > 0 && Number(maxRequests) >= 1;
   const close = () => { onClose(); setIssued(null); };
@@ -67,7 +68,7 @@ export function CreateProxyDialog({ open, onClose, agents }: { open: boolean; on
         method: "POST",
         body: JSON.stringify({
           projectId: activeProject.id, environment: env, secretKey, upstreamBaseUrl: upstream.trim(), ...header,
-          allowedMethods: methods, allowedPathPrefixes: pathList, maxRequests: Number(maxRequests),
+          allowedMethods: methods, allowedPathPrefixes: pathList, blockedPathPrefixes: blockedPaths.split(",").map((p) => p.trim()).filter(Boolean), maxRequests: Number(maxRequests),
           ...(Number(rpm) > 0 && { maxRequestsPerMinute: Number(rpm) }),
           ttlSeconds: Math.min(length, maxLength),
           ...(agentId && { agentId }),
@@ -148,6 +149,9 @@ export function CreateProxyDialog({ open, onClose, agents }: { open: boolean; on
                         ))}
                       </div>
                     </div>
+                    <label className="block">Blocked paths (optional)
+                      <input value={blockedPaths} onChange={(e) => setBlockedPaths(e.target.value)} placeholder="/oauth/token, /v1/tokens" className={`mt-1.5 ${fieldClass} font-console-mono text-xs`} />
+                    </label>
                     <label className="block">Allowed paths <span className="text-console-ink-3">(comma-separated prefixes)</span>
                       <input value={paths} onChange={(e) => setPaths(e.target.value)} className={`mt-1.5 ${fieldClass} font-console-mono text-xs`} />
                     </label>

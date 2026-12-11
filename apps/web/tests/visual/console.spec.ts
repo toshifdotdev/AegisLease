@@ -249,16 +249,18 @@ test("AI proxy page shows token usage, creates a token and revokes an agent with
   const calls = await openConsole(page, "/dashboard/ai-proxy");
   const tokens = page.getByRole("table", { name: "Live proxy tokens" });
   const row = tokens.getByRole("row").filter({ hasText: "support-triage" });
+  await expect(row).toContainText("Credential echo blocked");
   await expect(row).toContainText("186 of 200");
   await expect(row).toContainText("$3.72 of $5.00");
 
   await page.getByRole("button", { name: "Create proxy token" }).click();
   const dialog = page.getByRole("dialog", { name: "Create proxy token" });
   await expect(dialog.getByRole("button", { name: /OPENAI_API_KEY/ })).toBeVisible();
+  await dialog.getByLabel("Blocked paths (optional)").fill("/oauth/token");
   await dialog.getByRole("button", { name: "Create token" }).click();
   await expect.poll(() => calls.find((c) => c.path === "/api/leases/scoped-proxy")?.body).toMatchObject({
     secretKey: "OPENAI_API_KEY", upstreamBaseUrl: "https://api.openai.com", headerName: "Authorization", headerPrefix: "Bearer ",
-    allowedMethods: ["POST"], allowedPathPrefixes: ["/v1/chat/completions"], maxRequests: 200, maxRequestsPerMinute: 60, ttlSeconds: 3600,
+    blockedPathPrefixes: ["/oauth/token"], allowedMethods: ["POST"], allowedPathPrefixes: ["/v1/chat/completions"], maxRequests: 200, maxRequestsPerMinute: 60, ttlSeconds: 3600,
   });
   await expect(dialog.getByText("lse_pxy_test0000only").first()).toBeVisible();
   await dialog.getByRole("button", { name: "Done" }).click();

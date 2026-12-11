@@ -63,7 +63,7 @@ December 2026. A working list to pick from, drawn from [MARKET_RESEARCH.md](MARK
 | I2 | **Revocation receipts.** A signed record per lease that the database confirmed the login and its sessions are gone, plus an alert when that can't be confirmed | Credentials expire but sessions keep working; failed revocations stay failed and nobody hears (Vault issues #10681, #8602, #21558) | High; it turns our one unique claim into something a customer can hand an auditor | S–M | ✅ Built (see below) |
 | I5 | **Scheduled revocation drill per database.** Issue a lease, connect, revoke, confirm the session ended, and record pass or fail on the database | Revocation fails on a specific database (a lost privilege, RDS without a true superuser) and people find out during an incident | High; catches broken revocation before it matters | S–M | ✅ Built (see below) |
 | I4 | **Spend caps that can't be exceeded.** Reserve the maximum before each LLM call, refund the difference after | LiteLLM has at least seven 2025–2026 reports of budgets recorded but not enforced | Medium–high for agent fleets | M | ✅ Built (see below) |
-| I7 | **Scrub the real key from proxy responses**, and block token-issuing paths per upstream | An upstream can echo the injected secret back, so the agent sees it anyway | Medium; closes a real hole in "the agent never sees the key" | S buffered, M streaming | ⏳ |
+| I7 | **Scrub the real key from proxy responses**, and block token-issuing paths per upstream | An upstream can echo the injected secret back, so the agent sees it anyway | Medium; closes a real hole in "the agent never sees the key" | S buffered, M streaming | ✅ |
 | I3 | **Tie each SQL statement to a lease without a proxy** by turning on statement logging for the lease's role | Buyers want to know what was done, without deploying a gateway | Medium | S to set, M to pull logs | ⏳ Check what RDS, Neon and Supabase allow first |
 | — | **"Expiring soon" notice you can act on**, and a 24-hour access strip per database | People are cut off mid-task, and nobody can see who had access when | Medium | S–M | ⏳ Phase 5 of the console plan |
 | — | **Spend forecast for agents**: "reaches its cap around 14:20 at this rate" | Agents run out of budget without warning | Low–medium | S | ⏳ Phase 5 |
@@ -76,3 +76,7 @@ December 2026. A working list to pick from, drawn from [MARKET_RESEARCH.md](MARK
 3. ✅ **I4 + G3 real spend caps.**
 4. **G1 private-network connector**, before opening hosted sign-up to companies with private databases.
 5. Small items in any order: named approvers, MCP read-only mode, proxy denial logging, I7.
+
+## Proxy response scrubbing (I7), as built
+
+The proxy redacts exact echoes of the injected credential, with or without its header prefix, and their standard base64 forms. It scans forwarded headers, buffered responses and event streams. Compressed responses are refused. An echo produces a warning on the live token and a throttled audit entry. Set blocked path prefixes at issue to exclude provider-specific token endpoints, including beneath an allowed prefix. Derived credentials require a path policy.

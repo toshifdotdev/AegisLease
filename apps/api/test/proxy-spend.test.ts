@@ -25,6 +25,19 @@ const upstream = http.createServer((req, res) => {
     const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown> : {};
     seen.push(body);
     const answer = () => {
+      if (req.url === "/fixture/echo") {
+        const credential = req.headers.authorization!;
+        res.setHeader("x-request-id", credential);
+        if (body.stream) {
+          res.setHeader("content-type", "text/event-stream");
+          res.write("data: " + credential.slice(0, 9));
+          res.end(credential.slice(9) + "\n\n");
+        } else {
+          res.setHeader("content-type", "text/plain");
+          res.end(Buffer.from(credential).toString("base64"));
+        }
+        return;
+      }
       if (req.url?.startsWith("/v1/messages") && body.stream) {
         res.writeHead(200, { "content-type": "text/event-stream" });
         res.write(`event: message_start\ndata: ${JSON.stringify({ type: "message_start", message: { type: "message", model: body.model, usage: { input_tokens: 2000, output_tokens: 1 } } })}\n\n`);
@@ -82,6 +95,23 @@ describe("Spend caps metered on real token usage", () => {
     request(app).post(`/api/proxy${path}`).set("X-Aegis-Proxy-Token", proxyToken).send(body);
   const usage = async (leaseId: string) =>
     (await request(app).get(`/api/leases/${leaseId}/usage`).set("Authorization", `Bearer ${token}`).expect(200)).body;
+
+  it("blocks token paths before forwarding and redacts echoes with one safe audit", async () => {
+    const lease = await issue({ blockedPathPrefixes: ["/fixture/token"] });
+    const before = upstreamCalls;
+    const denied = await call(lease.proxyToken, "/fixture/token/issue", {}).expect(403);
+    expect(denied.body.error).toBe("PROXY_PATH_BLOCKED");
+    expect(upstreamCalls).toBe(before);
+    for (const stream of [false, true]) {
+      const res = await call(lease.proxyToken, "/fixture/echo", { stream }).expect(200);
+      expect(res.headers["x-request-id"]).toBe("[redacted by AegisLease]");
+      expect(res.text).toBe(stream ? "data: [redacted by AegisLease]\n\n" : "[redacted by AegisLease]");
+    }
+    expect((await usage(lease.leaseId)).secretEcho).toBe(true);
+    const events = await prisma.auditLog.findMany({ where: { targetId: lease.leaseId, action: "PROXY_SECRET_ECHO" } });
+    expect(events).toHaveLength(1);
+    expect(JSON.stringify(events)).not.toContain("sk-test-spend");
+  });
 
   it("charges what the provider reports, priced by model", async () => {
     const lease = await issue({ spendCapUsd: 5 });

@@ -1,3 +1,4 @@
+import { credentialPatterns, ResponseScrubber } from "./proxy-redaction";
 import crypto from "node:crypto";
 import { Readable } from "node:stream";
 import { buffer } from "node:stream/consumers";
@@ -89,6 +90,13 @@ local allowedMethods = redis.call("HGET", proxyKey, "allowedMethods") or ""
 if allowedMethods ~= "" then
   if string.find(allowedMethods, "," .. reqMethod .. ",", 1, true) == nil then
     return { -5, "METHOD_FORBIDDEN" }
+  end
+end
+
+local blocked = redis.call("HGET", proxyKey, "blockedPrefixes") or ""
+for prefix in string.gmatch(blocked, "[^\\n]+") do
+  if string.sub(reqPath, 1, string.len(prefix)) == prefix then
+    return { -10, "PATH_BLOCKED" }
   end
 end
 
@@ -313,6 +321,7 @@ export async function issueScopedProxyLease(
   const normalizedMethods = Array.from(
     new Set(input.allowedMethods.map((m) => m.toUpperCase()))
   );
+  const blockedPrefixes = [...new Set((input.blockedPathPrefixes ?? []).map(proxyPath))];
   const normalizedPrefixes = Array.from(
     new Set(input.allowedPathPrefixes.map(proxyPath))
   );
@@ -367,6 +376,7 @@ export async function issueScopedProxyLease(
       maxRequests: String(input.maxRequests),
       maxRpm: String(input.maxRequestsPerMinute ?? 0),
       allowedMethods: `,${normalizedMethods.join(",")},`,
+      blockedPrefixes: blockedPrefixes.join("\n"),
       allowedPrefixes: normalizedPrefixes.join("\n"),
       expiresAtMs: String(expiresAt.getTime()),
     })
@@ -407,6 +417,7 @@ export async function issueScopedProxyLease(
       maxRequestsPerMinute: input.maxRequestsPerMinute ?? null,
       allowedMethods: normalizedMethods,
       allowedPathPrefixes: normalizedPrefixes,
+      blockedPathPrefixes: blockedPrefixes,
       ttlSeconds: effectiveTtlSeconds,
       cappedByPolicy,
       meter: spend.meter,
@@ -431,6 +442,7 @@ export async function issueScopedProxyLease(
       maxRequestsPerMinute: input.maxRequestsPerMinute ?? null,
       allowedMethods: normalizedMethods,
       allowedPathPrefixes: normalizedPrefixes,
+      blockedPathPrefixes: blockedPrefixes,
       ttlSeconds: effectiveTtlSeconds,
       cappedByPolicy,
       expiresAt: expiresAt.toISOString(),
@@ -462,6 +474,7 @@ export interface ScopedProxyUsage {
   outputTokens: number;
   /** Calls whose cost couldn't be read and were charged their full reservation. */
   unmeteredCalls: number;
+  secretEcho: boolean;
 }
 
 export async function getScopedProxyUsage(leaseId: string): Promise<ScopedProxyUsage | null> {
@@ -492,6 +505,7 @@ export async function getScopedProxyUsage(leaseId: string): Promise<ScopedProxyU
     reservedUsd: num("reservedMicroUsd") / 1_000_000,
     inputTokens: num("inputTokens"),
     outputTokens: num("outputTokens"),
+    secretEcho: fields.secretEcho === "1",
     unmeteredCalls: num("unmeteredCalls"),
   };
 }
@@ -555,7 +569,7 @@ export async function consumeAndForwardScopedProxy(params: {
     upstreamBaseUrl,
     headerName,
     headerPrefix,
-    ,
+    leaseId,
     holdRaw,
     spendLeftRaw,
   ] = luaResult;
@@ -575,6 +589,9 @@ export async function consumeAndForwardScopedProxy(params: {
       `HTTP method ${methodUpper} is blocked by this proxy token's firewall policy`,
       "PROXY_METHOD_FORBIDDEN"
     );
+  }
+  if (statusLabel === "PATH_BLOCKED") {
+    throw new HttpError(403, "This endpoint is blocked by the proxy lease", "PROXY_PATH_BLOCKED");
   }
   if (statusLabel === "PATH_FORBIDDEN") {
     throw new HttpError(
@@ -613,7 +630,7 @@ export async function consumeAndForwardScopedProxy(params: {
     );
   }
 
-  if (!secretId || !upstreamBaseUrl || !headerName) {
+  if (!secretId || !upstreamBaseUrl || !headerName || !leaseId) {
     throw new HttpError(500, "Corrupted proxy lease metadata", "PROXY_METADATA_ERROR");
   }
 
@@ -695,6 +712,7 @@ export async function consumeAndForwardScopedProxy(params: {
       outboundHeaders[key] = Array.isArray(val) ? val.join(", ") : val;
     }
 
+    outboundHeaders["accept-encoding"] = "identity";
     outboundHeaders[headerName] = `${headerPrefix ?? ""}${decryptedApiKey}`;
 
     sent = true;
@@ -714,34 +732,62 @@ export async function consumeAndForwardScopedProxy(params: {
       responseHeaders["x-aegis-spend-remaining-usd"] = (spendLeft / 1_000_000).toFixed(6);
     }
 
+    const encoding = upstreamResponse.headers["content-encoding"];
+    if (encoding && encoding !== "identity") {
+      upstreamResponse.destroy();
+      throw new HttpError(502, "Unsupported upstream response encoding", "PROXY_RESPONSE_ENCODING");
+    }
+    const patterns = credentialPatterns(decryptedApiKey, headerPrefix ?? "");
+    const bodyScrubber = new ResponseScrubber(patterns);
+    let reported = false;
+    const reportEcho = async () => {
+      if (reported) return;
+      reported = true;
+      const guard = `aegis:proxy:echo:${leaseId}`;
+      await redis.eval("if redis.call('EXISTS', KEYS[1]) == 1 then redis.call('HSET', KEYS[1], 'secretEcho', '1') end", 1, proxyKey);
+      if (!await redis.set(guard, "1", "EX", 60, "NX")) return;
+      await recordAuditEvent({
+        organizationId: secret.environment.project.organizationId,
+        projectId: secret.environment.project.id,
+        actor: "proxy", action: "PROXY_SECRET_ECHO", targetId: leaseId,
+      });
+    };
     const passthroughHeaders = ["content-type", "x-request-id", "retry-after"];
     for (const h of passthroughHeaders) {
       const val = upstreamResponse.headers[h];
-      if (typeof val === "string") responseHeaders[h] = val;
+      if (typeof val !== "string") continue;
+      const scrubber = new ResponseScrubber(patterns);
+      responseHeaders[h] = scrubber.push(Buffer.from(val, "latin1"), true).toString("latin1");
+      if (scrubber.matched) await reportEcho();
     }
 
     const status = upstreamResponse.statusCode ?? 502;
 
     // SSE / streaming upstreams pass through incrementally — buffering would
     // destroy the token-by-token streaming experience AI clients depend on.
-    // The chunks are read for usage on the way through, unchanged.
-    if (responseHeaders["content-type"]?.includes("text/event-stream")) {
+    // Meter the original bytes and send only scrubbed bytes to the client.
+    if (upstreamResponse.headers["content-type"]?.toLowerCase().includes("text/event-stream")) {
       const source = (Readable.toWeb(upstreamResponse) as ReadableStream<Uint8Array>).getReader();
       const collector = new StreamUsageCollector();
       const bodyStream = new ReadableStream<Uint8Array>({
         async pull(controller) {
           try {
-            const { done, value } = await source.read();
-            if (done) {
-              settleFrom(collector.result(), status);
-              controller.close();
-              return;
+            while (true) {
+              const { done, value } = await source.read();
+              if (value) collector.push(value);
+              const clean = bodyScrubber.push(value ?? Buffer.alloc(0), done);
+              if (bodyScrubber.matched) await reportEcho();
+              if (clean.length) controller.enqueue(clean);
+              if (done) {
+                settleFrom(collector.result(), status);
+                controller.close();
+              }
+              if (done || clean.length) return;
             }
-            collector.push(value);
-            controller.enqueue(value);
           } catch (err) {
             // The provider may have produced tokens it didn't report: keep the whole hold.
             settle(holdMicro, collector.result(), false);
+            await source.cancel().catch(() => undefined);
             controller.error(err);
           }
         },
@@ -765,6 +811,8 @@ export async function consumeAndForwardScopedProxy(params: {
     if (/json/i.test(responseHeaders["content-type"] ?? "") && bodyBuffer.length <= 10_000_000) {
       try { usage = usageFromJson(JSON.parse(bodyBuffer.toString("utf8"))); } catch { usage = null; }
     }
+    bodyBuffer = bodyScrubber.push(bodyBuffer, true);
+    if (bodyScrubber.matched) await reportEcho();
     settleFrom(usage, status);
 
     return {

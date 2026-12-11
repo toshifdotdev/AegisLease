@@ -46,6 +46,7 @@ _(branch `account-access-hardening`)_
 
 - **Policy firewall in atomic Redis Lua** — kill switch → millisecond expiry → HTTP method allowlist → URL path prefix allowlist → per-minute RPM → total quota decrement (`CONSUME_PROXY_QUOTA_LUA`); 403/429 responses with quota headers.
 - **Ephemeral proxy tokens (`lse_pxy_…`)** — real upstream API keys never leave the vault; per-request header injection in RAM.
+- **Proxy response protection** — the proxy redacts exact credential echoes in forwarded headers and response bodies, including SSE. Block provider token-issuing paths when granting access.
 - **Kill Switch integration** — proxy lease revocation is checked O(1) inside the Lua gate.
 
 ## Secret Sharing (Burn Links)

@@ -219,6 +219,7 @@ export const AuditActionSchema = z.enum([
   "SCIM_USER_UPDATED",
   "SCIM_USER_DEACTIVATED",
   "BILLING_SUBSCRIPTION_UPDATED",
+  "PROXY_SECRET_ECHO",
   "LEASE_QUERY_EXECUTED",
   "DB_TARGET_ROLES_UPDATED",
   "SECRETS_EXPORTED",
@@ -606,6 +607,7 @@ export const CreateScopedProxyLeaseSchema = z.object({
     .array(HttpMethodSchema)
     .min(1)
     .default(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"]),
+  blockedPathPrefixes: z.array(z.string().trim().min(1).max(1024)).max(64).optional(),
   allowedPathPrefixes: z.array(z.string().trim().min(1)).min(1).default(["/"]),
   ttlSeconds: z.number().int().min(10).max(604800).default(1800),
   issuedTo: z.string().trim().min(1).max(120).optional(),

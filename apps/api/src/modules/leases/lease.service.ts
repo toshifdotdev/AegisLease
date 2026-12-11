@@ -1278,6 +1278,7 @@ export async function getLeaseUsage(principal: AuthenticatedPrincipal, leaseId: 
     maxCostPerCallUsd: usage?.maxCostPerCallUsd ?? null,
     // Settled cost of finished calls, from the provider's token usage.
     spentUsd: usage?.spentUsd ?? null,
+    secretEcho: usage?.secretEcho ?? false,
     // Held for calls still in flight.
     reservedUsd: usage?.reservedUsd ?? null,
     inputTokens: usage?.inputTokens ?? null,
@@ -1332,6 +1333,7 @@ export async function getProjectAgentUsage(
         maxRequests: number | null;
         /** Settled cost: provider token usage, or the fixed price per request. */
         spentUsd: number | null;
+        secretEcho: boolean;
         reservedUsd: number | null;
         spendCapUsd: number | null;
         meter: "tokens" | "requests" | null;
@@ -1365,6 +1367,7 @@ export async function getProjectAgentUsage(
       remainingRequests: usage?.remainingRequests ?? null,
       maxRequests: usage?.maxRequests ?? null,
       spentUsd: usage?.spentUsd ?? null,
+      secretEcho: usage?.secretEcho ?? false,
       reservedUsd: usage?.reservedUsd ?? null,
       spendCapUsd: usage?.spendCapUsd ?? null,
       meter: usage?.meter ?? null,

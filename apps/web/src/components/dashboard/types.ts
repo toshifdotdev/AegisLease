@@ -224,6 +224,7 @@ export interface AgentUsageReport {
       /** Settled cost: the provider's token usage, or the fixed price per request. */
       spentUsd?: number | null;
       /** Held for calls still in flight. */
+      secretEcho?: boolean;
       reservedUsd?: number | null;
       spendCapUsd?: number | null;
       meter?: "tokens" | "requests" | null;
