@@ -55,6 +55,7 @@ describe("Database connectors", () => {
 
   beforeAll(async () => {
     server = app.listen(0, "127.0.0.1");
+    await new Promise<void>((resolve) => server.once("listening", () => resolve()));
     const port = (server.address() as AddressInfo).port;
     const reg = await request(app).post("/api/auth/register").send({
       email: `connector-owner-${run}@example.test`, password: "ConnectorTestOnly42!", name: "Owner", organizationName: `Connector ${run}`,
