@@ -5578,6 +5578,9 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
+          "409": {
+            "description": "SUBSCRIPTION_EXISTS: the workspace already pays for a plan; change or cancel it through the customer portal"
+          },
           "503": {
             "description": "BILLING_NOT_CONFIGURED"
           }

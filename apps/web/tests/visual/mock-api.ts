@@ -279,6 +279,28 @@ const sessions = [
 ];
 const RECOVERY = Array.from({ length: 8 }, (_, i) => `aegl_rc_test${String(i).padStart(8, "0")}`);
 
+const PRICING = {
+  SPARK: { monthlyUsd: 0, annualMonthlyEquivalentUsd: 0, annualTotalUsd: 0, tagline: "Solo developers and local sandboxes" },
+  WARD: { monthlyUsd: 24, annualMonthlyEquivalentUsd: 19, annualTotalUsd: 228, tagline: "Early teams and startups up to 5 engineers" },
+  SHIELD: { monthlyUsd: 69, annualMonthlyEquivalentUsd: 59, annualTotalUsd: 708, tagline: "Production engineering, KEK rotation and AI agent fleets" },
+  CITADEL: { monthlyUsd: 249, annualMonthlyEquivalentUsd: 199, annualTotalUsd: 2388, tagline: "Enterprise zero-trust, SAML 2.0, SCIM 2.0 and SIEM scale" },
+};
+const ALL_QUOTAS = {
+  SPARK: { maxProjects: 2, maxSecretsPerProject: 25, maxDbTargets: 1, maxLeaseTtlSeconds: 3600, maxSeats: 1, allowScopedProxy: false, allowKekRotation: false, allowEnterpriseSso: false },
+  WARD: { maxProjects: 5, maxSecretsPerProject: 150, maxDbTargets: 3, maxLeaseTtlSeconds: 14400, maxSeats: 5, allowScopedProxy: true, allowKekRotation: false, allowEnterpriseSso: false },
+  SHIELD: QUOTAS,
+  CITADEL: { maxProjects: 10000, maxSecretsPerProject: 100000, maxDbTargets: 1000, maxLeaseTtlSeconds: 604800, maxSeats: 10000, allowScopedProxy: true, allowKekRotation: true, allowEnterpriseSso: true },
+};
+const billing = (plan: "subscribed" | "free") => ({
+  organizationId: "org_kestrel", organizationName: "Kestrel Systems", environment: "test_mode", dodoConfigured: true,
+  allQuotas: ALL_QUOTAS, pricing: PRICING,
+  ...(plan === "subscribed"
+    ? { planTier: "SHIELD", subscriptionStatus: "active", billingInterval: "annual", currentPeriodEnd: "2027-03-14T00:00:00.000Z", hasCustomerPortal: true, quotas: QUOTAS,
+      usage: { seatsUsed: 5, projectsUsed: 1, dbTargetsUsed: 4, activeLeases: 8 } }
+    : { planTier: "SPARK", subscriptionStatus: "free", billingInterval: null, currentPeriodEnd: null, hasCustomerPortal: false, quotas: ALL_QUOTAS.SPARK,
+      usage: { seatsUsed: 1, projectsUsed: 2, dbTargetsUsed: 1, activeLeases: 2 } }),
+});
+
 // Path → JSON body. Anything unlisted answers 503, the same as an unreachable
 // API, which every view already handles (an empty 200 crashes some of them).
 const routes: Array<[string, RegExp, unknown]> = [
@@ -297,6 +319,8 @@ const routes: Array<[string, RegExp, unknown]> = [
     verifiedAt: NOW.toISOString(), prunedThroughSequence: 1204, prunedAt: at(-86400 * 6),
   }],
   ["PATCH", /^\/api\/orgs\/[^/]+\/audit\/retention$/, { id: "org_kestrel", auditRetentionDays: 90 }],
+  ["POST", /^\/api\/orgs\/[^/]+\/billing\/portal$/, { portalUrl: "https://billing.example.test/portal" }],
+  ["POST", /^\/api\/orgs\/[^/]+\/billing\/checkout$/, { sessionId: "cks_test", checkoutUrl: "https://billing.example.test/checkout", tier: "SHIELD", interval: "annual" }],
   ["GET", /^\/api\/auth\/sessions$/, { sessions }],
   ["DELETE", /^\/api\/auth\/sessions\/[^/]+$/, { revoked: true }],
   ["POST", /^\/api\/auth\/sessions\/revoke-all$/, { revokedCount: 2 }],
@@ -380,7 +404,11 @@ const routes: Array<[string, RegExp, unknown]> = [
 export interface ApiCall { method: string; path: string; body: unknown }
 
 /** Mocks the API. Returns the list of non-GET calls so tests can assert on them. */
-export async function mockApi(page: Page, { signedIn, readyToClaim = false, twoFactor = true }: { signedIn: boolean; readyToClaim?: boolean; twoFactor?: boolean }) {
+export async function mockApi(page: Page, { signedIn, readyToClaim = false, twoFactor = true, plan = "subscribed" }: {
+  signedIn: boolean; readyToClaim?: boolean; twoFactor?: boolean; plan?: "subscribed" | "free";
+}) {
+  // Checkout and the billing portal live on the payment provider; answer them here so tests stay offline.
+  await page.route("https://billing.example.test/**", (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<title>Payment provider</title>" }));
   const inbox = { projectId: project.id, canReview: true, serverTime: NOW.toISOString(), items: readyToClaim ? [...inboxItems.slice(0, 2), READY_TO_CLAIM, ...inboxItems.slice(2)] : inboxItems };
   const calls: ApiCall[] = [];
   await page.clock.setFixedTime(NOW);
@@ -396,6 +424,7 @@ export async function mockApi(page: Page, { signedIn, readyToClaim = false, twoF
     const method = req.method();
     if (method === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
     if (!signedIn && pathname === "/api/auth/me") return route.fulfill({ status: 401, headers: cors, json: { message: "Unauthorized" } });
+    if (method === "GET" && /^\/api\/orgs\/[^/]+\/billing$/.test(pathname)) return route.fulfill({ status: 200, headers: cors, json: billing(plan) });
     if (!twoFactor && method === "GET" && pathname === "/api/auth/me") {
       return route.fulfill({ status: 200, headers: cors, json: { ...profile, twoFactorEnabled: false, recoveryCodesLeft: null } });
     }

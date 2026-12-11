@@ -614,3 +614,31 @@ test("sign-in page warns about few recovery codes, manages sessions and shows SS
   await off.getByRole("button", { name: "Turn off" }).click();
   await expect.poll(() => calls.find((c) => c.path === "/api/auth/2fa/disable")?.body).toEqual({ code: "aegl_rc_test00000003" });
 });
+
+test("billing shows the plan and usage, and a paying workspace manages billing instead of starting a second checkout", async ({ page }) => {
+  const calls = await openConsole(page, "/dashboard/billing");
+  const current = page.getByRole("region", { name: "Current plan" });
+  await expect(current).toContainText("Shield");
+  await expect(current).toContainText("$59 a month, billed yearly ($708)");
+  await expect(current).toContainText("Renews Mar 14, 2027");
+  await expect(page.getByRole("region", { name: "What you're using" })).toContainText("5 of 15");
+  const plans = page.getByRole("table", { name: "Plans" });
+  await expect(plans.getByRole("row", { name: /Longest lease/ })).toContainText("7 days");
+  await expect(plans.getByRole("button", { name: /^Choose/ })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Manage billing" }).click();
+  await expect(page).toHaveURL("https://billing.example.test/portal");
+  expect(calls.some((c) => c.path === "/api/orgs/org_kestrel/billing/portal")).toBe(true);
+});
+
+test("billing lets a free workspace pick a plan and period, and highlights a suggested plan", async ({ page }) => {
+  const calls = await mockApi(page, { signedIn: true, plan: "free" });
+  await page.goto("/dashboard/billing?upgrade=CITADEL");
+  const plans = page.getByRole("table", { name: "Plans" });
+  await expect(plans).toContainText("$2,388 a year, saves $600");
+  await page.getByRole("radiogroup", { name: "Billing period" }).getByRole("radio", { name: "Monthly" }).click();
+  await expect(plans).not.toContainText("a year, saves");
+  await plans.getByRole("button", { name: "Choose Ward, billed monthly" }).click();
+  await expect(page).toHaveURL("https://billing.example.test/checkout");
+  expect(calls.find((c) => c.path === "/api/orgs/org_kestrel/billing/checkout")?.body).toEqual({ tier: "WARD", interval: "monthly" });
+});

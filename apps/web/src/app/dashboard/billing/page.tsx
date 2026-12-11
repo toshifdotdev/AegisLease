@@ -1,7 +1,5 @@
 "use client";
-
-import { SectionPage } from "@/components/console/section-page";
-
+import { BillingPage } from "@/components/console/billing/billing-page";
 export default function Page() {
-  return <SectionPage id="billing" />;
+  return <BillingPage />;
 }

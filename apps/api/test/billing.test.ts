@@ -276,7 +276,7 @@ describe("Dodo Payments SaaS Billing & Signed Webhook Reconciliation", () => {
         product_cart: [{ product_id: plans.shield, quantity: 1 }],
         customer: { email: expect.any(String), name: "Billing Owner" },
         metadata: expect.objectContaining({ organization_id: org.id, target_tier: "SHIELD", billing_interval: "annual" }),
-        return_url: "http://consumer.example.test/dashboard?tab=billing&checkout=return",
+        return_url: "http://consumer.example.test/dashboard/billing?checkout=return",
       }));
       expect((await getSummary()).planTier).toBe("SPARK");
 
@@ -286,6 +286,13 @@ describe("Dodo Payments SaaS Billing & Signed Webhook Reconciliation", () => {
       await deliver("subscription.renewed", 2, { ...identity, product_id: plans.shield, next_billing_date: renewedUntil }).expect(200);
       expect(await getSummary()).toMatchObject({ planTier: "SHIELD", subscriptionStatus: "active", billingInterval: "annual",
         currentPeriodEnd: renewedUntil, quotas: { allowKekRotation: true, maxSeats: 15 } });
+
+      // A paying workspace can't start a second subscription; the webhook would ignore it after charging.
+      const calls = checkout.mock.calls.length;
+      const second = await request(app).post(`/api/orgs/${org.id}/billing/checkout`).set("Authorization", guard)
+        .send({ tier: "CITADEL", interval: "monthly" }).expect(409);
+      expect(second.body.error).toBe("SUBSCRIPTION_EXISTS");
+      expect(checkout.mock.calls.length).toBe(calls);
 
       await deliver("payment.failed", 9).expect(200);
       expect((await getSummary()).subscriptionStatus).toBe("active");

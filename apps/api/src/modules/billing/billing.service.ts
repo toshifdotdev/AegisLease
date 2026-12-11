@@ -143,6 +143,17 @@ export async function createBillingCheckoutSession(
   const { organization } = await assertOrgRole(principal, organizationId, "ADMIN");
   const cfg = readBillingConfig();
 
+  // A second checkout would start a second subscription. The webhook ignores
+  // subscriptions other than the linked one, so it would be charged and do nothing.
+  if (organization.planTier !== "SPARK" && organization.dodoSubscriptionId &&
+      ["active", "past_due"].includes(organization.subscriptionStatus)) {
+    throw new HttpError(
+      409,
+      "This workspace already has a subscription. Change or cancel it from Manage billing instead of starting a new checkout.",
+      "SUBSCRIPTION_EXISTS"
+    );
+  }
+
   if (!cfg.apiKey) {
     throw new HttpError(
       503,
@@ -173,7 +184,7 @@ export async function createBillingCheckoutSession(
       billing_interval: input.interval,
     },
     customization: { theme: "dark" },
-    return_url: `${cfg.appBaseUrl}/dashboard?tab=billing&checkout=return`,
+    return_url: `${cfg.appBaseUrl}/dashboard/billing?checkout=return`,
   }).catch(() => {
     throw new HttpError(502, "Dodo Payments could not create a checkout session", "BILLING_UPSTREAM_ERROR");
   });
