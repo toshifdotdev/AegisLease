@@ -39,6 +39,7 @@ export function ProxyPage() {
   const [tab, setTab] = useState<Tab>("tokens");
   const [creating, setCreating] = useState(false);
   const [registering, setRegistering] = useState(false);
+  const [labelFilter, setLabelFilter] = useState("");
 
   useEffect(() => {
     const v = new URLSearchParams(window.location.search).get("view");
@@ -47,6 +48,10 @@ export function ProxyPage() {
   const go = (t: Tab) => { setTab(t); window.history.replaceState(null, "", t === "tokens" ? sectionHref("proxy") : `${sectionHref("proxy")}?view=${t}`); };
 
   const tokens = useMemo(() => (leases.data ?? []).filter((l) => l.type === "SCOPED_PROXY" && isLive(l)).sort((a, b) => Date.parse(a.expiresAt) - Date.parse(b.expiresAt)), [leases.data]);
+  const labelQuery = labelFilter.trim().toLowerCase();
+  const matchingTokens = labelQuery
+    ? tokens.filter((token) => token.labels?.some((label) => label.toLowerCase().includes(labelQuery)))
+    : tokens;
   const usageByLease = useMemo(() => new Map((usage.data?.agents ?? []).flatMap((a) => (a.leases ?? []).map((l) => [l.leaseId, l] as const))), [usage.data]);
   const allowed = activeOrg?.quotas.allowScopedProxy !== false;
   const liveAgents = (agents.data ?? []).filter((a) => !a.revokedAt);
@@ -83,13 +88,31 @@ export function ProxyPage() {
 
       {tab === "tokens" && (
         <section role="tabpanel" aria-label="Proxy tokens" className="overflow-hidden console-card">
+          {tokens.length > 0 && (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-console-line px-4 py-3">
+              <label htmlFor="proxy-label-filter" className="text-xs text-console-ink-2">Filter by label</label>
+              <input id="proxy-label-filter" type="search" placeholder="e.g. ticket=OPS-12" value={labelFilter}
+                onChange={(e) => setLabelFilter(e.target.value)} className={`${fieldClass} w-44! font-console-mono text-xs`} />
+              {labelQuery && <span role="status" className="text-xs text-console-ink-3">{matchingTokens.length} of {tokens.length} tokens</span>}
+            </div>
+          )}
           {leases.isLoading ? (
             <div className="space-y-px" role="status" aria-label="Loading tokens">{[0, 1].map((i) => <div key={i} className="h-14 animate-pulse bg-white/[0.02]" />)}</div>
+          ) : leases.isError && !leases.data ? (
+            <div className="space-y-2 px-6 py-12 text-center">
+              <p className="text-console-ink-3">Couldn’t load proxy tokens.</p>
+              <Button size="sm" variant="secondary" onPress={() => void leases.refetch()}>Try again</Button>
+            </div>
           ) : tokens.length === 0 ? (
             <div className="px-6 py-12 text-center text-console-ink-3">
               No live proxy tokens. Create one, or let an agent create its own through <code className="font-console-mono text-xs">aegis_proxy_call</code>.
             </div>
-          ) : <TokenTable tokens={tokens} usage={usageByLease} now={now} />}
+          ) : matchingTokens.length === 0 ? (
+            <div className="space-y-2 px-6 py-12 text-center">
+              <p className="text-console-ink-3">No live tokens match this label.</p>
+              <Button size="sm" variant="secondary" onPress={() => setLabelFilter("")}>Clear filter</Button>
+            </div>
+          ) : <TokenTable tokens={matchingTokens} usage={usageByLease} now={now} />}
         </section>
       )}
       {tab === "agents" && <AgentsTable agents={agents.data ?? []} usage={usage.data} loading={agents.isLoading} now={now} />}
@@ -170,6 +193,15 @@ function TokenTable({ tokens, usage, now }: { tokens: LeaseRecord[]; usage: Map<
               <tr key={l.id} className="border-b border-console-line last:border-b-0 hover:bg-white/[0.025]">
                 <td className={td}>
                   <Holder issuedTo={l.issuedTo} sub={<span className="flex items-center gap-1.5"><EnvDot env={l.environment.name} />{l.environment.name}{l.heartbeatIntervalSeconds ? ` · heartbeat ${l.heartbeatIntervalSeconds}s` : ""}</span>} />
+                  {Boolean(l.labels?.length) && (
+                    <div className="mt-1.5 flex max-w-[13rem] flex-wrap gap-1 pl-[38px] sm:max-w-sm">
+                      {l.labels?.map((label) => (
+                        <Tag key={label} className="h-auto! max-w-full py-1 font-console-mono">
+                          <span className="break-all whitespace-normal">{label}</span>
+                        </Tag>
+                      ))}
+                    </div>
+                  )}
                   {u?.secretEcho && <div className="mt-1.5 pl-[38px]" title="The provider sent the real key back in a response. AegisLease removed it before the agent saw it."><Tag tone="warn">Credential echo blocked</Tag></div>}
                   {u?.denials && u.denials.total > 0 && (
                     <div className="mt-1.5 pl-[38px]" title={`Refused: ${denialBreakdown(u.denials.byCode)}`}>

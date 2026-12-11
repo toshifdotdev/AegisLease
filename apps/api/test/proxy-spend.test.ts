@@ -97,6 +97,41 @@ describe("Spend caps metered on real token usage", () => {
   const usage = async (leaseId: string) =>
     (await request(app).get(`/api/leases/${leaseId}/usage`).set("Authorization", `Bearer ${token}`).expect(200)).body;
 
+  it("stores proxy labels and reports them independently of Redis usage", async () => {
+    const labels = ["ticket=OPS-12", "run=nightly"];
+    const issued = await request(app).post("/api/leases/scoped-proxy").set("Authorization", `Bearer ${token}`)
+      .send({ projectId, environment: "dev", secretKey: "LLM_KEY", upstreamBaseUrl: upstreamUrl, labels })
+      .expect(201);
+    const leaseId = issued.body.lease.id as string;
+    expect(issued.body.lease.labels).toEqual(labels);
+    const audit = await prisma.auditLog.findFirstOrThrow({ where: { targetId: leaseId, action: "LEASE_ISSUED" } });
+    expect(audit.metadata).toMatchObject({ labels });
+    expect(JSON.stringify(audit.metadata)).not.toContain(issued.body.proxy.proxyToken);
+    expect((await usage(leaseId)).labels).toEqual(labels);
+
+    const index = `aegis:proxy:lease-index:${leaseId}`;
+    const hash = (await redis.get(index))!;
+    await redis.del(index, hash);
+    expect(await usage(leaseId)).toMatchObject({ labels, usedRequests: null });
+    const report = await request(app).get(`/api/projects/${projectId}/agent-usage`).set("Authorization", `Bearer ${token}`).expect(200);
+    expect(report.body.agents.flatMap((agent: { leases: unknown[] }) => agent.leases)).toContainEqual(
+      expect.objectContaining({ leaseId, labels, usedRequests: null })
+    );
+    const list = await request(app).get(`/api/projects/${projectId}/leases`).set("Authorization", `Bearer ${token}`).expect(200);
+    expect(list.body.leases).toContainEqual(expect.objectContaining({ id: leaseId, labels }));
+  });
+
+  it("rejects duplicate label keys at issuance and accepts requests without labels", async () => {
+    const before = await prisma.lease.count({ where: { projectId } });
+    const result = await request(app).post("/api/leases/scoped-proxy").set("Authorization", `Bearer ${token}`)
+      .send({ projectId, environment: "dev", secretKey: "LLM_KEY", upstreamBaseUrl: upstreamUrl, labels: ["run=nightly", "run=weekly"] })
+      .expect(400);
+    expect(result.body.error).toBe("VALIDATION_ERROR");
+    expect(await prisma.lease.count({ where: { projectId } })).toBe(before);
+    const lease = await issue({});
+    expect((await usage(lease.leaseId)).labels).toEqual([]);
+  });
+
   it("blocks token paths before forwarding and redacts echoes with one safe audit", async () => {
     const lease = await issue({ blockedPathPrefixes: ["/fixture/token"] });
     const before = upstreamCalls;

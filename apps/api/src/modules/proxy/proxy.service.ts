@@ -391,6 +391,7 @@ export async function issueScopedProxyLease(
       scope: "READ_ONLY",
       status: "ACTIVE",
       issuedTo,
+      labels: input.labels ?? [],
       agentIdentityId,
       ttlSeconds: effectiveTtlSeconds,
       heartbeatIntervalSeconds: input.heartbeatIntervalSeconds ?? null,
@@ -447,6 +448,7 @@ export async function issueScopedProxyLease(
     targetId: lease.id,
     metadata: {
       leaseType: "SCOPED_PROXY",
+      labels: lease.labels,
       secretKey: secret.key,
       environment: environment.name,
       upstreamOrigin: new URL(normalizedBaseUrl).origin,

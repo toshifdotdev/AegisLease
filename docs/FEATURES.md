@@ -48,6 +48,7 @@ _(branch `account-access-hardening`)_
 - **Ephemeral proxy tokens (`lse_pxy_…`)** — real upstream API keys never leave the vault; per-request header injection in RAM.
 - **Proxy refusal accounting** — per-token rule counts, throttled audit summaries and a ten-minute probing warning in the project Inbox.
 - **Proxy response protection** — the proxy redacts exact credential echoes in forwarded headers and response bodies, including SSE. Block provider token-issuing paths when granting access.
+- **Proxy token labels** — attach up to 20 `key=value` labels when creating a token and use them to filter the live token table. The lease, usage reports and issuance audit retain them after Redis expires.
 - **Kill Switch integration** — proxy lease revocation is checked O(1) inside the Lua gate.
 
 ## Secret Sharing (Burn Links)

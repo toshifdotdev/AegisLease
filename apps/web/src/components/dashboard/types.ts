@@ -190,6 +190,8 @@ export interface LeaseRecord {
   databaseTargetId?: string | null;
   databaseTarget?: { id: string; name: string } | null;
   issuedTo: string;
+  /** Operational labels stored for a scoped proxy token. */
+  labels?: string[];
   agentIdentityId: string | null;
   ttlSeconds: number;
   heartbeatIntervalSeconds: number | null;
@@ -219,6 +221,8 @@ export interface AgentUsageReport {
     activeLeases: number;
     leases?: Array<{
       leaseId: string;
+      /** Token labels stay available when the live usage counters expire. */
+      labels?: string[];
       usedRequests: number | null;
       remainingRequests: number | null;
       maxRequests: number | null;

@@ -232,6 +232,8 @@ export class AegisApiClient {
     leaseId: string;
     issuedTo: string | null;
     status: string;
+    /** The token's stored key=value labels. */
+    labels: string[];
     usedRequests: number | null;
     remainingRequests: number | null;
     maxRequests: number | null;
@@ -251,6 +253,8 @@ export class AegisApiClient {
     allowedMethods?: string[];
     blockedPathPrefixes?: string[];
     allowedPathPrefixes?: string[];
+    /** Up to 20 key=value labels for the token's run, ticket or other metadata. */
+    labels?: string[];
     ttlSeconds?: number;
     issuedTo?: string;
     heartbeatIntervalSeconds?: number;
@@ -258,7 +262,7 @@ export class AegisApiClient {
     spendCapUsd?: number;
     agentId?: string;
   }): Promise<{
-    lease: { id: string; expiresAt: string };
+    lease: { id: string; expiresAt: string; labels: string[] };
     proxy: {
       proxyToken: string;
       proxyBasePath: string;

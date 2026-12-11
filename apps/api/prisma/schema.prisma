@@ -477,6 +477,8 @@ model Lease {
   /// Existing target role granted to the lease role, when one was requested.
   grantedRole              String?
   issuedTo                 String
+  /// The scoped proxy token's key=value labels, retained with the lease.
+  labels                   String[]    @default([])
   agentIdentityId          String?
   ttlSeconds               Int
   heartbeatIntervalSeconds Int?

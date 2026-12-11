@@ -6593,6 +6593,9 @@
                     },
                     "denials": {
                       "$ref": "#/components/schemas/ProxyDenialSummary"
+                    },
+                    "labels": {
+                      "$ref": "#/components/schemas/ProxyLabels"
                     }
                   }
                 }
@@ -6639,6 +6642,9 @@
                                 },
                                 "denials": {
                                   "$ref": "#/components/schemas/ProxyDenialSummary"
+                                },
+                                "labels": {
+                                  "$ref": "#/components/schemas/ProxyLabels"
                                 }
                               }
                             }
@@ -7500,6 +7506,9 @@
               "null"
             ],
             "description": "Existing role granted to the lease role, if one was requested."
+          },
+          "labels": {
+            "$ref": "#/components/schemas/ProxyLabels"
           }
         },
         "required": [
@@ -7650,6 +7659,9 @@
               "maxLength": 1024
             },
             "description": "Upstream-relative prefixes denied before the allowlist, including token-issuing paths. Matched case-insensitively after repeated slashes are collapsed."
+          },
+          "labels": {
+            "$ref": "#/components/schemas/ProxyLabels"
           }
         },
         "required": [
@@ -8225,6 +8237,22 @@
             ]
           }
         }
+      },
+      "ProxyLabels": {
+        "type": "array",
+        "maxItems": 20,
+        "default": [],
+        "items": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}=[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$"
+        },
+        "description": "Operational key=value labels. Keys must be distinct (case-sensitive). Issuance trims surrounding whitespace. Labels are stored on the lease and in its issuance audit entry. Use non-secret values.",
+        "examples": [
+          [
+            "ticket=OPS-12",
+            "run=nightly"
+          ]
+        ]
       }
     },
     "responses": {

@@ -76,6 +76,15 @@ const RECEIPT = {
   auditEntry: { sequence: 1827, entryHash: "8d2f61c04b9e3a7f5c1d0e2b4a6f8c9d1e3f5a7b9c0d2e4f6a8b0c1d3e5f7a9b" },
 };
 
+const proxyLease = {
+  id: "lse_pxy771", type: "SCOPED_PROXY", scope: "READ_ONLY", status: "ACTIVE", verification: null, pgRoleName: null, grantedRole: null,
+  issuedTo: "agent:support-triage", agentIdentityId: "agt_support" as string | null, ttlSeconds: 3600,
+  heartbeatIntervalSeconds: 60 as number | null, lastHeartbeatAt: at(-25) as string | null,
+  labels: ["ticket=OPS-12", "run=nightly"],
+  expiresAt: at(2140), revokedAt: null, revocationReason: null, createdAt: at(-1460), environment: { name: "prod" },
+  databaseTargetId: null, databaseTarget: null,
+};
+
 const leases = [
   lease("lse_c2d8f1", "tgt_prod_replica", "READ_ONLY", "agent:support-triage", 300, 125),
   lease("lse_7f3a2c", "tgt_prod_replica", "READ_ONLY", "ci:deploy-api", 1800, 760),
@@ -87,11 +96,7 @@ const leases = [
   lease("lse_0d4c12", "tgt_prod_primary", "READ_WRITE", "marcus.lee@kestrel.systems", 3600, -1980, ended("PENDING", 1980, "ttl_expired")),
   lease("lse_6f20b8", "tgt_dev", "READ_ONLY", "query:clara@kestrel.systems", 60, -4210, ended("CONFIRMED", 4210, "query_complete")),
   lease("lse_a1c9e5", "tgt_prod_replica", "READ_ONLY", "agent:support-triage", 300, -7300, ended("CONFIRMED", 7300, "mcp_session_ended")),
-  {
-    id: "lse_pxy771", type: "SCOPED_PROXY", scope: "READ_ONLY", status: "ACTIVE", verification: null, pgRoleName: null, grantedRole: null,
-    issuedTo: "agent:support-triage", agentIdentityId: "agt_support", ttlSeconds: 3600, heartbeatIntervalSeconds: 60, lastHeartbeatAt: at(-25),
-    expiresAt: at(2140), revokedAt: null, revocationReason: null, createdAt: at(-1460), environment: { name: "prod" }, databaseTargetId: null, databaseTarget: null,
-  },
+  proxyLease,
 ];
 
 const agents = [
@@ -333,7 +338,6 @@ const billing = (plan: "subscribed" | "free") => ({
 const routes: Array<[string, RegExp, unknown]> = [
   ["GET", /^\/api\/auth\/me$/, profile],
   ["GET", /^\/api\/orgs\/[^/]+\/projects$/, { projects: [project] }],
-  ["GET", /^\/api\/projects\/[^/]+\/leases$/, { leases, serverTime: NOW.toISOString() }],
   ["GET", /^\/api\/projects\/[^/]+\/access-requests$/, { requests: accessRequests }],
   ["GET", /^\/api\/projects\/[^/]+\/canaries$/, { canaries }],
   ["GET", /^\/api\/canaries\/[^/]+\/trips$/, { trips: canaryTrips }],
@@ -411,10 +415,6 @@ const routes: Array<[string, RegExp, unknown]> = [
   ["POST", /^\/api\/secrets\/personal-overrides$/, { id: "ovr_new" }],
   ["PATCH", /^\/api\/projects\/[^/]+\/environments\/[^/]+$/, { maxLeaseTtlSeconds: 3600 }],
   ["POST", /^\/api\/orgs\/[^/]+\/rotate-kek$/, { newKekVersion: 3, rotatedSecretVersions: 21 }],
-  ["POST", /^\/api\/leases\/scoped-proxy$/, {
-    lease: { id: "lse_pxy900", issuedTo: "clara@kestrel.systems" },
-    proxy: { proxyToken: "lse_pxy_test0000only", proxyUrlPath: "/api/proxy", tokenHeader: "X-Aegis-Proxy-Token" },
-  }],
   ["POST", /^\/api\/access-requests\/[^/]+\/review$/, { ok: true }],
   ["POST", /^\/api\/leases$/, {
     lease: { id: "lse_new001" },
@@ -449,6 +449,7 @@ export async function mockApi(page: Page, { signedIn, probing = false, readyToCl
   if (probing) inbox.items = [...inbox.items, { id: "probing:lse_pxy771", kind: "proxy_probing", severity: "warning", at: null,
     lease: { id: "lse_pxy771", issuedTo: "agent:support-triage" } }];
   const calls: ApiCall[] = [];
+  const projectLeases = readyToClaim ? [...leases, JIT_LEASE] : [...leases];
   await page.clock.setFixedTime(NOW);
   if (signedIn) {
     await page.addInitScript(() => {
@@ -473,6 +474,18 @@ export async function mockApi(page: Page, { signedIn, probing = false, readyToCl
       return route.fulfill({ status: 200, headers: cors, json: { ...profile, twoFactorEnabled: false, recoveryCodesLeft: null } });
     }
     if (method !== "GET") calls.push({ method, path: pathname, body: req.postDataJSON() });
+    if (method === "POST" && pathname === "/api/leases/scoped-proxy") {
+      const input = req.postDataJSON() as { environment: string; ttlSeconds: number; labels?: string[] };
+      const lease = {
+        ...proxyLease, id: "lse_pxy900", agentIdentityId: null, heartbeatIntervalSeconds: null, lastHeartbeatAt: null,
+        issuedTo: "clara@kestrel.systems", labels: input.labels ?? [], ttlSeconds: input.ttlSeconds,
+        expiresAt: at(input.ttlSeconds), createdAt: at(0), environment: { name: input.environment },
+      };
+      projectLeases.unshift(lease);
+      return route.fulfill({ status: 201, headers: cors, json: {
+        lease, proxy: { proxyToken: "lse_pxy_test0000only", proxyUrlPath: "/api/proxy", tokenHeader: "X-Aegis-Proxy-Token" },
+      } });
+    }
     if (method === "GET" && /^\/api\/projects\/[^/]+\/inbox$/.test(pathname)) return route.fulfill({ status: 200, headers: cors, json: inbox });
     if (method === "GET" && /^\/api\/orgs\/[^/]+\/audit$/.test(pathname) && new URL(req.url()).searchParams.has("beforeSequence")) {
       const before = Number(new URL(req.url()).searchParams.get("beforeSequence"));
@@ -501,8 +514,8 @@ export async function mockApi(page: Page, { signedIn, probing = false, readyToCl
     if (readyToClaim && method === "GET" && /^\/api\/projects\/[^/]+\/access-requests$/.test(pathname)) {
       return route.fulfill({ status: 200, headers: cors, json: { requests: [CLAIMABLE_REQUEST, ...accessRequests] } });
     }
-    if (readyToClaim && method === "GET" && /^\/api\/projects\/[^/]+\/leases$/.test(pathname)) {
-      return route.fulfill({ status: 200, headers: cors, json: { leases: [...leases, JIT_LEASE], serverTime: NOW.toISOString() } });
+    if (method === "GET" && /^\/api\/projects\/[^/]+\/leases$/.test(pathname)) {
+      return route.fulfill({ status: 200, headers: cors, json: { leases: projectLeases, serverTime: NOW.toISOString() } });
     }
     const hit = routes.find(([m, re]) => m === method && re.test(pathname));
     if (!hit) return route.fulfill({ status: 503, headers: cors, json: { message: "Service unavailable in visual tests" } });

@@ -54,7 +54,7 @@ December 2026. A working list to pick from, drawn from [MARKET_RESEARCH.md](MARK
 | — | **Two approvers for production** | Teleport | Medium for regulated teams | S–M | ⏳ |
 | — | **Read-only mode for the MCP server** that hides write tools | Doppler | Low–medium; cheap safety | S | ⏳ |
 | — | **Log proxy denials** (wrong method, cap reached) with the lease, so owners see an agent probing | Keycard | Medium | S | ✅ |
-| — | **Labels on proxy tokens** (which run, which ticket) | Infisical | Low | S | ⏳ |
+| — | **Labels on proxy tokens** (which run, which ticket) | Infisical | Low | S | ✅ |
 
 ## What nobody does well that customers need
 
@@ -84,3 +84,7 @@ The proxy redacts exact echoes of the injected credential, with or without its h
 ## Proxy refusal accounting, as built
 
 The Redis policy gate counts each refused call by lease and public rule code. The AI proxy table shows total refusals and the last rule. The project Inbox warns when one token has more than 20 path, method or revoked-token refusals in ten minutes; rate, quota and spend refusals are counted but don't warn, because a busy agent's SDK retries them. Per-rule audit summaries are written at most once a minute per rule, with a follow-up a minute later for the rest of a burst, and persist after live counters expire.
+
+## Proxy token labels, as built
+
+Add up to 20 distinct `key=value` labels when creating a token. The token table shows them next to the holder and can filter by a key, value or pair. Labels stay on the lease after Redis drops live usage and appear in usage reports and the issuance audit entry.

@@ -580,6 +580,17 @@ export const HttpMethodSchema = z.enum([
 ]);
 export type AllowedHttpMethod = z.infer<typeof HttpMethodSchema>;
 
+/** Operational metadata for identifying a proxy token's run or ticket. */
+export const ProxyLabelsSchema = z.array(
+  z.string().trim().regex(
+    /^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}=[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/,
+    "Use key=value with letters, digits, underscores, dots or hyphens. Start both parts with a letter or digit. Keys can be up to 32 characters and values up to 64."
+  )
+).max(20, "Use up to 20 labels.").refine(
+  (labels) => new Set(labels.map((label) => label.split("=")[0])).size === labels.length,
+  "Use each label key only once."
+);
+
 /**
  * Policy-Aware AI-Agent & Contractor API Firewall Proxy Schema
  */
@@ -618,6 +629,8 @@ export const CreateScopedProxyLeaseSchema = z.object({
   allowedPathPrefixes: z.array(z.string().trim().min(1)).min(1).default(["/"]),
   ttlSeconds: z.number().int().min(10).max(604800).default(1800),
   issuedTo: z.string().trim().min(1).max(120).optional(),
+  /** Operational metadata stored with the lease and its issuance audit. */
+  labels: ProxyLabelsSchema.optional(),
   // Dead-Man's Switch for agents: the lease (and its proxy token) is reaped
   // when no heartbeat arrives for 3 consecutive intervals.
   heartbeatIntervalSeconds: z.number().int().min(5).max(3600).optional(),

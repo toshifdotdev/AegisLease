@@ -256,6 +256,33 @@ test("a refused token shows the last rule and its probing warning opens the toke
   await expect(drawer.getByRole("link", { name: "An agent may be probing" })).toHaveAttribute("href", "/dashboard/ai-proxy");
 });
 
+test("proxy tokens accept labels, display them and filter live tokens by label", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const calls = await openConsole(page, "/dashboard/ai-proxy");
+  await expect(page.getByText("ticket=OPS-12", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Create proxy token" }).click();
+  const dialog = page.getByRole("dialog", { name: "Create proxy token" });
+  const labels = dialog.getByLabel("Labels (optional)");
+  await labels.fill("run=nightly\nrun=weekly");
+  await expect(dialog.getByText("Use each label key only once.")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Create token" })).toBeDisabled();
+  await labels.fill("ticket=OPS-45\nrun=weekly");
+  await dialog.getByRole("button", { name: "Create token" }).click();
+  await expect.poll(() => calls.find((c) => c.path === "/api/leases/scoped-proxy")?.body).toMatchObject({
+    labels: ["ticket=OPS-45", "run=weekly"],
+  });
+  await dialog.getByRole("button", { name: "Done" }).click();
+  const filter = page.getByRole("searchbox", { name: "Filter by label" });
+  await filter.fill("ops-45");
+  await expect(page.getByText("ticket=OPS-45", { exact: true })).toBeVisible();
+  await expect(page.getByText("ticket=OPS-12", { exact: true })).toHaveCount(0);
+  await filter.fill("run=missing");
+  await expect(page.getByText("No live tokens match this label.")).toBeVisible();
+  await page.getByRole("button", { name: "Clear filter" }).click();
+  await expect(page.getByText("ticket=OPS-12", { exact: true })).toBeVisible();
+  await expect(page.getByText("ticket=OPS-45", { exact: true })).toBeVisible();
+});
+
 test("AI proxy page shows token usage, creates a token and revokes an agent with its tokens", async ({ page }) => {
   const calls = await openConsole(page, "/dashboard/ai-proxy");
   const tokens = page.getByRole("table", { name: "Live proxy tokens" });

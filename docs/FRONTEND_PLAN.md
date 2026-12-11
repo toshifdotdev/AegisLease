@@ -100,6 +100,8 @@ The AI proxy token row shows the refusal count and last policy rule. More than 2
 
 The AI proxy token row warns when an upstream echoed its credential. The issue dialog accepts blocked path prefixes for token-issuing endpoints.
 
+The issue dialog takes optional labels, one `key=value` per line. The token table shows labels by the holder and filters the loaded live tokens by a case-insensitive match anywhere in the label.
+
 ## Phase 6: Quality and finish
 
 - ✅ **Visual pass (raised 14 Dec, done 17 Dec 2026):** applied to every page at once.

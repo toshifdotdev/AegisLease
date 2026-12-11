@@ -1268,6 +1268,7 @@ export async function getLeaseUsage(principal: AuthenticatedPrincipal, leaseId: 
     issuedTo: lease.issuedTo,
     status: lease.status,
     expiresAt: lease.expiresAt,
+    labels: lease.labels,
     // Usage becomes unavailable once Redis drops the retained proxy metadata.
     usedRequests: usage?.usedRequests ?? null,
     remainingRequests: usage?.remainingRequests ?? null,
@@ -1305,6 +1306,7 @@ export async function getProjectAgentUsage(
     select: {
       id: true,
       issuedTo: true,
+      labels: true,
       agentIdentityId: true,
       ttlSeconds: true,
       expiresAt: true,
@@ -1329,6 +1331,8 @@ export async function getProjectAgentUsage(
       activeLeases: number;
       leases: Array<{
         leaseId: string;
+        /** Token labels stay available when the live usage counters expire. */
+        labels: string[];
         usedRequests: number | null;
         remainingRequests: number | null;
         maxRequests: number | null;
@@ -1365,6 +1369,7 @@ export async function getProjectAgentUsage(
     };
     agent.leases.push({
       leaseId: lease.id,
+      labels: lease.labels,
       usedRequests: usage?.usedRequests ?? null,
       remainingRequests: usage?.remainingRequests ?? null,
       maxRequests: usage?.maxRequests ?? null,
