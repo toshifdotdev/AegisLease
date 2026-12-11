@@ -65,10 +65,17 @@ The reviewer reported feature 6 green in [CI run 48818826430](https://github.com
 - The existing project webhook delivery pipeline supports `ACCESS_REQUEST_CREATED` and `ACCESS_REQUEST_FIRST_APPROVAL`. It signs the actual body, including Slack plain-text blocks and Teams Adaptive Cards for recognized incoming webhook URLs. Other receivers keep the JSON envelope with `data.reviewUrl`. The configured console origin comes from `CORS_ORIGIN`. Generic Azure Logic Apps URLs remain JSON because their URL does not identify the workflow as Teams.
 - `GET /api/access-requests/:requestId` reads a request through normal workspace authorization. The link contains only the request ID. The console uses the existing review endpoint, including project reviewer restrictions, and preserves the destination through sign-in. Closed requests display their current decision.
 - Formatter unit tests and mocked browser sign-in and review tests exercise the local behavior. The API fixture for signed delivery and authorization runs in CI. Slack and Teams delivery remains to be verified against configured provider fixtures. Preview folder `design-previews/approve-link/`.
+- Local checks passed for `edb5576`: workspace typecheck, 52 service-free tests, 55 mocked browser checks including both viewport captures.
 
 ## Phase 5 — Expiring-soon notices
 
 - The project Inbox derives notices for grants belonging to the signed-in viewer from the existing lease list and server clock. It shows active grants with five minutes remaining and removes expired or extended grants. The existing critical Inbox items retain priority.
 - Eligible PostgreSQL holders can extend using the existing renewal action. Proxy notices lead to the token page, where users can arrange a replacement. This respects the current proxy token deadline in Redis.
 - The mocked browser fixture verifies both notice types, the PostgreSQL renewal request, and that the refreshed view clears the renewed lease. Preview folder `design-previews/expiring-soon/`. No API changes.
+- Local checks passed for `b3a927d`: workspace typecheck, 52 service-free tests and 56 mocked browser checks including both viewport captures.
+
+## Phase 5 — 24-hour access history
+
+- Each Databases card shows lease intervals clipped to the last 24 hours, with keyboard, pointer and touch access to holder and timestamps. An unconfirmed cleanup remains marked through the present. The strip describes lease records and cleanup evidence.
+- The console reuses the project lease response. A note appears when it reaches the existing 200-record page limit. No API changes. Preview folder `design-previews/access-history/`.
 - **Review follow-up.** A first approval now counts only while its reviewer is still an active admin or owner and, when people are named, still on the list. Otherwise `jit.service.ts` clears it and the current approval becomes the first one; the audit entry carries `replacedFirstApproverId`. Saving the policy returns 400 `TOO_FEW_EMERGENCY_APPROVERS` when two approvals are on but fewer than two people could give them (one named approver, or an empty list in a workspace with a single admin or owner), because production requests could never be approved. The dialog shows the same rule before saving.

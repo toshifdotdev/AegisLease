@@ -65,7 +65,7 @@ December 2026. A working list to pick from, drawn from [MARKET_RESEARCH.md](MARK
 | I4 | **Spend caps that can't be exceeded.** Reserve the maximum before each LLM call, refund the difference after | LiteLLM has at least seven 2025–2026 reports of budgets recorded but not enforced | Medium–high for agent fleets | M | ✅ Built (see below) |
 | I7 | **Scrub the real key from proxy responses**, and block token-issuing paths per upstream | An upstream can echo the injected secret back, so the agent sees it anyway | Medium; closes a real hole in "the agent never sees the key" | S buffered, M streaming | ✅ |
 | I3 | **Tie each SQL statement to a lease without a proxy** by turning on statement logging for the lease's role | Buyers want to know what was done, without deploying a gateway | Medium | S to set, M to pull logs | ⏳ Check what RDS, Neon and Supabase allow first |
-| — | **"Expiring soon" notice you can act on**, and a 24-hour access strip per database | People are cut off mid-task, and nobody can see who had access when | Medium | S–M | ⏳ Phase 5 of the console plan |
+| — | **"Expiring soon" notice you can act on**, and a 24-hour access strip per database | People are cut off mid-task, and nobody can see who had access when | Medium | S–M | ✅ |
 | — | **Spend forecast for agents**: "reaches its cap around 14:20 at this rate" | Agents run out of budget without warning | Low–medium | S | ⏳ Phase 5 |
 | — | **Blast-radius preview before every destructive action**, not only the kill switch | Deletes and rotations surprise people | Medium | S each | ⏳ Phase 5 |
 

@@ -120,7 +120,9 @@ export function LeasesPage() {
         </section>
       ) : (
         <section role="tabpanel" aria-label="Databases">
-          <DatabasesTable targets={targets} leases={all} onIssue={(id) => setIssueFor(id)} />
+          <DatabasesTable targets={targets} leases={all} onIssue={(id) => setIssueFor(id)}
+            historyLoading={leasesQuery.isPending} historyError={leasesQuery.isError}
+            historyPartial={(leasesQuery.data?.length ?? 0) >= 200} retryHistory={() => void leasesQuery.refetch()} />
         </section>
       )}
 

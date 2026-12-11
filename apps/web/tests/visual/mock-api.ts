@@ -440,9 +440,9 @@ const routes: Array<[string, RegExp, unknown]> = [
 export interface ApiCall { method: string; path: string; body: unknown }
 
 /** Mocks the API. Returns the list of non-GET calls so tests can assert on them. */
-export async function mockApi(page: Page, { signedIn, probing = false, readyToClaim = false, twoFactor = true, plan = "subscribed", emergencyApprovers = false, productionReview, reviewLink, expiring = false }: {
+export async function mockApi(page: Page, { signedIn, probing = false, readyToClaim = false, twoFactor = true, plan = "subscribed", emergencyApprovers = false, productionReview, reviewLink, expiring = false, history = false }: {
   signedIn: boolean; probing?: boolean; readyToClaim?: boolean; twoFactor?: boolean; plan?: "subscribed" | "free";
-  emergencyApprovers?: boolean; productionReview?: "waiting" | "partial"; reviewLink?: "pending" | "approved"; expiring?: boolean;
+  emergencyApprovers?: boolean; productionReview?: "waiting" | "partial"; reviewLink?: "pending" | "approved"; expiring?: boolean; history?: boolean;
 }) {
   // Checkout and the billing portal live on the payment provider; answer them here so tests stay offline.
   await page.route("https://billing.example.test/**", (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<title>Payment provider</title>" }));
@@ -469,6 +469,8 @@ export async function mockApi(page: Page, { signedIn, probing = false, readyToCl
   const projectLeases = (readyToClaim ? [...leases, JIT_LEASE] : [...leases]).map((entry) =>
     expiring && (entry.id === "lse_b91e04" || entry.id === "lse_pxy771")
       ? { ...entry, createdByUserId: profile.id, expiresAt: at(entry.id === "lse_pxy771" ? 250 : 200) } : entry);
+  if (history) projectLeases.push(lease("lse_hist21", "tgt_prod_primary", "READ_ONLY", "cory@kestrel.systems", 9 * 3600, -4 * 3600,
+    ended("CONFIRMED", 4 * 3600, "ttl_expired")));
   await page.clock.setFixedTime(NOW);
   if (signedIn) {
     await page.addInitScript(() => {

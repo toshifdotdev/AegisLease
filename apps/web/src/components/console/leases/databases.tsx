@@ -11,14 +11,16 @@ import { FormModal } from "../form-modal";
 import { ConsoleSelect, EnvDot, fieldClass, Tag } from "../ui";
 import { DrillDialog } from "./drill-dialog";
 import { useServerNow } from "@/lib/server-clock";
+import { AccessHistoryStrip } from "./access-history-strip";
 import { ENV_LABEL, formatDuration, formatLength, isLive, timeAgo } from "./lease-model";
 
 const ENV_OPTIONS = (["prod", "staging", "dev"] as EnvironmentName[]).map((e) => ({
   id: e, textValue: ENV_LABEL[e], label: <span className="flex items-center gap-2"><EnvDot env={e} />{ENV_LABEL[e]}</span>,
 }));
 
-export function DatabasesTable({ targets, leases, onIssue }: {
+export function DatabasesTable({ targets, leases, onIssue, historyLoading, historyError, historyPartial, retryHistory }: {
   targets: DatabaseTargetSummary[]; leases: LeaseRecord[]; onIssue: (targetId: string) => void;
+  historyLoading: boolean; historyError: boolean; historyPartial: boolean; retryHistory: () => void;
 }) {
   const { canManage, activeProject, notify, reloadProjects } = useConsole();
   const [rolesFor, setRolesFor] = useState<DatabaseTargetSummary | null>(null);
@@ -54,6 +56,8 @@ export function DatabasesTable({ targets, leases, onIssue }: {
 
   return (
     <>
+      {historyError && <p className="mb-3 text-xs text-console-ink-2" role="alert">Couldn’t load lease history. <button type="button" className="text-[var(--al-accent)] underline" onClick={retryHistory}>Try again</button></p>}
+      {historyPartial && <p className="mb-3 text-xs text-console-ink-3">History uses the latest 200 project lease records.</p>}
       <ul className="grid gap-3 md:grid-cols-2" aria-label="Databases">
         {visible.map((t, i) => {
           const liveHere = leases.filter((l) => l.databaseTargetId === t.id && isLive(l));
@@ -134,7 +138,9 @@ export function DatabasesTable({ targets, leases, onIssue }: {
                 ) : <span className="text-console-ink-2">Built-in read and write scopes</span>}
               </div>
 
-              <div className="mt-4 flex items-center gap-3 border-t border-console-line bg-black/10 px-4 py-2.5">
+              {!historyError && <AccessHistoryStrip leases={leases} targetId={t.id} targetName={t.name} now={now} loading={historyLoading} />}
+              <div className="mt-auto pt-4">
+              <div className="flex items-center gap-3 border-t border-console-line bg-black/10 px-4 py-2.5">
                 <span className="flex min-w-0 flex-1 items-center gap-2 text-xs">
                   {t.disconnectRequestedAt ? <Tag tone="warn" dot>Disconnecting</Tag>
                     : env ? <><EnvDot env={env} /><span className="text-console-ink-2">{ENV_LABEL[env]}</span><span className="text-console-ink-3">· up to {formatLength(t.maxLeaseTtlSeconds)}</span></>
@@ -146,6 +152,7 @@ export function DatabasesTable({ targets, leases, onIssue }: {
                     <KeyRound className="h-3.5 w-3.5" aria-hidden />Issue lease
                   </Button>
                 )}
+              </div>
               </div>
             </li>
           );
