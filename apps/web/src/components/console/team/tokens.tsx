@@ -46,7 +46,7 @@ export function CliTokensPanel({ now, onRevoke }: { now: number; onRevoke: (r: R
   const list = tokens.data ?? [];
   return (
     <section role="tabpanel" aria-label="CLI tokens">
-      <div className="overflow-hidden rounded-xl border border-console-line bg-console-panel">
+      <div className="overflow-hidden console-card">
         {tokens.isLoading ? (
           <div className="space-y-px" role="status" aria-label="Loading CLI tokens">{[0, 1].map((i) => <div key={i} className="h-14 animate-pulse bg-white/[0.02]" />)}</div>
         ) : tokens.isError ? (
@@ -69,7 +69,7 @@ export function CliTokensPanel({ now, onRevoke }: { now: number; onRevoke: (r: R
                 {list.map((t) => {
                   const mine = !t.user || t.user.id === profile.id;
                   return (
-                    <tr key={t.id} className="border-b border-console-line last:border-b-0 hover:bg-white/[0.015]">
+                    <tr key={t.id} className="border-b border-console-line last:border-b-0 hover:bg-white/[0.025]">
                       <td className={td}>
                         <span className="block text-console-ink">{t.name}</span>
                         <span className="block font-console-mono text-xs text-console-ink-3">{t.tokenPrefix}…</span>
@@ -198,7 +198,7 @@ export function ServiceTokensPanel({ now, onRevoke }: { now: number; onRevoke: (
           </label>
         )}
       </div>
-      <div className="overflow-hidden rounded-xl border border-console-line bg-console-panel">
+      <div className="overflow-hidden console-card">
         {tokens.isLoading ? (
           <div className="space-y-px" role="status" aria-label="Loading service tokens">{[0, 1].map((i) => <div key={i} className="h-14 animate-pulse bg-white/[0.02]" />)}</div>
         ) : tokens.isError ? (
@@ -220,7 +220,7 @@ export function ServiceTokensPanel({ now, onRevoke }: { now: number; onRevoke: (
               </thead>
               <tbody>
                 {list.map((t) => (
-                  <tr key={t.id} className={`border-b border-console-line last:border-b-0 hover:bg-white/[0.015] ${active(t) ? "" : "opacity-60"}`}>
+                  <tr key={t.id} className={`border-b border-console-line last:border-b-0 hover:bg-white/[0.025] ${active(t) ? "" : "opacity-60"}`}>
                     <td className={td}>
                       <span className="block text-console-ink">{t.name}</span>
                       <span className="block font-console-mono text-xs text-console-ink-3">{t.tokenPrefix}…</span>

@@ -33,6 +33,7 @@ export const CATEGORY: Record<AuditAction, AuditCategory> = {
   SCIM_TOKEN_CREATED: "people", SCIM_TOKEN_REVOKED: "people", SCIM_USER_PROVISIONED: "people", SCIM_USER_UPDATED: "people",
   SCIM_USER_DEACTIVATED: "people",
   PROJECT_CREATED: "workspace", BILLING_SUBSCRIPTION_UPDATED: "workspace",
+  ORG_UPDATED: "workspace", ORG_LOGO_UPDATED: "workspace", ORG_LOGO_REMOVED: "workspace",
 };
 
 export const actionsIn = (c: AuditCategory) => (Object.keys(CATEGORY) as AuditAction[]).filter((a) => CATEGORY[a] === c);
@@ -103,6 +104,9 @@ export function describe(e: Pick<AuditEntry, "action" | "metadata" | "targetId">
     case "AUDIT_RETENTION_UPDATED": return `Set audit retention to ${n("auditRetentionDays") ?? "?"} days`;
     case "AUDIT_PRUNED": return `Removed ${n("prunedCount") ?? 0} entries older than ${n("retentionDays") ?? "?"} days`;
     case "ORG_CREATED": return "Created the workspace";
+    case "ORG_UPDATED": return `Renamed the workspace${str(m.previousName) ? ` from ${m.previousName}` : ""} to ${str(m.name) ?? "a new name"}`;
+    case "ORG_LOGO_UPDATED": return "Changed the workspace logo";
+    case "ORG_LOGO_REMOVED": return "Removed the workspace logo";
     case "MEMBER_ADDED": return `Added ${who(m) ?? "a member"}${str(m.role) ? ` as ${role(m.role)}` : ""}`;
     case "MEMBER_INVITED": return `Invited ${who(m) ?? "someone"}${str(m.role) ? ` as ${role(m.role)}` : ""}`;
     case "MEMBER_INVITE_REVOKED": return `Cancelled the invite for ${who(m) ?? "someone"}`;

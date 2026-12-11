@@ -122,6 +122,14 @@ export const rateLimitProfiles = {
     ),
     failMode: "open" as const,
   },
+  // Logo and profile picture uploads decode images, which costs CPU and
+  // memory, so they get a much smaller budget: 30 per IP per 10 minutes.
+  mediaUpload: {
+    keyPrefix: "aegis:ratelimit:media-upload:",
+    windowSeconds: positiveIntFromEnv("AEGIS_RATE_LIMIT_UPLOAD_WINDOW_SECONDS", 600),
+    maxRequests: positiveIntFromEnv("AEGIS_RATE_LIMIT_UPLOAD_MAX", 30),
+    failMode: "open" as const,
+  },
 } satisfies Record<string, RedisRateLimiterOptions>;
 
 export interface PrincipalRateLimitResult {

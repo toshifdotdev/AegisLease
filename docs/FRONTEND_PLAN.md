@@ -22,7 +22,7 @@ Each phase ends in a working app that can ship; nothing waits on the phase after
 | Data | TanStack Query | Caching, background refresh, and instant (optimistic) Approve/Revoke; replaces hand-written fetch effects |
 | Motion | HeroUI's CSS transitions + Motion (already installed as `framer-motion`) for layout moves | Light runtime, respects reduced motion |
 | Charts | Hand-drawn SVG for micro charts (lease horizon, sparklines); Recharts only if a full chart is needed | Micro charts stay tiny and on-brand |
-| Type | Geist + Geist Mono in the console (shown in round 7); marketing keeps Plus Jakarta Sans and Instrument Serif | Geist is built for product UI and pairs with a mono for IDs. Easy to switch back to Inter |
+| Type | Instrument Sans + Geist Mono in the console (from Geist, 17 Dec 2026); marketing keeps Plus Jakarta Sans and Instrument Serif | Instrument Sans pairs with the marketing Instrument Serif and reads clearly at 13 px; the mono is for IDs. One line to switch |
 | Colors | Tokens taken from the Minute Key mark: teal `#39e2d7` → blue `#248ce7` → indigo `#4850d4`, amber `#faac47` | The logo becomes the palette; see round 7 |
 
 ## Phase 0: Foundations (no visible change) · ✅ done 10 Dec 2026
@@ -93,7 +93,15 @@ Each one swaps the old components for HeroUI plus our tokens and deletes the old
 
 ## Phase 6: Quality and finish
 
-- **Visual pass (raised 14 Dec 2026):** the console still doesn't look professional enough overall. Specifically raised: the sidebar looks ugly, the screens as a whole, and whether to change the font. To do after Phase 4: compare two or three type pairings and a sidebar redesign side by side on real pages (Overview, a table page, a dialog), pick one, then apply it to every page at once. Nothing changes piecemeal before then.
+- ✅ **Visual pass (raised 14 Dec, done 17 Dec 2026):** applied to every page at once.
+  - **Type:** Instrument Sans replaces Geist (compared with Inter, IBM Plex Sans and Hanken Grotesk on the Team page). It is the sans companion of Instrument Serif, the marketing display face. Geist Mono stays for IDs. Switching back is one line in `console-theme.css`.
+  - **Layout:** the page sits in an inset, rounded panel beside a flush sidebar, and the panel scrolls, so the top bar stays inside it.
+  - **Sidebar:** flat items under small group headings instead of collapsible nested groups; the highlight slides to the current page; counts and the red dot are quieter. The workspace switcher shows the workspace logo (or initials on a brand gradient), plan and role, and links to workspace settings. The account card shows the profile picture. Collapse moved to the top bar; `[` still works, and the width animates.
+  - **Top bar:** sidebar toggle, project switcher with a tile, a drawn slash, the page name, the environment switch, a wider search, an icon Inbox with a badge, and the kill switch.
+  - **Surfaces:** four neutral depths (canvas, page, card, menu), stronger borders, a lit top edge and a soft shadow on cards (`.console-card`), darker table header bands, brighter muted text for contrast. Buttons are squarer, primary has a lit edge and a darker blue so white labels pass contrast, secondary is neutral instead of blue-on-blue. One `Tag` component replaces the ad-hoc badges, which fixes the oversized Active/Free badge on Billing.
+  - **Motion:** sliding highlights in the sidebar and every segmented control, popover entrance, shimmering skeletons, a softer page entrance; all off with reduced motion.
+  - **Workspace page** (`/dashboard/workspace`): rename, logo, and the workspace ID and slug to copy. Logos and profile pictures go through a crop editor (react-easy-crop: drag, zoom, rotate; logos can zoom out so a wordmark sits on a transparent square). Profile pictures are on the Sign-in page and in the members list. **API:** `GET`/`PATCH /api/orgs/:orgId`, `GET`/`PUT`/`DELETE /api/orgs/:orgId/logo`, `GET /api/users/:userId/avatar`, `PUT`/`DELETE /api/auth/me/avatar`; images are stored privately in S3 (`AEGIS_S3_*`, R2 and MinIO work too) and re-encoded with sharp. Google, GitHub and Microsoft sign-ins copy the provider's picture into our storage in the background, so the console never loads images from them. See `apps/api/src/modules/media/images.ts` for the upload defences.
+  - Fixed on the way: the lease timeline labels overlapped on phones.
 - Accessibility audit (axe plus a keyboard-only pass) and a color-contrast check on the new palette.
 - Responsive layout: the sidebar becomes a drawer on tablets and phones.
 - Light theme, using the same tokens.
@@ -104,4 +112,4 @@ Each one swaps the old components for HeroUI plus our tokens and deletes the old
 
 1. How strong should the color be? Round 7 uses the logo colors for interactive and selected states only.
 
-Settled: Geist for the console (Phase 0), and `/dashboard/...` URLs (Phase 1).
+Settled: Instrument Sans for the console (visual pass, replacing Geist from Phase 0), and `/dashboard/...` URLs (Phase 1).

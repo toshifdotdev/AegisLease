@@ -63,7 +63,7 @@ export function EnvironmentSettings({ env }: { env: EnvironmentName }) {
   return (
     <section aria-labelledby="secret-settings" className="mt-10">
       <h2 id="secret-settings" className="mb-3 text-[13px] font-semibold">Settings</h2>
-      <div className="divide-y divide-console-line rounded-xl border border-console-line bg-console-panel">
+      <div className="divide-y divide-console-line console-card">
         <div className={row}>
           <div className="min-w-0 flex-1 basis-72">
             <div className="text-console-ink">Longest access from {ENV_LABEL[env]}</div>

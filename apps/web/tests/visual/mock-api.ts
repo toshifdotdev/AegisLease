@@ -11,8 +11,8 @@ const QUOTAS = {
 
 const profile = {
   id: "usr_clara", email: "clara@kestrel.systems", name: "Clara Okafor", authType: "PASSWORD",
-  emailVerified: true, twoFactorEnabled: true, recoveryCodesLeft: 2,
-  organizations: [{ id: "org_kestrel", name: "Kestrel Systems", slug: "kestrel-systems", planTier: "SHIELD", role: "OWNER", quotas: QUOTAS }],
+  emailVerified: true, twoFactorEnabled: true, recoveryCodesLeft: 2, avatarVersion: null, imageUploadsEnabled: true,
+  organizations: [{ id: "org_kestrel", name: "Kestrel Systems", slug: "kestrel-systems", planTier: "SHIELD", role: "OWNER", quotas: QUOTAS, logoVersion: "1765000000000" }],
 };
 
 const target = (id: string, name: string, env: string, roles: Array<{ roleName: string; access: string; description: string | null }> = []) => ({
@@ -335,6 +335,10 @@ const routes: Array<[string, RegExp, unknown]> = [
   ["DELETE", /^\/api\/orgs\/[^/]+\/saml\/config$/, { deleted: true }],
   ["GET", /^\/api\/orgs\/[^/]+\/scim\/tokens$/, { tokens: [{ id: "scim_okta", tokenPrefix: "agl_scim_7d21c0", lastUsedAt: at(-86400 * 40), createdAt: at(-86400 * 120) }] }],
   ["DELETE", /^\/api\/orgs\/[^/]+\/scim\/tokens\/[^/]+$/, { revoked: true }],
+  ["GET", /^\/api\/orgs\/[^/]+$/, { id: "org_kestrel", name: "Kestrel Systems", slug: "kestrel-systems", planTier: "SHIELD", createdAt: at(-86400 * 220), logoVersion: "1765000000000", logoUploadsEnabled: true }],
+  ["PATCH", /^\/api\/orgs\/[^/]+$/, { id: "org_kestrel", name: "Kestrel Labs" }],
+  ["DELETE", /^\/api\/orgs\/[^/]+\/logo$/, { logoVersion: null }],
+  ["DELETE", /^\/api\/auth\/me\/avatar$/, { avatarVersion: null }],
   ["GET", /^\/api\/orgs\/[^/]+\/members$/, { members, pagination: { total: members.length } }],
   ["GET", /^\/api\/orgs\/[^/]+\/invites$/, { invites, pagination: { total: invites.length } }],
   ["GET", /^\/api\/orgs\/[^/]+\/tokens$/, { tokens: cliTokens }],
@@ -425,6 +429,12 @@ export async function mockApi(page: Page, { signedIn, readyToClaim = false, twoF
     if (method === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
     if (!signedIn && pathname === "/api/auth/me") return route.fulfill({ status: 401, headers: cors, json: { message: "Unauthorized" } });
     if (method === "GET" && /^\/api\/orgs\/[^/]+\/billing$/.test(pathname)) return route.fulfill({ status: 200, headers: cors, json: billing(plan) });
+    if (method === "GET" && /^\/api\/orgs\/[^/]+\/logo$/.test(pathname)) return route.fulfill({ status: 200, headers: { ...cors, "content-type": "image/svg+xml" }, body: KESTREL_LOGO });
+    if (method === "GET" && /^\/api\/users\/[^/]+\/avatar$/.test(pathname)) return route.fulfill({ status: 404, headers: cors, json: { message: "No profile picture." } });
+    if (method === "PUT" && /^\/api\/(orgs\/[^/]+\/logo|auth\/me\/avatar)$/.test(pathname)) {
+      calls.push({ method, path: pathname, body: { contentType: req.headers()["content-type"], bytes: req.postDataBuffer()?.length ?? 0 } });
+      return route.fulfill({ status: 200, headers: cors, json: pathname.endsWith("/logo") ? { logoVersion: "1765000000001" } : { avatarVersion: "1765000000001" } });
+    }
     if (!twoFactor && method === "GET" && pathname === "/api/auth/me") {
       return route.fulfill({ status: 200, headers: cors, json: { ...profile, twoFactorEnabled: false, recoveryCodesLeft: null } });
     }
@@ -466,5 +476,8 @@ export async function mockApi(page: Page, { signedIn, readyToClaim = false, twoF
   });
   return calls;
 }
+
+/** A stand-in workspace logo, served the way the API serves stored images. */
+const KESTREL_LOGO = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f5b04c"/><stop offset="1" stop-color="#e2603a"/></linearGradient></defs><rect width="64" height="64" rx="14" fill="#16120d"/><path d="M14 40c8-2 14-8 18-18 3 6 8 10 18 11-9 2-15 7-20 17-2-6-7-9-16-10z" fill="url(#g)"/></svg>`;
 
 const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" };

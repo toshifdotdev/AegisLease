@@ -7,7 +7,7 @@ import { Check, Copy, TriangleAlert } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { useConsole } from "../console-context";
 import { FormModal } from "../form-modal";
-import { fieldClass, Segmented } from "../ui";
+import { fieldClass, Segmented, Tag } from "../ui";
 
 const codeInput = `${fieldClass.replace("w-full", "w-40")} text-center font-console-mono text-base tracking-[0.3em]`;
 const digits = (s: string) => s.replace(/\D/g, "").slice(0, 6);
@@ -25,8 +25,8 @@ export function TwoFactorCard() {
       <div className="min-w-0 flex-1 basis-72">
         <div className="flex items-center gap-2 text-console-ink">
           Two-factor sign-in
-          {on ? <span className="rounded px-1.5 py-px text-[11px] text-[var(--al-green)] ring-1 ring-inset ring-[var(--al-green)]/30">On</span>
-            : <span className="rounded px-1.5 py-px text-[11px] text-brand-amber ring-1 ring-inset ring-brand-amber/30">Off</span>}
+          {on ? <Tag tone="ok" dot>On</Tag>
+            : <Tag tone="warn" dot>Off</Tag>}
         </div>
         <p className="mt-0.5 text-xs text-console-ink-3">
           {on

@@ -1,8 +1,30 @@
 /* Console shell styles that are awkward to express as utilities:
-   sidebar item states, the collapsed rail with its hover menu and tooltips,
-   the resize handle, and small entrance animations. */
+   the inset page panel, sidebar item states, the collapsed rail with its
+   tooltips, the resize handle, cards, HeroUI button tuning, and small
+   entrance animations. */
 
 @layer components {
+  /* ── Layout ─────────────────────────────────────────────────────────────
+     On desktop the page sits in an inset panel beside a flush sidebar, and
+     the panel (not the window) scrolls, so the top bar stays inside it. */
+  .console-main {
+    background: var(--al-surface);
+  }
+  @media (min-width: 1024px) {
+    .console-main {
+      height: calc(100vh - 16px);
+      margin: 8px 8px 8px 0;
+      border: 1px solid var(--al-line);
+      border-radius: 14px;
+      overflow-y: auto;
+      overflow-x: hidden;
+      box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35), 0 8px 30px -12px rgba(0, 0, 0, 0.6);
+    }
+  }
+  .console-root[data-animate] { transition: grid-template-columns 0.22s var(--al-ease); }
+  .console-root[data-animate] .console-sidebar { transition: width 0.22s var(--al-ease), transform 0.2s var(--al-ease); }
+
+  /* ── Sidebar ──────────────────────────────────────────────────────────── */
   .console-nav-item {
     position: relative;
     display: flex;
@@ -11,73 +33,64 @@
     width: 100%;
     height: 32px;
     padding: 0 10px;
-    border-radius: 7px;
+    border-radius: 8px;
     color: var(--al-ink-2);
     font-weight: 500;
     white-space: nowrap;
     transition: background-color 0.15s, color 0.15s;
   }
+  .console-nav-item > * { position: relative; }
   .console-nav-item svg { color: var(--al-ink-3); transition: color 0.15s; }
   .console-nav-item:hover { background: rgba(255, 255, 255, 0.04); color: var(--al-ink); }
   .console-nav-item:hover svg { color: var(--al-ink-2); }
   .console-nav-item:focus-visible { outline: 2px solid var(--al-accent); outline-offset: -2px; }
-  .console-nav-item.is-child { height: 30px; font-weight: 400; }
-  .console-nav-item.is-active { background: rgba(255, 255, 255, 0.065); color: var(--al-ink); }
-  .console-nav-item.is-active svg { color: var(--al-ink); }
-  .console-nav-item.is-active:not(.is-child)::before,
-  .console-nav-item.is-child.is-active::before {
-    content: "";
-    position: absolute;
-    left: -10px;
-    top: 8px;
-    bottom: 8px;
-    width: 2px;
-    border-radius: 2px;
-    background: var(--al-brand-gradient);
+  .console-nav-item.is-active { color: var(--al-ink); }
+  .console-nav-item.is-active:hover { background: transparent; }
+  .console-nav-item.is-active svg { color: var(--al-accent); }
+  /* The highlight behind the current page. It slides between items (framer-motion layoutId). */
+  .console-nav-pill {
+    position: absolute !important;
+    inset: 0;
+    border-radius: 8px;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.075), rgba(255, 255, 255, 0.05));
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05), 0 1px 2px rgba(0, 0, 0, 0.5);
   }
-  .console-nav-item.is-child.is-active::before { left: -9px; }
+  .console-nav-heading {
+    display: flex;
+    align-items: flex-end;
+    height: 30px;
+    padding: 0 10px 6px;
+    color: var(--al-ink-3);
+    font-size: 11.5px;
+    font-weight: 500;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+  }
 
-  /* Collapsed rail: the Round 1 · B icon rail. */
+  /* Collapsed rail: icons only, group headings become hairlines. */
   .console-sidebar[data-collapsed] { padding-left: 11px; padding-right: 11px; }
   .console-sidebar[data-collapsed] .console-label { display: none; }
-  .console-sidebar[data-collapsed] .console-nav-item { width: 38px; height: 38px; padding: 0; justify-content: center; border-radius: 10px; }
-  .console-sidebar[data-collapsed] .console-nav-item.is-active { background: #141821; box-shadow: inset 0 0 0 1px var(--al-line-strong); }
-  .console-sidebar[data-collapsed] .console-nav-item.is-active::before { left: -11px; top: 9px; bottom: 9px; }
+  .console-sidebar[data-collapsed] .console-nav-item { width: 38px; height: 36px; padding: 0; justify-content: center; border-radius: 10px; }
+  .console-sidebar[data-collapsed] .console-nav-pill { border-radius: 10px; }
+  .console-sidebar[data-collapsed] .console-nav-heading { height: 1px; margin: 10px 6px; padding: 0; background: var(--al-line); overflow: hidden; color: transparent; }
   .console-sidebar[data-collapsed] [data-tip]:hover::after {
     content: attr(data-tip);
     position: absolute;
-    left: 48px;
+    left: 46px;
     top: 50%;
     transform: translateY(-50%);
     white-space: nowrap;
-    padding: 3px 8px;
+    padding: 4px 8px;
     border-radius: 6px;
-    border: 1px solid var(--al-line-strong);
-    background: #1a1d24;
+    background: #1b1d23;
+    box-shadow: var(--al-pop-shadow);
     color: var(--al-ink);
     font-size: 12px;
-    font-weight: 400;
+    font-weight: 500;
     z-index: 60;
     pointer-events: none;
+    animation: console-fade 0.12s ease;
   }
-  .console-flyout {
-    display: none;
-    position: absolute;
-    left: 46px;
-    top: -4px;
-    min-width: 200px;
-    padding: 4px;
-    border: 1px solid var(--al-line-strong);
-    border-radius: 10px;
-    background: #13151a;
-    box-shadow: 0 16px 40px -12px rgba(0, 0, 0, 0.7);
-    z-index: 60;
-    animation: console-pop 0.14s var(--al-ease);
-  }
-  .console-sidebar[data-collapsed] .console-nav-group:hover > .console-flyout,
-  .console-sidebar[data-collapsed] .console-nav-group:focus-within > .console-flyout { display: block; }
-  /* A transparent bridge so the pointer can cross the gap into the menu. */
-  .console-flyout::before { content: ""; position: absolute; left: -10px; top: 0; bottom: 0; width: 10px; }
 
   .console-resize::after {
     content: "";
@@ -94,18 +107,75 @@
   [data-resizing] .console-resize::after { background: var(--al-accent); }
   .console-resize:focus-visible { outline: none; }
 
+  /* ── Surfaces ─────────────────────────────────────────────────────────── */
+  .console-card {
+    border: 1px solid var(--al-line);
+    border-radius: 12px;
+    background: var(--al-panel);
+    box-shadow: var(--al-card-shadow);
+  }
+  /* Table headers inside cards: a slightly darker band with quiet labels. */
+  .console-card > table > thead > tr,
+  .console-card > div > table > thead > tr {
+    background: rgba(0, 0, 0, 0.18);
+  }
+  .console-card thead th {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--al-ink-3);
+  }
+
   /* Inbox drawer sizing on top of HeroUI's drawer. */
   /* The content element is a full-screen flex row that pins the panel to the right edge; size the panel itself. */
-  .console-inbox .drawer__dialog { width: min(380px, 100vw); max-width: 100vw; background: #0f1116; border-left: 1px solid var(--al-line); border-radius: 0; color: var(--al-ink); font-family: var(--font-console); font-size: 13px; }
+  .console-inbox .drawer__dialog { width: min(400px, 100vw); max-width: 100vw; background: var(--al-surface); border-left: 1px solid var(--al-line); border-radius: 0; color: var(--al-ink); font-family: var(--font-console); font-size: 13px; }
+
+  /* ── HeroUI buttons: squarer corners, a lit edge, neutral secondary ───── */
+  .button { border-radius: 8px; letter-spacing: -0.003em; }
+  .button--sm { border-radius: 7px; }
+  .button--icon-only { border-radius: 8px; }
+  .button--primary {
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), inset 0 0 0 1px rgba(255, 255, 255, 0.04), 0 1px 2px rgba(0, 0, 0, 0.45);
+  }
+  .button--secondary {
+    --button-bg: #1a1c21;
+    --button-bg-hover: #212329;
+    --button-bg-pressed: #212329;
+    --button-fg: var(--al-ink);
+    box-shadow: inset 0 0 0 1px var(--al-line-strong), inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 1px 2px rgba(0, 0, 0, 0.35);
+  }
+  .button--ghost {
+    --button-fg: var(--al-ink-2);
+    --button-bg-hover: rgba(255, 255, 255, 0.05);
+    --button-bg-pressed: rgba(255, 255, 255, 0.07);
+  }
+  .button--ghost:hover { color: var(--al-ink); }
+  .button--danger {
+    --button-bg: #c8373f;
+    --button-bg-hover: #d5444c;
+    --button-bg-pressed: #d5444c;
+    --button-fg: #fff;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 1px 2px rgba(0, 0, 0, 0.45);
+  }
+  .modal__dialog { border-radius: 14px; }
 
   .console-fade-in { animation: console-fade 0.15s ease; }
   .console-pop-in { animation: console-pop 0.16s var(--al-ease); }
-  .console-page-in { animation: console-page 0.2s cubic-bezier(0.2, 0.8, 0.2, 1); }
-  .console-badge-in { animation: console-badge 0.18s var(--al-ease); }
+  .console-page-in { animation: console-page 0.28s var(--al-ease); }
+  .console-badge-in { animation: console-badge 0.22s var(--al-ease); }
+  .console-rise-in { animation: console-rise 0.32s var(--al-ease) both; }
+}
+
+/* Loading placeholders: a soft sweep instead of Tailwind's blink. Unlayered so
+   it wins over the utility; scoped to the console. */
+.console-root .animate-pulse {
+  animation: console-shimmer 1.6s ease-in-out infinite;
+  background-image: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.045) 50%, transparent 100%);
+  background-size: 200% 100%;
+  background-repeat: no-repeat;
 }
 
 body.console-resizing { cursor: col-resize; user-select: none; }
-[data-resizing] .console-sidebar { transition: none; }
+[data-resizing] .console-sidebar { transition: none !important; }
 
 /* Mobile sign-in / sign-up hero (components/auth-mobile-hero.tsx). */
 .auth-hero-glow {
@@ -126,10 +196,13 @@ body.console-resizing { cursor: col-resize; user-select: none; }
 
 @keyframes console-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes console-pop { from { opacity: 0; transform: translateY(-4px) scale(0.98); } to { opacity: 1; transform: none; } }
-
-@keyframes console-page { from { opacity: 0; transform: translateY(6px); } }
-@keyframes console-badge { from { transform: scale(0.6); } }
+@keyframes console-page { from { opacity: 0; transform: translateY(8px); } }
+@keyframes console-rise { from { opacity: 0; transform: translateY(6px); } }
+@keyframes console-badge { from { transform: scale(0.5); opacity: 0; } }
+@keyframes console-shimmer { from { background-position: 150% 0; } to { background-position: -50% 0; } }
 
 @media (prefers-reduced-motion: reduce) {
-  .console-flyout, .console-fade-in, .console-pop-in, .console-page-in, .console-badge-in { animation: none; }
+  .console-fade-in, .console-pop-in, .console-page-in, .console-badge-in, .console-rise-in { animation: none; }
+  .console-root .animate-pulse { animation: none; background-image: none; }
+  .console-root[data-animate], .console-root[data-animate] .console-sidebar { transition: none; }
 }

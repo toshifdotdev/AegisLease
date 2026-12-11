@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { MotionConfig } from "framer-motion";
 import { Toast } from "@heroui/react";
@@ -18,17 +18,31 @@ import { Topbar } from "./topbar";
 
 const LAYOUT_KEY = "aegis.console.sidebar";
 
-function useSidebarLayout(): SidebarLayout {
+function useSidebarLayout(): SidebarLayout & { animating: boolean } {
   const [width, setWidth] = useState<number>(SIDEBAR.default);
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsedState] = useState(false);
   const [resizing, setResizing] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  // Width changes animate only when the user toggles the rail, not when the
+  // saved layout is restored on load or while dragging.
+  const [animating, setAnimating] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const collapsedRef = useRef(collapsed);
+  collapsedRef.current = collapsed;
+  const setCollapsed = useCallback((c: boolean) => {
+    if (collapsedRef.current === c) return;
+    setAnimating(true);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setAnimating(false), 260);
+    setCollapsedState(c);
+  }, []);
+  useEffect(() => () => clearTimeout(timer.current), []);
 
   useEffect(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(LAYOUT_KEY) ?? "{}") as { width?: number; collapsed?: boolean };
       if (typeof saved.width === "number") setWidth(Math.max(SIDEBAR.min, Math.min(SIDEBAR.max, saved.width)));
-      if (saved.collapsed) setCollapsed(true);
+      if (saved.collapsed) setCollapsedState(true);
     } catch { /* keep defaults */ }
     setLoaded(true);
   }, []);
@@ -37,7 +51,7 @@ function useSidebarLayout(): SidebarLayout {
     if (loaded && !resizing) localStorage.setItem(LAYOUT_KEY, JSON.stringify({ width, collapsed }));
   }, [width, collapsed, resizing, loaded]);
 
-  return { width, collapsed, setWidth, setCollapsed, resizing, setResizing };
+  return { width, collapsed, setWidth, setCollapsed, resizing, setResizing, animating };
 }
 
 /** The signed-in console: sidebar, top bar, page content and every overlay. */
@@ -47,8 +61,13 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
   const layout = useSidebarLayout();
   const [mobileOpen, setMobileOpen] = useState(false);
   const toggleSidebar = useCallback(() => layout.setCollapsed(!layout.collapsed), [layout]);
+  const mainRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => setMobileOpen(false), [pathname]);
+  useEffect(() => {
+    setMobileOpen(false);
+    // On desktop the inset panel scrolls instead of the window, so a new page starts at its top.
+    mainRef.current?.scrollTo({ top: 0 });
+  }, [pathname]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -69,17 +88,18 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
   return (
     <MotionConfig reducedMotion="user">
       <div
-        className="console-root min-h-screen bg-console font-console text-[13px] leading-5 text-console-ink antialiased lg:grid"
+        className="console-root min-h-screen bg-console font-console text-[13px] leading-5 text-console-ink antialiased lg:grid lg:h-screen lg:overflow-hidden"
         data-resizing={layout.resizing || undefined}
+        data-animate={layout.animating || undefined}
         style={{ ["--al-sidebar-current" as string]: `${sidebarWidth}px`, gridTemplateColumns: `${sidebarWidth}px minmax(0,1fr)` }}
       >
         <Sidebar layout={layout} mobileOpen={mobileOpen} onCloseMobile={() => setMobileOpen(false)} />
-        <div className="flex min-w-0 flex-col">
-          <Topbar onOpenMobileNav={() => setMobileOpen(true)} />
+        <div ref={mainRef} className="console-main flex min-h-screen min-w-0 flex-col lg:min-h-0">
+          <Topbar onOpenMobileNav={() => setMobileOpen(true)} onToggleSidebar={toggleSidebar} collapsed={layout.collapsed} />
           {!profile.emailVerified && <VerifyEmailNotice onSent={() => notify("ok", "Verification email sent")} />}
           <main id="console-main" className="min-w-0 flex-1 overflow-x-clip">
             {/* CSS rather than framer-motion: if the animation never runs, the page is still fully visible. */}
-            <div key={pathname} className="console-page-in mx-auto w-full max-w-[1180px] px-4 pb-16 pt-7 sm:px-8">
+            <div key={pathname} className="console-page-in mx-auto w-full max-w-[1180px] px-4 pb-16 pt-8 sm:px-8">
               {children}
             </div>
           </main>
@@ -117,12 +137,12 @@ function VerifyEmailNotice({ onSent }: { onSent: () => void }) {
 /** Shown while the profile loads, or if it fails. Mirrors the shell so nothing jumps on arrival. */
 export function ConsoleFallback({ error, retry }: { error?: string; retry: () => void }) {
   return (
-    <div className="flex min-h-screen bg-console font-console text-[13px] text-console-ink">
-      <aside className="hidden w-[236px] shrink-0 flex-col gap-2 border-r border-console-line bg-console-sidebar p-3 lg:flex" aria-hidden>
-        <div className="flex h-9 items-center gap-2.5"><AegisLogoMark className="h-5 w-5" /><span className="h-3 w-24 rounded bg-white/5" /></div>
-        {[0, 1, 2, 3, 4].map((i) => <span key={i} className="mt-2 h-3 rounded bg-white/[0.04]" style={{ width: `${60 + ((i * 17) % 30)}%` }} />)}
+    <div className="flex min-h-screen bg-console font-console text-[13px] text-console-ink lg:h-screen">
+      <aside className="hidden w-[236px] shrink-0 flex-col gap-2 bg-console-sidebar px-3 pt-4 lg:flex" aria-hidden>
+        <div className="flex h-9 items-center gap-2.5 px-1"><AegisLogoMark className="h-6 w-6" /><span className="h-3 w-24 rounded bg-white/5" /></div>
+        {[0, 1, 2, 3, 4, 5, 6].map((i) => <span key={i} className="ml-2 mt-3 h-2.5 rounded bg-white/[0.04]" style={{ width: `${55 + ((i * 17) % 30)}%` }} />)}
       </aside>
-      <div className="flex flex-1 items-center justify-center">
+      <div className="console-main flex flex-1 items-center justify-center">
         {error ? (
           <div role="alert" className="text-center">
             <p className="font-medium">{error}</p>

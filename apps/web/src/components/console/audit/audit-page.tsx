@@ -12,7 +12,7 @@ import { useConsole } from "../console-context";
 import { FormModal } from "../form-modal";
 import { initials, timeAgo } from "../leases/lease-model";
 import { PageHeader } from "../section-page";
-import { ConsoleSelect, fieldClass, Segmented } from "../ui";
+import { ConsoleSelect, fieldClass, Segmented, Tag } from "../ui";
 import { actionsIn, actorLabel, CATEGORY, CATEGORY_LABEL, CRITICAL, describe, PLAINTEXT, type AuditCategory } from "./audit-model";
 
 const th = "px-4 py-2.5 text-left text-xs font-medium text-console-ink-3";
@@ -180,7 +180,7 @@ export function AuditPage() {
         </span>
       </div>
 
-      <div className="overflow-hidden rounded-xl border border-console-line bg-console-panel">
+      <div className="overflow-hidden console-card">
         {log.isLoading ? (
           <div className="space-y-px" role="status" aria-label="Loading the audit log">{[0, 1, 2, 3, 4].map((i) => <div key={i} className="h-14 animate-pulse bg-white/[0.02]" />)}</div>
         ) : log.isError ? (
@@ -245,7 +245,7 @@ function Row({ entry: e, now, project, expanded, onToggle }: { entry: AuditEntry
   const critical = CRITICAL.has(e.action);
   const a = actorLabel(e.actor);
   return (
-    <tr className={`border-b border-console-line hover:bg-white/[0.015] ${critical ? "bg-[var(--al-red)]/[0.04]" : ""} ${expanded ? "" : "last:border-b-0"}`}>
+    <tr className={`border-b border-console-line hover:bg-white/[0.025] ${critical ? "bg-[var(--al-red)]/[0.04]" : ""} ${expanded ? "" : "last:border-b-0"}`}>
       <td className={`${td} whitespace-nowrap text-console-ink-2`}><time dateTime={e.createdAt} title={new Date(e.createdAt).toLocaleString()}>{timeAgo(e.createdAt, now)}</time></td>
       <td className={`${td} hidden max-w-[15rem] md:table-cell`}>
         <span className="flex min-w-0 items-center gap-2">
@@ -256,7 +256,7 @@ function Row({ entry: e, now, project, expanded, onToggle }: { entry: AuditEntry
       <td className={td}>
         <span className={`block ${critical ? "font-medium text-[var(--al-red)]" : "text-console-ink"}`}>
           {describe(e)}
-          {PLAINTEXT.has(e.action) && <span className="ml-2 rounded px-1.5 py-px align-[1px] text-[11px] text-brand-amber ring-1 ring-inset ring-brand-amber/30">Plaintext</span>}
+          {PLAINTEXT.has(e.action) && <Tag tone="warn" className="ml-2">Plaintext</Tag>}
         </span>
         <span className="mt-0.5 block text-xs text-console-ink-3">
           <span className="md:hidden">{a.name}{project ? " · " : ""}</span>
@@ -353,7 +353,7 @@ function RetentionSettings({ orgId, canManage, retentionDays, prunedThroughSeque
   return (
     <section aria-labelledby="audit-settings" className="mt-10">
       <h2 id="audit-settings" className="mb-3 text-[13px] font-semibold">Settings</h2>
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-3 rounded-xl border border-console-line bg-console-panel px-4 py-4">
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-3 console-card px-4 py-4">
         <div className="min-w-0 flex-1 basis-72">
           <div className="text-console-ink">Keep entries for</div>
           <p className="mt-0.5 text-xs text-console-ink-3">

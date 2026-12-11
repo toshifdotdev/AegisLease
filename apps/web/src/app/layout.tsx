@@ -3,7 +3,7 @@ import {
   Plus_Jakarta_Sans,
   JetBrains_Mono,
   Instrument_Serif,
-  Geist,
+  Instrument_Sans,
   Geist_Mono,
 } from "next/font/google";
 import "./globals.css";
@@ -28,11 +28,12 @@ const instrumentSerif = Instrument_Serif({
   display: "swap",
 });
 
-// Console typefaces (Phase 1). Not preloaded: no page uses them yet, and the
-// marketing pages never will.
-const geist = Geist({
+// Console typefaces. Not preloaded, because the marketing pages don't use them.
+// Instrument Sans is the sans companion of Instrument Serif, the marketing
+// display face, so the console and the site read as one brand.
+const instrumentSans = Instrument_Sans({
   subsets: ["latin"],
-  variable: "--font-geist",
+  variable: "--font-instrument-sans",
   display: "swap",
   preload: false,
 });
@@ -59,7 +60,7 @@ export default function RootLayout({
     <html
       lang="en"
       data-theme="dark"
-      className={`${jakarta.variable} ${jetbrainsMono.variable} ${instrumentSerif.variable} ${geist.variable} ${geistMono.variable}`}
+      className={`${jakarta.variable} ${jetbrainsMono.variable} ${instrumentSerif.variable} ${instrumentSans.variable} ${geistMono.variable}`}
       suppressHydrationWarning
     >
       <body className="min-h-screen bg-canvas font-sans text-ink selection:bg-white selection:text-neutral-950">

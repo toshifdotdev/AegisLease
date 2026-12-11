@@ -23,14 +23,14 @@ test("legacy ?tab= links forward to the new routes and keep their parameters", a
   await expect(page).toHaveURL(/\/dashboard\/billing\?upgrade=WARD$/);
 });
 
-test("sidebar groups expand, mark the current page and navigate", async ({ page }) => {
+test("sidebar lists sections under group headings, marks the current page and navigates", async ({ page }) => {
   await openConsole(page);
   const nav = page.getByRole("navigation", { name: "Sections" });
-  const access = nav.getByRole("button", { name: "Access" });
-  await expect(access).toHaveAttribute("aria-expanded", "false");
-  await access.click();
-  await expect(access).toHaveAttribute("aria-expanded", "true");
-  await nav.getByRole("link", { name: /Access requests/ }).click();
+  await expect(nav.getByRole("link", { name: "Overview" })).toHaveAttribute("aria-current", "page");
+  const access = nav.getByRole("group", { name: "Access" });
+  await expect(access.getByRole("link")).toHaveText([/Database leases/, /Access requests/, /AI proxy/]);
+  await expect(nav.getByRole("group", { name: "Settings" }).getByRole("link", { name: "Workspace" })).toBeVisible();
+  await access.getByRole("link", { name: /Access requests/ }).click();
   await expect(page).toHaveURL(/\/dashboard\/access-requests$/);
   await expect(nav.getByRole("link", { name: /Access requests/ })).toHaveAttribute("aria-current", "page");
   // The pending request shows as a count on its nav item.
@@ -641,4 +641,47 @@ test("billing lets a free workspace pick a plan and period, and highlights a sug
   await plans.getByRole("button", { name: "Choose Ward, billed monthly" }).click();
   await expect(page).toHaveURL("https://billing.example.test/checkout");
   expect(calls.find((c) => c.path === "/api/orgs/org_kestrel/billing/checkout")?.body).toEqual({ tier: "WARD", interval: "monthly" });
+});
+
+// A 12 × 4 PNG: wide, like a wordmark.
+const WIDE_PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAwAAAAECAMAAACN+C64AAAAA1BMVEX1sEyP2i/iAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADElEQVQImWNgIB0AAAA0AAEjQ4N1AAAAAElFTkSuQmCC", "base64");
+
+test("workspace page renames the workspace and replaces its logo through the crop editor", async ({ page }) => {
+  const calls = await openConsole(page, "/dashboard/workspace");
+  // The logo shows in the sidebar's workspace switcher.
+  await expect(page.getByRole("button", { name: "Switch workspace" }).locator("img")).toBeVisible();
+
+  const name = page.getByLabel("Name");
+  await name.fill("Kestrel Labs");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect.poll(() => calls.find((c) => c.method === "PATCH")?.body).toEqual({ name: "Kestrel Labs" });
+
+  await page.getByLabel("Logo file").setInputFiles({ name: "kestrel.png", mimeType: "image/png", buffer: WIDE_PNG });
+  const dialog = page.getByRole("dialog", { name: "Replace the logo" });
+  await expect(dialog.getByRole("slider", { name: "Zoom" })).toBeVisible();
+  await dialog.getByRole("button", { name: "Zoom out" }).click();
+  await dialog.getByRole("button", { name: "Rotate right" }).click();
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(dialog).toHaveCount(0);
+  const put = calls.find((c) => c.method === "PUT" && c.path === "/api/orgs/org_kestrel/logo");
+  expect(put?.body).toMatchObject({ contentType: "image/png" });
+  expect((put?.body as { bytes: number }).bytes).toBeGreaterThan(100);
+  await expect(page.getByText("Logo updated")).toBeVisible();
+});
+
+test("a file that isn't an image is refused before anything is uploaded", async ({ page }) => {
+  const calls = await openConsole(page, "/dashboard/workspace");
+  await page.getByLabel("Logo file").setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hello") });
+  await expect(page.getByText("Pick a PNG, JPG, WebP or SVG image.")).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(calls.some((c) => c.method === "PUT")).toBe(false);
+});
+
+test("sign-in page uploads a round profile picture", async ({ page }) => {
+  const calls = await openConsole(page, "/dashboard/security");
+  await page.getByLabel("Profile picture file").setInputFiles({ name: "me.png", mimeType: "image/png", buffer: WIDE_PNG });
+  const dialog = page.getByRole("dialog", { name: "Upload a profile picture" });
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(calls.find((c) => c.method === "PUT")?.path).toBe("/api/auth/me/avatar");
 });

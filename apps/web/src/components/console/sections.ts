@@ -2,6 +2,7 @@ import type { LucideIcon } from "lucide-react";
 import {
   Activity,
   Bot,
+  Building2,
   CreditCard,
   Database,
   Flame,
@@ -96,6 +97,11 @@ export const SECTIONS: Record<ConsoleSection, SectionDef> = {
     description: "Your plan, what you're using, and invoices.",
     icon: CreditCard, usesEnvironment: false, keywords: ["subscription", "upgrade", "quota", "invoice"],
   },
+  workspace: {
+    id: "workspace", slug: "workspace", label: "Workspace", title: "Workspace",
+    description: "The workspace's name and logo, and the IDs the CLI and API use.",
+    icon: Building2, usesEnvironment: false, keywords: ["logo", "rename", "name", "organization", "settings", "slug", "id"],
+  },
 };
 
 export interface NavGroup {
@@ -105,13 +111,13 @@ export interface NavGroup {
   items: ConsoleSection[];
 }
 
-/** Sidebar order. A group with one item renders as a plain link. */
+/** Sidebar order. Each group is a heading over its pages; a group with one item has no heading. */
 export const NAV: NavGroup[] = [
   { id: "overview", label: "Overview", icon: LayoutGrid, items: ["overview"] },
   { id: "access", label: "Access", icon: KeyRound, items: ["leases", "jit", "proxy"] },
   { id: "secrets", label: "Secrets", icon: Lock, items: ["vault", "drift"] },
   { id: "security", label: "Security", icon: ShieldCheck, items: ["canaries", "webhooks", "audit"] },
-  { id: "settings", label: "Settings", icon: SlidersHorizontal, items: ["team", "security", "billing"] },
+  { id: "settings", label: "Settings", icon: SlidersHorizontal, items: ["workspace", "team", "security", "billing"] },
 ];
 
 export const sectionHref = (id: ConsoleSection) => {

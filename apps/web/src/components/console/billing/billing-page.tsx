@@ -10,7 +10,7 @@ import type { BillingSummary } from "@/components/dashboard/types";
 import { useConsole } from "../console-context";
 import { formatLength } from "../leases/lease-model";
 import { PageHeader } from "../section-page";
-import { Segmented } from "../ui";
+import { Segmented, Tag } from "../ui";
 
 const TIERS: PlanTier[] = ["SPARK", "WARD", "SHIELD", "CITADEL"];
 const NAME: Record<PlanTier, string> = { SPARK: "Spark", WARD: "Ward", SHIELD: "Shield", CITADEL: "Citadel" };
@@ -116,18 +116,17 @@ function CurrentPlan({ summary: s }: { summary: BillingSummary }) {
   const perMonth = s.billingInterval === "annual" ? price.annualMonthlyEquivalentUsd : price.monthlyUsd;
   const status =
     s.subscriptionStatus === "past_due" ? { text: "Payment failed", tone: "warn" as const }
-      : s.subscriptionStatus === "cancelled" ? { text: "Cancelled", tone: "muted" as const }
-        : s.subscriptionStatus === "expired" ? { text: "Expired", tone: "muted" as const }
-          : paid ? { text: "Active", tone: "ok" as const } : { text: "Free", tone: "muted" as const };
+      : s.subscriptionStatus === "cancelled" ? { text: "Cancelled", tone: "neutral" as const }
+        : s.subscriptionStatus === "expired" ? { text: "Expired", tone: "neutral" as const }
+          : paid ? { text: "Active", tone: "ok" as const } : { text: "Free", tone: "neutral" as const };
   return (
-    <section aria-label="Current plan" className="rounded-xl border border-console-line bg-console-panel px-5 py-4">
-      <div className="flex flex-wrap items-baseline gap-x-6 gap-y-2">
+    <section aria-label="Current plan" className="console-card px-5 py-4">
+      <div className="flex flex-wrap items-end gap-x-8 gap-y-2">
         <div>
           <div className="text-xs text-console-ink-3">Current plan</div>
-          <div className="mt-0.5 flex items-center gap-2 text-lg font-semibold">
-            {NAME[s.planTier]}
-            <span className={`rounded px-1.5 py-px text-[11px] font-normal ring-1 ring-inset ${
-              status.tone === "ok" ? "text-[var(--al-green)] ring-[var(--al-green)]/30" : status.tone === "warn" ? "text-brand-amber ring-brand-amber/30" : "text-console-ink-3 ring-console-line-strong"}`}>{status.text}</span>
+          <div className="mt-1 flex items-center gap-2">
+            <span className="text-lg font-semibold leading-6 tracking-[-0.01em]">{NAME[s.planTier]}</span>
+            <Tag tone={status.tone} dot={status.tone === "ok" || status.tone === "warn"}>{status.text}</Tag>
           </div>
         </div>
         <div className="text-console-ink-2">
@@ -159,7 +158,7 @@ function Usage({ summary: s }: { summary: BillingSummary }) {
   return (
     <section aria-labelledby="usage" className="mt-6">
       <h2 id="usage" className="mb-3 text-[13px] font-semibold">What you're using</h2>
-      <div className="grid gap-px overflow-hidden rounded-xl border border-console-line bg-console-line sm:grid-cols-3">
+      <div className="grid gap-px overflow-hidden console-card bg-console-line sm:grid-cols-3">
         {rows.map((r) => {
           const unlimited = r.max >= UNLIMITED;
           const ratio = unlimited ? 0 : Math.min(1, r.used / Math.max(1, r.max));
@@ -195,11 +194,11 @@ function PlanTable({ summary: s, interval, suggested, subscribed, canManage, bus
   // The feature names stay in view while the plans scroll sideways on a phone.
   const pin = "sticky left-0 z-10 bg-console-panel";
   return (
-    <div className="relative overflow-x-auto rounded-xl border border-console-line bg-console-panel">
+    <div className="relative overflow-x-auto console-card">
       <table className="w-full min-w-[640px] border-collapse text-[13px]" aria-label="Plans">
         <thead>
           <tr className="border-b border-console-line">
-            <th scope="col" className={`${cell} ${pin} w-32 sm:w-44`}><span className="sr-only">Feature</span></th>
+            <th scope="col" className={`${cell} sticky left-0 z-10 w-32 bg-[color-mix(in_srgb,var(--al-panel)_82%,black)] sm:w-44`}><span className="sr-only">Feature</span></th>
             {TIERS.map((t) => {
               const p = s.pricing[t];
               const price = interval === "annual" ? p.annualMonthlyEquivalentUsd : p.monthlyUsd;
@@ -209,7 +208,7 @@ function PlanTable({ summary: s, interval, suggested, subscribed, canManage, bus
                 <th key={t} scope="col" className={`${cell} font-normal ${highlight ? "bg-[var(--al-accent)]/[0.06]" : ""}`}>
                   <span className="flex items-center gap-2 font-semibold text-console-ink">
                     {NAME[t]}
-                    {current && <span className="whitespace-nowrap rounded px-1.5 py-px text-[11px] font-normal text-console-ink-2 ring-1 ring-inset ring-console-line-strong">Your plan</span>}
+                    {current && <Tag tone="accent">Your plan</Tag>}
                   </span>
                   <span className="mt-1 block tabular-nums text-console-ink">{price ? <>${price}<span className="text-xs text-console-ink-3"> / month</span></> : "Free"}</span>
                   {price > 0 && interval === "annual" && (

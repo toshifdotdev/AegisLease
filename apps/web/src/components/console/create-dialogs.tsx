@@ -7,7 +7,7 @@ import { apiFetch } from "@/lib/api";
 import type { ProjectSummary } from "@/components/dashboard/types";
 import { useConsole } from "./console-context";
 
-const field = "mt-1.5 h-9 w-full rounded-lg border border-console-line-strong bg-[#0c0e12] px-3 text-console-ink outline-none placeholder:text-console-ink-3 focus:border-[var(--al-accent)]";
+const field = "mt-1.5 h-9 w-full rounded-lg border border-console-line-strong bg-console-field px-3 text-console-ink outline-none placeholder:text-console-ink-3 focus:border-[var(--al-accent)]";
 
 function FormDialog({ open, onClose, title, description, submitLabel, busy, onSubmit, children }: {
   open: boolean; onClose: () => void; title: string; description: string; submitLabel: string; busy: boolean;

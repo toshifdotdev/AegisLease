@@ -124,7 +124,7 @@ export function RequestAccessDialog() {
                   <span className="text-console-ink-2">Why you need it</span>
                   <textarea required minLength={5} maxLength={500} rows={3} value={reason} onChange={(e) => setReason(e.target.value)}
                     placeholder="INC-2304: reconcile the failed payout batch"
-                    className="mt-1.5 w-full resize-none rounded-lg border border-console-line-strong bg-[#0c0e12] px-3 py-2 text-console-ink outline-none placeholder:text-console-ink-3 focus:border-[var(--al-accent)]" />
+                    className="mt-1.5 w-full resize-none rounded-lg border border-console-line-strong bg-console-field px-3 py-2 text-console-ink outline-none placeholder:text-console-ink-3 focus:border-[var(--al-accent)]" />
                   <span className="mt-1 block text-xs text-console-ink-3">Reviewers see this, and it's kept in the audit log.</span>
                 </label>
               </Modal.Body>

@@ -5,6 +5,7 @@ import { redis } from "../../config/redis";
 import { HttpError } from "../../utils/http-error";
 import { recordAuditEvent } from "../audit/audit.service";
 import { issueSessionTokens, linkOrCreateUser } from "./oidc.service";
+import { syncProviderAvatar } from "../media/avatars.service";
 
 export type SocialOAuthProvider = "google" | "github" | "microsoft";
 
@@ -172,6 +173,9 @@ export async function completeSocialOAuthCallback(
   let name = "";
   let emailVerified = false;
   let sub = "";
+  // Profile picture URL from Google or GitHub (Microsoft's needs a separate Graph call).
+  let picture: string | null = null;
+  let microsoftAccessToken: string | undefined;
 
   if (provider === "google") {
     const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
@@ -215,11 +219,13 @@ export async function completeSocialOAuthCallback(
       email?: string;
       email_verified?: boolean;
       name?: string;
+      picture?: string;
     };
     sub = profile.sub;
     email = (profile.email ?? "").trim().toLowerCase();
     emailVerified = profile.email_verified === true;
     name = profile.name?.trim() || email;
+    picture = profile.picture ?? null;
   } else if (provider === "microsoft") {
     const tokenRes = await fetch(
       "https://login.microsoftonline.com/common/oauth2/v2.0/token",
@@ -245,6 +251,7 @@ export async function completeSocialOAuthCallback(
       );
     }
     const tokenJson = (await tokenRes.json()) as { access_token: string };
+    microsoftAccessToken = tokenJson.access_token;
 
     const profileRes = await fetch(
       "https://graph.microsoft.com/oidc/userinfo",
@@ -333,6 +340,7 @@ export async function completeSocialOAuthCallback(
       id: number;
       login: string;
       name?: string | null;
+      avatar_url?: string | null;
     };
     const ghEmails = (await emailsRes.json()) as Array<{
       email: string;
@@ -347,6 +355,7 @@ export async function completeSocialOAuthCallback(
     email = (primaryVerified?.email ?? "").trim().toLowerCase();
     emailVerified = Boolean(primaryVerified?.verified);
     name = ghUser.name?.trim() || ghUser.login;
+    picture = ghUser.avatar_url ?? null;
   }
 
   if (!email || !emailVerified) {
@@ -367,6 +376,8 @@ export async function completeSocialOAuthCallback(
   });
 
   const sessionTokens = await issueSessionTokens(user);
+  // Copy the provider's profile picture in the background; it never delays or fails sign-in.
+  void syncProviderAvatar(user.id, provider, { pictureUrl: picture, accessToken: microsoftAccessToken });
 
   await recordAuditEvent({
     organizationId: null,

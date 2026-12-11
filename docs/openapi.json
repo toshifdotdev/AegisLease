@@ -59,6 +59,10 @@
     {
       "name": "Sandbox",
       "description": "Zero-login public Postgres sandbox proving live ephemeral roles"
+    },
+    {
+      "name": "Workspace",
+      "description": "Workspace name and logo"
     }
   ],
   "security": [
@@ -6045,6 +6049,295 @@
           },
           "400": {
             "$ref": "#/components/responses/ValidationError"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/orgs/{orgId}": {
+      "get": {
+        "tags": [
+          "Workspace"
+        ],
+        "summary": "Workspace name, slug, plan, logo version and whether image uploads are available",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ id, name, slug, planTier, createdAt, logoVersion, logoUploadsEnabled }`"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Workspace"
+        ],
+        "summary": "Rename the workspace (admins and owners). The slug doesn't change. Audited as ORG_UPDATED.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 64
+                  }
+                },
+                "required": [
+                  "name"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`{ id, name }`"
+          },
+          "400": {
+            "description": "VALIDATION_ERROR"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/orgs/{orgId}/logo": {
+      "get": {
+        "tags": [
+          "Workspace"
+        ],
+        "summary": "The workspace logo",
+        "description": "Any member of the workspace. Send the current version as `?v=` to get a response that can be cached forever; it is served as image/webp with `X-Content-Type-Options: nosniff` and a sandboxing CSP.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgId"
+          },
+          {
+            "name": "v",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The image",
+            "content": {
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No image"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Workspace"
+        ],
+        "summary": "Upload or replace the workspace logo (admins and owners). Audited as ORG_LOGO_UPDATED.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The image bytes (at most 2 MB, under 4096 × 4096 pixels, not animated). The API decodes it, re-encodes it as a WebP of at most 512 × 512 without metadata, and stores that. SVG is refused.",
+          "content": {
+            "image/png": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/jpeg": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/webp": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`{ logoVersion }`"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "413": {
+            "description": "IMAGE_TOO_LARGE: the body is over 2 MB"
+          },
+          "415": {
+            "description": "UNSUPPORTED_IMAGE: not PNG, JPEG or WebP, contents don't match the type, damaged, animated, or over 4096 × 4096 pixels (decompression bombs are refused from the header, before decoding)"
+          },
+          "429": {
+            "description": "RATE_LIMITED: 30 uploads per IP per 10 minutes by default"
+          },
+          "502": {
+            "description": "MEDIA_STORAGE_FAILED: the S3 bucket couldn't be reached"
+          },
+          "503": {
+            "description": "MEDIA_STORAGE_NOT_CONFIGURED (AEGIS_S3_BUCKET is unset) or MEDIA_BUSY"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Workspace"
+        ],
+        "summary": "Remove the workspace logo (admins and owners). Audited as ORG_LOGO_REMOVED.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ logoVersion: null }`"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/users/{userId}/avatar": {
+      "get": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "A person's profile picture",
+        "description": "Your own, or that of someone in a workspace you belong to; anyone else gets 404. Send the current version as `?v=` to get a response that can be cached forever; it is served as image/webp with `X-Content-Type-Options: nosniff` and a sandboxing CSP.",
+        "parameters": [
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "v",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The image",
+            "content": {
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No image"
+          }
+        }
+      }
+    },
+    "/api/auth/me/avatar": {
+      "put": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Upload or replace your profile picture (signed-in people, not tokens). Replaces any picture copied from Google, GitHub or Microsoft at sign-in.",
+        "requestBody": {
+          "required": true,
+          "description": "The image bytes (at most 2 MB, under 4096 × 4096 pixels, not animated). The API decodes it, re-encodes it as a WebP of at most 512 × 512 without metadata, and stores that. SVG is refused.",
+          "content": {
+            "image/png": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/jpeg": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/webp": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`{ avatarVersion }`"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "413": {
+            "description": "IMAGE_TOO_LARGE: the body is over 2 MB"
+          },
+          "415": {
+            "description": "UNSUPPORTED_IMAGE: not PNG, JPEG or WebP, contents don't match the type, damaged, animated, or over 4096 × 4096 pixels (decompression bombs are refused from the header, before decoding)"
+          },
+          "429": {
+            "description": "RATE_LIMITED: 30 uploads per IP per 10 minutes by default"
+          },
+          "502": {
+            "description": "MEDIA_STORAGE_FAILED: the S3 bucket couldn't be reached"
+          },
+          "503": {
+            "description": "MEDIA_STORAGE_NOT_CONFIGURED (AEGIS_S3_BUCKET is unset) or MEDIA_BUSY"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Remove your profile picture. Later social sign-ins no longer copy the provider's picture back.",
+        "responses": {
+          "200": {
+            "description": "`{ avatarVersion: null }`"
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"

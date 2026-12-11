@@ -69,7 +69,7 @@ export function DatabasesTable({ targets, leases, onIssue }: {
             {visible.map((t) => {
               const n = live(t.id);
               return (
-                <tr key={t.id} className="border-b border-console-line last:border-b-0 hover:bg-white/[0.015]">
+                <tr key={t.id} className="border-b border-console-line last:border-b-0 hover:bg-white/[0.025]">
                   <td className={td}>
                     <span className="block font-console-mono text-xs text-console-ink">{t.name}</span>
                     <span className="block text-xs text-console-ink-3">PostgreSQL · schema {t.defaultSchema}</span>

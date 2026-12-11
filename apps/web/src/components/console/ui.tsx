@@ -1,5 +1,7 @@
 "use client";
 
+import { useId } from "react";
+import { motion } from "framer-motion";
 import { Bot, Check, ChevronDown, Search, Workflow } from "lucide-react";
 import {
   Button as AriaButton,
@@ -16,7 +18,7 @@ import { identity, initials } from "./leases/lease-model";
 
 /** Text inputs inside console dialogs. */
 export const fieldClass =
-  "h-9 w-full rounded-lg border border-console-line-strong bg-[#0c0e12] px-3 text-console-ink outline-none transition-colors placeholder:text-console-ink-3 focus:border-[var(--al-accent)] disabled:opacity-50";
+  "h-9 w-full rounded-lg border border-console-line-strong bg-console-field px-3 text-console-ink outline-none transition-[border-color,box-shadow] placeholder:text-console-ink-3 hover:border-[#363a44] focus:border-[var(--al-accent)] focus:shadow-[0_0_0_3px_rgba(74,163,247,0.14)] disabled:opacity-50";
 
 export function EnvDot({ env, className = "" }: { env: EnvironmentName | null | undefined; className?: string }) {
   return (
@@ -29,21 +31,21 @@ export function EnvDot({ env, className = "" }: { env: EnvironmentName | null | 
 }
 
 /** Who holds a lease: initials for people, an icon for agents, CI and queries. */
-export function Holder({ issuedTo, sub }: { issuedTo: string; sub?: React.ReactNode }) {
+export function Holder({ issuedTo, sub, avatar }: { issuedTo: string; sub?: React.ReactNode; avatar?: React.ReactNode }) {
   const who = identity(issuedTo);
   const Icon = who.kind === "agent" ? Bot : who.kind === "ci" ? Workflow : who.kind === "query" ? Search : null;
   return (
     <div className="flex min-w-0 items-center gap-2.5">
-      <span
+      {avatar ?? <span
         aria-hidden
         className={`grid h-7 w-7 shrink-0 place-items-center rounded-full text-[10px] font-semibold ${
           who.kind === "agent" ? "bg-[var(--al-indigo)]/15 text-[#a7abff]"
             : who.kind === "ci" ? "bg-[var(--al-teal)]/10 text-[var(--al-teal)]"
-              : "bg-[#232836] text-console-ink-2"
+              : "bg-white/[0.07] text-console-ink-2 ring-1 ring-inset ring-white/[0.06]"
         }`}
       >
         {Icon ? <Icon className="h-3.5 w-3.5" /> : initials(who.name)}
-      </span>
+      </span>}
       <span className="min-w-0">
         <span className="block truncate text-console-ink">
           {who.kind === "agent" || who.kind === "ci" ? <><span className="text-console-ink-3">{who.kind}:</span>{who.name}</> : who.name}
@@ -69,14 +71,14 @@ export function ConsoleSelect({ label, value, onChange, options, placeholder = "
       className={`flex flex-col gap-1.5 ${className}`}
     >
       <Label className={hideLabel ? "sr-only" : "text-[13px] text-console-ink-2"}>{label}</Label>
-      <AriaButton className="flex h-9 w-full items-center gap-2 rounded-lg border border-console-line-strong bg-[#0c0e12] px-3 text-left text-console-ink outline-none transition-colors data-[focus-visible]:border-[var(--al-accent)] data-[pressed]:bg-white/[0.03]">
+      <AriaButton className="flex h-9 w-full items-center gap-2 rounded-lg border border-console-line-strong bg-console-field px-3 text-left text-console-ink outline-none transition-[border-color,box-shadow] hover:border-[#363a44] data-[focus-visible]:border-[var(--al-accent)] data-[focus-visible]:shadow-[0_0_0_3px_rgba(74,163,247,0.14)] data-[pressed]:bg-white/[0.03]">
         {/* The closed control shows the label only; hints are for the open list. */}
         <SelectValue className="min-w-0 flex-1 truncate data-[placeholder]:text-console-ink-3">
           {({ isPlaceholder, defaultChildren }) => (isPlaceholder ? defaultChildren : options.find((o) => o.id === value)?.label ?? defaultChildren)}
         </SelectValue>
         <ChevronDown className="h-3.5 w-3.5 shrink-0 text-console-ink-3" aria-hidden />
       </AriaButton>
-      <Popover offset={4} className="min-w-[var(--trigger-width)] rounded-lg border border-console-line-strong bg-[#13151a] p-1 font-console text-[13px] text-console-ink shadow-[0_16px_40px_-12px_rgba(0,0,0,0.7)] outline-none">
+      <Popover offset={4} className="min-w-[var(--trigger-width)] rounded-lg border border-console-line-strong bg-[#14161b] p-1 font-console text-[13px] text-console-ink shadow-[var(--al-pop-shadow)] outline-none data-[entering]:animate-[console-pop_140ms_ease-out] data-[exiting]:animate-[console-fade_100ms_ease-in_reverse]">
         <ListBox className="max-h-72 overflow-auto outline-none">
           {options.map((o) => (
             <ListBoxItem
@@ -102,13 +104,14 @@ export function ConsoleSelect({ label, value, onChange, options, placeholder = "
   );
 }
 
-/** A row of mutually exclusive choices. */
+/** A row of mutually exclusive choices. The highlight slides to the chosen one. */
 export function Segmented<T extends string>({ label, value, onChange, options, size = "md" }: {
   label: string; value: T; onChange: (v: T) => void;
   options: Array<{ id: T; label: React.ReactNode; count?: number; disabled?: boolean }>; size?: "sm" | "md";
 }) {
+  const pill = useId();
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex items-center rounded-lg border border-console-line bg-black/20 p-0.5">
+    <div role="radiogroup" aria-label={label} className="inline-flex items-center rounded-lg border border-console-line bg-black/25 p-0.5">
       {options.map((o) => {
         const on = o.id === value;
         return (
@@ -119,15 +122,36 @@ export function Segmented<T extends string>({ label, value, onChange, options, s
             aria-checked={on}
             disabled={o.disabled}
             onClick={() => onChange(o.id)}
-            className={`flex items-center gap-1.5 rounded-md font-medium transition-colors disabled:opacity-40 ${size === "sm" ? "h-6 px-2.5 text-xs" : "h-7 px-3"} ${
-              on ? "bg-console-raised text-console-ink shadow-[inset_0_0_0_1px_var(--al-line-strong)]" : "text-console-ink-3 hover:text-console-ink-2"
+            className={`relative flex items-center gap-1.5 rounded-md font-medium transition-colors disabled:opacity-40 ${size === "sm" ? "h-6 px-2.5 text-xs" : "h-7 px-3"} ${
+              on ? "text-console-ink" : "text-console-ink-3 hover:text-console-ink-2"
             }`}
           >
-            {o.label}
-            {o.count !== undefined && <span className={`tabular-nums ${on ? "text-console-ink-2" : "text-console-ink-3"}`}>{o.count}</span>}
+            {on && <motion.span layoutId={pill} transition={{ type: "spring", stiffness: 500, damping: 40 }} aria-hidden
+              className="absolute inset-0 rounded-md bg-console-raised shadow-[inset_0_0_0_1px_var(--al-line-strong),0_1px_2px_rgba(0,0,0,0.4)]" />}
+            <span className="relative">{o.label}</span>
+            {o.count !== undefined && <span className={`relative tabular-nums ${on ? "text-console-ink-2" : "text-console-ink-3"}`}>{o.count}</span>}
           </button>
         );
       })}
     </div>
+  );
+}
+
+export type TagTone = "neutral" | "ok" | "warn" | "danger" | "accent";
+const TAG_TONE: Record<TagTone, string> = {
+  neutral: "bg-white/[0.05] text-console-ink-2 ring-white/[0.08]",
+  ok: "bg-[var(--al-green)]/10 text-[var(--al-green)] ring-[var(--al-green)]/20",
+  warn: "bg-brand-amber/10 text-brand-amber ring-brand-amber/20",
+  danger: "bg-[var(--al-red)]/10 text-[var(--al-red)] ring-[var(--al-red)]/25",
+  accent: "bg-[var(--al-accent)]/10 text-[var(--al-accent)] ring-[var(--al-accent)]/25",
+};
+
+/** A small status label. Fixed height, so it never stretches to the line it sits in. */
+export function Tag({ tone = "neutral", dot, children, className = "" }: { tone?: TagTone; dot?: boolean; children: React.ReactNode; className?: string }) {
+  return (
+    <span className={`inline-flex h-5 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-1.5 align-middle text-[11px] font-medium leading-none ring-1 ring-inset ${TAG_TONE[tone]} ${className}`}>
+      {dot && <i aria-hidden className="h-1.5 w-1.5 rounded-full bg-current" />}
+      {children}
+    </span>
   );
 }

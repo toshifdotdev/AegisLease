@@ -61,7 +61,7 @@ export default function OverviewPage() {
             text={canManage ? "Register a PostgreSQL database to start issuing logins that end on their own." : "A workspace admin can register one."}
             action={canManage ? <Button size="sm" variant="primary" onPress={() => setRegistering(true)}><Plus className="h-3.5 w-3.5" />Register database</Button> : undefined} />
         ) : (
-          <div className="overflow-hidden rounded-xl border border-console-line bg-console-panel">
+          <div className="overflow-hidden console-card">
             <DatabaseStrip targets={targets} selectedId={selected?.id} liveOn={liveOn} now={now} onPick={setPicked} />
             {selected && (
               <SelectedDatabase target={selected} leases={liveOn.get(selected.id) ?? []} now={now} loading={leasesQuery.isLoading}
@@ -126,7 +126,7 @@ function DatabaseStrip({ targets, selectedId, liveOn, now, onPick }: {
         return (
           <button key={t.id} type="button" role="tab" aria-selected={on} tabIndex={on ? 0 : -1}
             onClick={() => onPick(t.id)} onKeyDown={(e) => move(e, i)}
-            className={`relative min-w-[200px] flex-1 border-r border-console-line px-4 py-3 text-left transition-colors last:border-r-0 ${on ? "bg-white/[0.03]" : "hover:bg-white/[0.015]"}`}>
+            className={`relative min-w-[200px] flex-1 border-r border-console-line px-4 py-3 text-left transition-colors last:border-r-0 ${on ? "bg-white/[0.03]" : "hover:bg-white/[0.025]"}`}>
             {on && <span className="absolute inset-x-0 top-0 h-0.5" style={{ background: "var(--al-brand-gradient)" }} aria-hidden />}
             <span className={`block truncate font-console-mono text-xs ${on ? "text-console-ink" : "text-console-ink-2"}`}>{t.name}</span>
             <span className="mt-1 flex items-center gap-2 text-xs text-console-ink-3">

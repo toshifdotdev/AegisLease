@@ -20,7 +20,8 @@ export type ConsoleSection =
   | "audit"
   | "team"
   | "security"
-  | "billing";
+  | "billing"
+  | "workspace";
 
 export interface OrgSummary {
   id: string;
@@ -29,6 +30,19 @@ export interface OrgSummary {
   planTier: PlanTier;
   role: OrgRole;
   quotas: PlanQuota;
+  /** Changes whenever the logo is replaced; null when the workspace has none. */
+  logoVersion?: string | null;
+}
+
+/** GET /api/orgs/:orgId */
+export interface WorkspaceDetails {
+  id: string;
+  name: string;
+  slug: string;
+  planTier: PlanTier;
+  createdAt: string;
+  logoVersion: string | null;
+  logoUploadsEnabled: boolean;
 }
 
 export interface UserProfile {
@@ -40,6 +54,10 @@ export interface UserProfile {
   twoFactorEnabled: boolean;
   /** Unused recovery codes, when two-factor is on. */
   recoveryCodesLeft?: number | null;
+  /** Changes whenever the profile picture is replaced; null when there is none. */
+  avatarVersion?: string | null;
+  /** The server has image storage, so logos and profile pictures can be uploaded. */
+  imageUploadsEnabled?: boolean;
   organizations: OrgSummary[];
 }
 
@@ -255,6 +273,7 @@ export interface OrgMemberRecord {
   email: string;
   name: string;
   emailVerified: boolean;
+  avatarVersion?: string | null;
   role: OrgRole;
   createdAt: string;
 }

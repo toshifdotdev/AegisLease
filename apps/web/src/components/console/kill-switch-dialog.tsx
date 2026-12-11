@@ -119,7 +119,7 @@ export function KillSwitchDialog() {
                     autoComplete="off"
                     spellCheck={false}
                     aria-label="Project name"
-                    className="mt-1.5 h-9 w-full rounded-lg border border-console-line-strong bg-[#0c0e12] px-3 font-console-mono text-console-ink outline-none focus:border-[var(--al-red)]/60"
+                    className="mt-1.5 h-9 w-full rounded-lg border border-console-line-strong bg-console-field px-3 font-console-mono text-console-ink outline-none focus:border-[var(--al-red)]/60"
                   />
                 </label>
               )}

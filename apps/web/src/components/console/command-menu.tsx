@@ -32,7 +32,7 @@ export function CommandMenu({ onToggleSidebar }: { onToggleSidebar: () => void }
       label="Command menu"
       loop
       overlayClassName="fixed inset-0 z-[100000] bg-black/55 backdrop-blur-[2px] console-fade-in"
-      contentClassName="fixed left-1/2 top-[14vh] z-[100001] w-[min(560px,calc(100vw-2rem))] -translate-x-1/2 overflow-hidden rounded-xl border border-console-line-strong bg-[#121419] font-console text-[13px] text-console-ink shadow-[0_30px_80px_-20px_rgba(0,0,0,.8)] console-pop-in"
+      contentClassName="fixed left-1/2 top-[14vh] z-[100001] w-[min(560px,calc(100vw-2rem))] -translate-x-1/2 overflow-hidden rounded-xl border border-console-line-strong bg-[#14161b] font-console text-[13px] text-console-ink shadow-[0_30px_80px_-20px_rgba(0,0,0,.8)] console-pop-in"
     >
       <div className="flex h-12 items-center gap-3 border-b border-console-line px-4">
         <Search className="h-4 w-4 text-console-ink-3" aria-hidden />

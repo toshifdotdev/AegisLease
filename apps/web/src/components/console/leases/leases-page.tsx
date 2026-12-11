@@ -105,7 +105,7 @@ export function LeasesPage() {
                 className="h-9 w-full rounded-lg border border-console-line-strong bg-transparent pl-8 pr-3 outline-none placeholder:text-console-ink-3 focus:border-[var(--al-accent)]" />
             </label>
           </div>
-          <div className="overflow-hidden rounded-xl border border-console-line bg-console-panel">
+          <div className="overflow-hidden console-card">
             {leasesQuery.isLoading ? (
               <div className="space-y-px" role="status" aria-label="Loading leases">{[0, 1, 2, 3].map((i) => <div key={i} className="h-14 animate-pulse bg-white/[0.02]" />)}</div>
             ) : leasesQuery.isError ? (
@@ -119,7 +119,7 @@ export function LeasesPage() {
           </div>
         </section>
       ) : (
-        <section role="tabpanel" aria-label="Databases" className="overflow-hidden rounded-xl border border-console-line bg-console-panel">
+        <section role="tabpanel" aria-label="Databases" className="overflow-hidden console-card">
           <DatabasesTable targets={targets} leases={all} onIssue={(id) => setIssueFor(id)} />
         </section>
       )}

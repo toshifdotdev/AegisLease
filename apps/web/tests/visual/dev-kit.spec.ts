@@ -10,7 +10,7 @@ test("dev kit · HeroUI renders and is interactive", async ({ page }) => {
 
   // HeroUI's styles are applied (primary button uses the mapped accent).
   const primary = page.getByRole("button", { name: "Request access" });
-  await expect(primary).toHaveCSS("background-color", "rgb(59, 156, 245)");
+  await expect(primary).toHaveCSS("background-color", "rgb(31, 122, 224)");
 
   // React Aria behaviour works: switch toggles, tooltip opens on focus.
   const sw = page.getByRole("switch", { name: "Auto-revoke on canary trip" });
@@ -20,9 +20,9 @@ test("dev kit · HeroUI renders and is interactive", async ({ page }) => {
   await page.getByRole("button", { name: "Kill switch" }).focus();
   await expect(page.getByRole("tooltip")).toHaveText("Kill switch · revoke all access");
 
-  // Geist is the console font.
+  // Instrument Sans is the console font.
   const family = await page.locator("main").evaluate((el) => getComputedStyle(el).fontFamily);
-  expect(family).toMatch(/Geist/);
+  expect(family).toMatch(/Instrument Sans/);
 
   await page.keyboard.press("Escape");
   await sw.click({ force: true });

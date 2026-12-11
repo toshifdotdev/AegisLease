@@ -27,6 +27,7 @@ import { leaseRouter } from "./modules/leases/lease.routes";
 import { proxyRouter } from "./modules/proxy/proxy.routes";
 import { sandboxRouter } from "./modules/sandbox/sandbox.routes";
 import { mcpRouter } from "./modules/mcp/mcp.routes";
+import { orgsRouter } from "./modules/orgs/orgs.routes";
 import { agentsRouter } from "./modules/agents/agents.routes";
 import { samlRouter, scimTokenRouter } from "./modules/saml/saml.routes";
 import { scimV2Router } from "./modules/scim/scim.routes";
@@ -122,6 +123,7 @@ export function createApp() {
 
   app.use("/api", canaryRouter);
   app.use("/api", authRouter);
+  app.use("/api", orgsRouter);
   app.use("/api", billingRouter);
   app.use("/api", burnRouter);
   app.use("/api", sandboxRouter);

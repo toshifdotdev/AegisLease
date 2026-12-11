@@ -158,7 +158,7 @@ export function SecretsPage() {
         <span className="ml-auto flex items-center gap-2 text-xs text-console-ink-3"><EnvDot env={env} />{ENV_LABEL[env]}</span>
       </div>
 
-      <div className="overflow-hidden rounded-xl border border-console-line bg-console-panel">
+      <div className="overflow-hidden console-card">
         {view === "shared" ? (
           secrets.isLoading ? <Loading label="Loading secrets" />
             : secrets.isError ? <LoadError what="Secrets" retry={() => void secrets.refetch()} />
@@ -230,13 +230,13 @@ function SecretRow({ secret: s, now, canUse, overridden, reveal, historyOpen, on
   const current = currentVersionOf(s);
   const latest = latestVersionOf(s);
   return (
-    <tr className={`border-b border-console-line hover:bg-white/[0.015] ${historyOpen ? "bg-white/[0.015]" : ""}`}>
+    <tr className={`border-b border-console-line hover:bg-white/[0.025] ${historyOpen ? "bg-white/[0.015]" : ""}`}>
       <td className={`${td} max-w-[11rem] sm:max-w-[18rem]`}>
         <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span className="max-w-full truncate font-console-mono text-xs font-medium text-console-ink" title={s.key}>{s.key}</span>
           {overridden && (
             <Tooltip delay={300}>
-              <Tooltip.Trigger className="shrink-0 rounded px-1.5 py-px text-[11px] text-[var(--al-accent)] ring-1 ring-inset ring-[var(--al-accent)]/30">Your override</Tooltip.Trigger>
+              <Tooltip.Trigger className="inline-flex h-5 shrink-0 items-center rounded-md bg-[var(--al-accent)]/10 px-1.5 text-[11px] font-medium leading-none text-[var(--al-accent)] ring-1 ring-inset ring-[var(--al-accent)]/25">Your override</Tooltip.Trigger>
               <Tooltip.Content>Your own CLI runs use your value instead of this one.</Tooltip.Content>
             </Tooltip>
           )}

@@ -81,7 +81,7 @@ export function ProxyPage() {
       </div>
 
       {tab === "tokens" && (
-        <section role="tabpanel" aria-label="Proxy tokens" className="overflow-hidden rounded-xl border border-console-line bg-console-panel">
+        <section role="tabpanel" aria-label="Proxy tokens" className="overflow-hidden console-card">
           {leases.isLoading ? (
             <div className="space-y-px" role="status" aria-label="Loading tokens">{[0, 1].map((i) => <div key={i} className="h-14 animate-pulse bg-white/[0.02]" />)}</div>
           ) : tokens.length === 0 ? (
@@ -145,7 +145,7 @@ function TokenTable({ tokens, usage, now }: { tokens: LeaseRecord[]; usage: Map<
           {tokens.map((l) => {
             const u = usage.get(l.id);
             return (
-              <tr key={l.id} className="border-b border-console-line last:border-b-0 hover:bg-white/[0.015]">
+              <tr key={l.id} className="border-b border-console-line last:border-b-0 hover:bg-white/[0.025]">
                 <td className={td}><Holder issuedTo={l.issuedTo} sub={<span className="flex items-center gap-1.5"><EnvDot env={l.environment.name} />{l.environment.name}{l.heartbeatIntervalSeconds ? ` · heartbeat ${l.heartbeatIntervalSeconds}s` : ""}</span>} /></td>
                 <td className={td}>
                   {u?.maxRequests ? <Meter used={u.usedRequests ?? 0} max={u.maxRequests} label={`${u.usedRequests ?? 0} of ${u.maxRequests}`} /> : <span className="text-console-ink-3">—</span>}
@@ -194,7 +194,7 @@ function AgentsTable({ agents, usage, loading, now }: { agents: AgentIdentityRec
   };
 
   return (
-    <section role="tabpanel" aria-label="Agents" className="overflow-hidden rounded-xl border border-console-line bg-console-panel">
+    <section role="tabpanel" aria-label="Agents" className="overflow-hidden console-card">
       {loading ? (
         <div className="space-y-px" role="status" aria-label="Loading agents">{[0, 1].map((i) => <div key={i} className="h-14 animate-pulse bg-white/[0.02]" />)}</div>
       ) : live.length === 0 ? (
@@ -217,7 +217,7 @@ function AgentsTable({ agents, usage, loading, now }: { agents: AgentIdentityRec
               {live.map((a) => {
                 const u = byAgent.get(a.id);
                 return (
-                  <tr key={a.id} className="border-b border-console-line last:border-b-0 hover:bg-white/[0.015]">
+                  <tr key={a.id} className="border-b border-console-line last:border-b-0 hover:bg-white/[0.025]">
                     <td className={td}><Holder issuedTo={`agent:${a.name}`} sub={a.description ?? undefined} /></td>
                     <td className={`${td} text-right tabular-nums`}>{u?.activeLeases ?? 0}</td>
                     <td className={`${td} text-right tabular-nums text-console-ink-2`}>{u?.totalUsed ?? 0}</td>
@@ -261,7 +261,7 @@ function ConnectPanel() {
   }, null, 2);
   const hosted = `POST ${API_BASE_URL}/api/mcp\nAuthorization: Bearer agl_st_…\nContent-Type: application/json\n\n{"jsonrpc":"2.0","id":1,"method":"tools/list"}`;
   const block = (title: string, text: string, value: string, label: string) => (
-    <div className="rounded-xl border border-console-line bg-console-panel">
+    <div className="console-card">
       <div className="flex items-center justify-between border-b border-console-line px-4 py-2.5">
         <div><div className="font-medium">{title}</div><div className="text-xs text-console-ink-3">{text}</div></div>
         <button type="button" onClick={() => copyText(value, label)} className="flex items-center gap-1.5 text-xs text-[var(--al-accent)] hover:underline"><Copy className="h-3 w-3" aria-hidden />Copy</button>
@@ -279,7 +279,7 @@ function ConnectPanel() {
         Use a <Link href={sectionHref("team")} className="text-[var(--al-accent)] hover:underline">service token</Link> locked to one environment, not a personal token.
         The tool that hands out a database password, <code className="font-console-mono text-xs">aegis_lease_database</code>, is off unless the local server sets <code className="font-console-mono text-xs">AEGIS_MCP_ALLOW_DB_CREDENTIALS=1</code>, and the hosted endpoint never offers it.
       </p>
-      <div className="overflow-hidden rounded-xl border border-console-line bg-console-panel">
+      <div className="overflow-hidden console-card">
         <table className="w-full border-collapse text-[13px]" aria-label="MCP tools">
           <thead><tr className="border-b border-console-line"><th scope="col" className={th}>Tool</th><th scope="col" className={th}>What it does</th></tr></thead>
           <tbody>

@@ -9,6 +9,7 @@ import type { DeviceSessionRecord } from "@/components/dashboard/types";
 import { useConsole } from "../console-context";
 import { FormModal } from "../form-modal";
 import { timeAgo } from "../leases/lease-model";
+import { Tag } from "../ui";
 
 const td = "px-4 py-3 align-middle";
 
@@ -94,7 +95,7 @@ export function SessionsCard({ now }: { now: number }) {
                         <span className="min-w-0">
                           <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-console-ink">
                             {d.label}
-                            {s.current && <span className="whitespace-nowrap rounded px-1.5 py-px text-[11px] text-[var(--al-green)] ring-1 ring-inset ring-[var(--al-green)]/30">This browser</span>}
+                            {s.current && <Tag tone="ok" dot>This browser</Tag>}
                           </span>
                           <span className="block text-xs text-console-ink-3">
                             {s.ipAddress ?? "Unknown address"} · signed in {timeAgo(s.createdAt, now)}{s.lastUsedAt ? ` · active ${timeAgo(s.lastUsedAt, now)}` : ""}

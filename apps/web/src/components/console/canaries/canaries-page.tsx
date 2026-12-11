@@ -62,7 +62,7 @@ export function CanariesPage() {
         </p>
       )}
 
-      <div className="overflow-hidden rounded-xl border border-console-line bg-console-panel">
+      <div className="overflow-hidden console-card">
         {canaries.isLoading ? (
           <div className="space-y-px" role="status" aria-label="Loading canaries">{[0, 1, 2].map((i) => <div key={i} className="h-16 animate-pulse bg-white/[0.02]" />)}</div>
         ) : canaries.isError ? (
@@ -139,7 +139,7 @@ function CanaryRow({ canary: c, now, canManage, expanded, onToggle, onRemove }: 
   };
 
   return (
-    <tr className={`border-b border-console-line hover:bg-white/[0.015] ${tripped ? "bg-[var(--al-red)]/[0.04]" : ""} ${expanded ? "" : "last:border-b-0"}`}>
+    <tr className={`border-b border-console-line hover:bg-white/[0.025] ${tripped ? "bg-[var(--al-red)]/[0.04]" : ""} ${expanded ? "" : "last:border-b-0"}`}>
       <td className={td}>
         <span className="flex items-center gap-2">
           {tripped && <i aria-hidden className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--al-red)]" />}

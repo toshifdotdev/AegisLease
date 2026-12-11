@@ -83,7 +83,7 @@ export function DriftPage() {
         </div>
       )}
 
-      <div className="overflow-hidden rounded-xl border border-console-line bg-console-panel">
+      <div className="overflow-hidden console-card">
         {report.isLoading ? (
           <div className="space-y-px" role="status" aria-label="Comparing environments">{[0, 1, 2, 3].map((i) => <div key={i} className="h-14 animate-pulse bg-white/[0.02]" />)}</div>
         ) : report.isError ? (
@@ -114,7 +114,7 @@ export function DriftPage() {
               </thead>
               <tbody>
                 {rows.map((r) => (
-                  <tr key={r.key} className="border-b border-console-line last:border-b-0 hover:bg-white/[0.015]">
+                  <tr key={r.key} className="border-b border-console-line last:border-b-0 hover:bg-white/[0.025]">
                     <th scope="row" className={`${td} max-w-[7.5rem] text-left font-normal sm:max-w-none`}>
                       <span className="block truncate font-console-mono text-xs font-medium text-console-ink" title={r.key}>{r.key}</span>
                     </th>

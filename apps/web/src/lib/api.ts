@@ -163,6 +163,18 @@ export async function apiFetchText(
   return res.text();
 }
 
+/** Fetches a binary response (such as a workspace logo) with the session attached. */
+export async function apiFetchBlob(
+  path: string,
+  options: RequestInit & { skipAuth?: boolean } = {}
+): Promise<Blob> {
+  const res = await rawAuthenticatedFetch(path, options);
+  if (!res.ok) {
+    throw new ApiError(`Request failed (${res.status})`, res.status, `HTTP_${res.status}`);
+  }
+  return res.blob();
+}
+
 /**
  * Reads a server-sent event stream with the session in the Authorization
  * header (EventSource can't send headers, and a token in the URL ends up in

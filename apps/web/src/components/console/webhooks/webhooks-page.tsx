@@ -13,6 +13,7 @@ import { CredentialDialog, type ShownCredential } from "../credential-dialog";
 import { FormModal } from "../form-modal";
 import { timeAgo } from "../leases/lease-model";
 import { PageHeader } from "../section-page";
+import { Tag } from "../ui";
 import { EVENT_INFO, verifySnippet, WebhookDialog } from "./webhook-dialog";
 
 const th = "px-4 py-2.5 text-left text-xs font-medium text-console-ink-3";
@@ -60,7 +61,7 @@ export function WebhooksPage() {
     <>
       <PageHeader id="webhooks" actions={canManage && <Button size="sm" variant="primary" onPress={() => setDialog({ kind: "add" })}><Plus className="h-3.5 w-3.5" />Add webhook</Button>} />
 
-      <div className="overflow-hidden rounded-xl border border-console-line bg-console-panel">
+      <div className="overflow-hidden console-card">
         {webhooks.isLoading ? (
           <div className="space-y-px" role="status" aria-label="Loading webhooks">{[0, 1, 2].map((i) => <div key={i} className="h-16 animate-pulse bg-white/[0.02]" />)}</div>
         ) : webhooks.isError ? (
@@ -148,13 +149,13 @@ function WebhookRow({ webhook: w, now, canManage, expanded, onToggle, onAction }
 
   const events = w.events.map(eventLabel);
   return (
-    <tr className={`border-b border-console-line hover:bg-white/[0.015] ${expanded ? "" : "last:border-b-0"}`}>
+    <tr className={`border-b border-console-line hover:bg-white/[0.025] ${expanded ? "" : "last:border-b-0"}`}>
       <td className={`${td} max-w-[12.5rem] sm:max-w-[20rem]`}>
         <span className="flex min-w-0 items-center gap-2">
           <span className="truncate font-console-mono text-xs" title={w.url}>
             <span className="font-medium text-console-ink">{host}</span><span className="text-console-ink-3">{path}</span>
           </span>
-          {!w.isActive && <span className="shrink-0 rounded px-1.5 py-px text-[11px] text-console-ink-2 ring-1 ring-inset ring-console-line-strong">Paused</span>}
+          {!w.isActive && <Tag>Paused</Tag>}
         </span>
         <span className="mt-1 block truncate text-xs text-console-ink-3">{w.description ?? `Added ${timeAgo(w.createdAt, now)}`}</span>
         <span className="mt-1 block text-xs text-console-ink-3 sm:hidden"><LastDelivery webhook={w} now={now} failing={failing} /></span>

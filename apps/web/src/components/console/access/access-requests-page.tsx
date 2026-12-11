@@ -72,7 +72,7 @@ export function AccessRequestsPage() {
         {!canManage && <span className="ml-auto text-xs text-console-ink-3">Workspace admins review requests.</span>}
       </div>
 
-      <div className="overflow-hidden rounded-xl border border-console-line bg-console-panel">
+      <div className="overflow-hidden console-card">
         {requests.isLoading ? (
           <div className="space-y-px" role="status" aria-label="Loading requests">{[0, 1, 2].map((i) => <div key={i} className="h-16 animate-pulse bg-white/[0.02]" />)}</div>
         ) : requests.isError ? (

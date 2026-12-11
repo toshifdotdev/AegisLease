@@ -68,7 +68,7 @@ export function LeaseTable({ leases, now, mode, showDatabase = true, horizon, em
         </thead>
         <tbody>
           {leases.map((l) => (
-            <tr key={l.id} className="group border-b border-console-line last:border-b-0 hover:bg-white/[0.015]">
+            <tr key={l.id} className="group border-b border-console-line last:border-b-0 hover:bg-white/[0.025]">
               <td className={td}>
                 <Holder issuedTo={l.issuedTo} sub={<span className="font-console-mono">{l.pgRoleName ?? l.type.toLowerCase()}</span>} />
               </td>
@@ -126,7 +126,8 @@ function HorizonTicks({ horizon }: { horizon: Horizon }) {
     <span className="relative block h-4" aria-label="Time left, on a shared timeline">
       <span className="absolute left-0">Now</span>
       {horizon.ticks.map((t) => (
-        <span key={t.sec} className="absolute -translate-x-1/2 tabular-nums" style={{ left: `${place(t.sec, horizon) * 100}%` }}>{t.label}</span>
+        // On phones the column is too narrow for every tick, so only the last one is labelled.
+        <span key={t.sec} className={`absolute tabular-nums ${t.sec === horizon.ticks[horizon.ticks.length - 1]?.sec ? "-translate-x-full sm:-translate-x-1/2" : "hidden -translate-x-1/2 sm:inline"}`} style={{ left: `${place(t.sec, horizon) * 100}%` }}>{t.label}</span>
       ))}
     </span>
   );

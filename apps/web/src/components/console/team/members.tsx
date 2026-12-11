@@ -7,6 +7,7 @@ import { Check, Copy, Ellipsis } from "lucide-react";
 import type { OrgRole } from "@aegislease/shared";
 import { apiFetch } from "@/lib/api";
 import type { OrgInviteRecord, OrgMemberRecord } from "@/components/dashboard/types";
+import { UserAvatar } from "../avatars";
 import { useConsole } from "../console-context";
 import { FormModal } from "../form-modal";
 import { timeAgo } from "../leases/lease-model";
@@ -53,7 +54,7 @@ export function MembersPanel({ now }: { now: number }) {
 
   return (
     <section role="tabpanel" aria-label="Members">
-      <div className="overflow-hidden rounded-xl border border-console-line bg-console-panel">
+      <div className="overflow-hidden console-card">
         {members.isLoading ? (
           <div className="space-y-px" role="status" aria-label="Loading members">{[0, 1, 2].map((i) => <div key={i} className="h-14 animate-pulse bg-white/[0.02]" />)}</div>
         ) : members.isError ? (
@@ -87,7 +88,7 @@ export function MembersPanel({ now }: { now: number }) {
       {canManage && (
         <div className="mt-8">
           <h2 className="mb-3 text-[13px] font-semibold">Pending invites</h2>
-          <div className="overflow-hidden rounded-xl border border-console-line bg-console-panel">
+          <div className="overflow-hidden console-card">
             {!pending.length ? (
               <p className="px-4 py-6 text-center text-console-ink-3">No invites waiting. Invites last 7 days.</p>
             ) : (
@@ -140,9 +141,9 @@ function MemberRow({ member: m, now, isMe, editable, onRemove, onMakeOwner }: {
   );
 
   return (
-    <tr className="border-b border-console-line last:border-b-0 hover:bg-white/[0.015]">
+    <tr className="border-b border-console-line last:border-b-0 hover:bg-white/[0.025]">
       <td className={td}>
-        <Holder issuedTo={m.email} sub={<>{m.name}{isMe ? " · You" : ""}{!m.emailVerified ? " · email not verified" : ""}</>} />
+        <Holder issuedTo={m.email} avatar={<UserAvatar name={m.name} userId={m.userId} version={m.avatarVersion} size={28} />} sub={<>{m.name}{isMe ? " · You" : ""}{!m.emailVerified ? " · email not verified" : ""}</>} />
         {/* On phones the role sits under the name instead of in its own column. */}
         <div className="mt-2 pl-[38px] sm:hidden">{role()}</div>
       </td>

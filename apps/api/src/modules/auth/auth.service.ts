@@ -23,6 +23,9 @@ import { env } from "../../config/env";
 import { parseListPagination, buildPagination, type ListPagination } from "../../utils/pagination";
 import { HttpError } from "../../utils/http-error";
 import { recordAuditEvent } from "../audit/audit.service";
+import { avatarVersionOf } from "../media/avatars.service";
+import { readMediaStorageConfig } from "../media/storage";
+import { logoVersionOf } from "../orgs/orgs.service";
 import {
   isEmailDeliveryConfigured,
   sendEmailVerificationEmail,
@@ -428,6 +431,8 @@ export async function getCurrentUserProfile(principal: AuthenticatedPrincipal) {
     authType: principal.authType,
     emailVerified: user.emailVerified,
     twoFactorEnabled: user.twoFactorEnabled,
+    avatarVersion: avatarVersionOf(user),
+    imageUploadsEnabled: readMediaStorageConfig() !== null,
     // How many unused recovery codes are left, so people can make new ones before running out.
     recoveryCodesLeft: user.twoFactorEnabled ? (JSON.parse(user.twoFactorRecoveryCodes ?? "[]") as string[]).length : null,
     scopedOrgId: principal.scopedOrgId ?? null,
@@ -440,6 +445,7 @@ export async function getCurrentUserProfile(principal: AuthenticatedPrincipal) {
       planTier: m.organization.planTier,
       role: principal.authType === "SERVICE_TOKEN" ? "READER" : m.role,
       quotas: PLAN_QUOTAS[m.organization.planTier],
+      logoVersion: logoVersionOf(m.organization),
     })),
   };
 }
@@ -1242,7 +1248,7 @@ export async function listOrgMembers(
       skip: offset,
       take: limit,
       include: {
-        user: { select: { id: true, email: true, name: true, emailVerified: true } },
+        user: { select: { id: true, email: true, name: true, emailVerified: true, avatarKey: true, avatarUpdatedAt: true } },
       },
     }),
     prisma.orgMember.count({ where }),
@@ -1256,6 +1262,7 @@ export async function listOrgMembers(
       email: m.user.email,
       name: m.user.name,
       emailVerified: m.user.emailVerified,
+      avatarVersion: avatarVersionOf(m.user),
       role: m.role,
       createdAt: m.createdAt,
     })),

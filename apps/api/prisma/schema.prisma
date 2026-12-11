@@ -121,6 +121,9 @@ enum AuditAction {
   WEBHOOK_TEST
   AUDIT_PRUNED
   TWO_FACTOR_RECOVERY_CODES_RESET
+  ORG_UPDATED
+  ORG_LOGO_UPDATED
+  ORG_LOGO_REMOVED
 }
 
 model User {
@@ -130,6 +133,11 @@ model User {
   passwordHash String
   emailVerified         Boolean  @default(false)
   deactivatedAt         DateTime?
+  /// Profile picture in the S3 bucket. avatarSource is the provider picture URL
+  /// it was copied from, "upload" when the person chose their own, or "removed".
+  avatarKey             String?
+  avatarUpdatedAt       DateTime?
+  avatarSource          String?
   samlNameId            String?
   twoFactorEnabled      Boolean  @default(false)
   twoFactorSecret       String?
@@ -176,6 +184,10 @@ model Organization {
   auditChainAnchorHash     String?
   auditChainAnchorSequence Int?
   auditPrunedAt            DateTime?
+  /// Object key of the workspace logo in the S3 bucket (AEGIS_S3_BUCKET).
+  logoKey            String?
+  logoContentType    String?
+  logoUpdatedAt      DateTime?
   // Per-tenant KEK: each organization's DEKs are wrapped by its own key,
   // which is itself wrapped by the deployment Master KEK.
   orgKekEnvelope     String?

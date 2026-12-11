@@ -91,7 +91,7 @@ export default function DevKitPage() {
 
       <section aria-labelledby="type" className="mt-8">
         <h2 id="type" className="mb-3 font-medium text-console-ink-2">Type</h2>
-        <p className="text-base">Geist · 9 live grants across 4 databases</p>
+        <p className="text-base">Instrument Sans · 9 live grants across 4 databases</p>
         <p className="mt-1 font-console-mono text-xs text-console-ink-2">Geist Mono · payments-prod-replica · lease_c2d8f1</p>
       </section>
     </main>

@@ -230,6 +230,9 @@ export const AuditActionSchema = z.enum([
   "WEBHOOK_TEST",
   "AUDIT_PRUNED",
   "TWO_FACTOR_RECOVERY_CODES_RESET",
+  "ORG_UPDATED",
+  "ORG_LOGO_UPDATED",
+  "ORG_LOGO_REMOVED",
 ]);
 export type AuditAction = z.infer<typeof AuditActionSchema>;
 
@@ -307,6 +310,12 @@ export const CreateOrganizationSchema = z.object({
     .optional(),
 });
 export type CreateOrganizationInput = z.infer<typeof CreateOrganizationSchema>;
+
+/** Renaming keeps the slug: links, CLI config and API calls use it. */
+export const UpdateOrganizationSchema = z.object({
+  name: z.string().trim().min(2).max(64),
+});
+export type UpdateOrganizationInput = z.infer<typeof UpdateOrganizationSchema>;
 
 export const AddOrgMemberSchema = z.object({
   email: z.string().trim().toLowerCase().email(),
