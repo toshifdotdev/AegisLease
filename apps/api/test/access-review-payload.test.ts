@@ -15,9 +15,15 @@ it("builds a console link whose only query parameter is the request identifier",
 
 it("renders Slack with plain-text fields and a review URL", () => {
   expect(formatWebhookPayload("https://hooks.slack.com/services/test", envelope)).toMatchObject({
-    mrkdwn: false, text: expect.stringContaining("Duration: 900 seconds"),
+    mrkdwn: false, text: expect.stringContaining("Duration: 15 min"),
     blocks: expect.arrayContaining([{ type: "actions", elements: [expect.objectContaining({ url: data.reviewUrl })] }]),
   });
+});
+
+it("escapes Slack mentions in the fallback text so a reason can't ping the channel", () => {
+  const slack = formatWebhookPayload("https://hooks.slack.com/services/test", envelope) as { text: string };
+  expect(slack.text).toContain("Investigate &lt;!channel&gt;");
+  expect(slack.text).not.toContain("<!channel>");
 });
 
 it("renders a Teams second-review notice with a browser-only card action", () => {

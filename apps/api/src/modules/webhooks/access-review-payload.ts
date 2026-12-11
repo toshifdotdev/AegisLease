@@ -14,6 +14,15 @@ export function accessReviewData(origin: string, notice: AccessReviewNotice) {
   return { ...notice, reviewUrl: url.toString() };
 }
 
+const slackEscape = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+function duration(seconds: number) {
+  if (!Number.isFinite(seconds) || seconds <= 0) return "unknown";
+  if (seconds < 3600) return `${Math.max(1, Math.round(seconds / 60))} min`;
+  const hours = seconds / 3600;
+  return `${Number.isInteger(hours) ? hours : hours.toFixed(1)} h`;
+}
+
 interface EventEnvelope {
   event: string;
   data: Record<string, unknown>;
@@ -29,10 +38,12 @@ export function formatWebhookPayload(destination: string, envelope: EventEnvelop
   if (typeof reviewUrl !== "string") return envelope;
   const heading = envelope.event === "ACCESS_REQUEST_CREATED" ? "Access requested" : "Access request needs a second approval";
   const access = leaseType === "STATIC_ENV_BUNDLE" ? "Environment bundle" : scope === "READ_WRITE" ? "Read and write" : "Read only";
-  const message = `Requester: ${requester}\nEnvironment: ${environment}\nAccess: ${access}\nDuration: ${ttlSeconds} seconds\nReason: ${reason}`;
+  const message = `Requester: ${requester}\nEnvironment: ${environment}\nAccess: ${access}\nDuration: ${duration(Number(ttlSeconds))}\nReason: ${reason}`;
   if ((url.hostname === "hooks.slack.com" || url.hostname === "hooks.slack-gov.com") && url.pathname.startsWith("/services/")) {
     return {
-      text: `${heading}\n${message}\n${reviewUrl}`, mrkdwn: false,
+      // Slack parses <!channel>, <@user> and links in the fallback text even with
+      // mrkdwn off, so the requester's reason is escaped there. plain_text blocks don't parse.
+      text: slackEscape(`${heading}\n${message}\n${reviewUrl}`), mrkdwn: false,
       blocks: [
         { type: "header", text: { type: "plain_text", text: heading } },
         { type: "section", text: { type: "plain_text", text: message } },

@@ -32,7 +32,7 @@ function notifyReviewers(
   event: "ACCESS_REQUEST_CREATED" | "ACCESS_REQUEST_FIRST_APPROVAL",
   ttlSeconds = request.requestedTtlSeconds,
 ) {
-  void Promise.resolve().then(() => dispatchProjectWebhooks(request.projectId, event, accessReviewData(env.CORS_ORIGIN, {
+  void Promise.resolve().then(() => dispatchProjectWebhooks(request.projectId, event, accessReviewData(env.APP_BASE_URL, {
     requestId: request.id, requester, environment: request.environmentName, leaseType: request.leaseType, scope: request.scope,
     ttlSeconds, reason: request.reason,
   }))).catch(() => log("warn", "Could not queue access request webhook", { requestId: request.id, event }));
