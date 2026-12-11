@@ -497,17 +497,32 @@ describe("Account & access integrity — verification, reset, 2FA, sessions, mem
       .send({ email, password: "StrongPassword123!", recoveryCode })
       .expect(401);
 
-    // Disable requires password confirmation…
+    // One recovery code is used up, and the profile says so.
+    const me2 = await request(app).get("/api/auth/me").set("Authorization", `Bearer ${token}`).expect(200);
+    expect(me2.body.recoveryCodesLeft).toBe(7);
+
+    // New recovery codes need a current authenticator code, and replace the old ones.
+    await request(app).post("/api/auth/2fa/recovery-codes").set("Authorization", `Bearer ${token}`).send({ code: "000000" }).expect(400);
+    const fresh = await request(app).post("/api/auth/2fa/recovery-codes").set("Authorization", `Bearer ${token}`)
+      .send({ code: totpCodeAt(enroll.body.secret) }).expect(200);
+    expect(fresh.body.recoveryCodes).toHaveLength(8);
+    await request(app).post("/api/auth/login").send({ email, password: "StrongPassword123!", recoveryCode: confirm.body.recoveryCodes[1] }).expect(401);
+    const audit = await prisma.auditLog.findFirstOrThrow({ where: { action: "TWO_FACTOR_RECOVERY_CODES_RESET", actor: email } });
+    expect(audit.metadata).toMatchObject({ count: 8 });
+
+    // Disabling needs the password or a second-factor code (SSO users have no password).
     await request(app)
       .post("/api/auth/2fa/disable")
       .set("Authorization", `Bearer ${token}`)
       .send({ password: "WrongPassword123!" })
       .expect(401);
+    await request(app).post("/api/auth/2fa/disable").set("Authorization", `Bearer ${token}`).send({}).expect(400);
+    await request(app).post("/api/auth/2fa/disable").set("Authorization", `Bearer ${token}`).send({ code: "aegl_rc_000000000000" }).expect(401);
 
     await request(app)
       .post("/api/auth/2fa/disable")
       .set("Authorization", `Bearer ${token}`)
-      .send({ password: "StrongPassword123!" })
+      .send({ code: fresh.body.recoveryCodes[0] })
       .expect(200);
 
     await request(app)
@@ -556,7 +571,39 @@ describe("Account & access integrity — verification, reset, 2FA, sessions, mem
       .send({ refreshToken: secondSessionHash })
       .expect(401);
 
-    // …then revoke everything (including the current session).
+    // The list marks the session making the request.
+    expect(listRes.body.sessions.filter((s: { current: boolean }) => s.current)).toHaveLength(1);
+
+    // A signed-out session's access token stops working at once, not after 15 minutes.
+    const revokedAccess = await request(app).get("/api/auth/me").set("Authorization", `Bearer ${second.body.accessToken}`).expect(401);
+    expect(revokedAccess.body.error).toBe("SESSION_REVOKED");
+
+    // "Sign out other sessions" keeps this one.
+    const third = await request(app).post("/api/auth/login").send({ email, password: "StrongPassword123!" }).expect(200);
+    const others = await request(app).post("/api/auth/sessions/revoke-all").set(authHeaders).send({ exceptCurrent: true }).expect(200);
+    expect(others.body.revokedCount).toBeGreaterThanOrEqual(1);
+    await request(app).get("/api/auth/me").set(authHeaders).expect(200);
+    await request(app).get("/api/auth/me").set("Authorization", `Bearer ${third.body.accessToken}`).expect(401);
+
+    // A rotated session's last access token is also cut off by sign-out-everywhere.
+    const rotated = await request(app).post("/api/auth/refresh").send({ refreshToken: first.body.refreshToken }).expect(200);
+    await request(app).get("/api/auth/me").set(authHeaders).expect(200); // still within its 15 minutes
+    const rotatedHeaders = { Authorization: `Bearer ${rotated.body.accessToken}` };
+    await request(app).post("/api/auth/sessions/revoke-all").set(rotatedHeaders).send({}).expect(200);
+    await request(app).get("/api/auth/me").set(authHeaders).expect(401);
+    await request(app).get("/api/auth/me").set(rotatedHeaders).expect(401);
+    await request(app).post("/api/auth/refresh").send({ refreshToken: rotated.body.refreshToken }).expect(401);
+  });
+
+  it("keeps revoke-all working for the current session", async () => {
+    const email = `access-sessions-all-${runSuffix}@aegislease.dev`;
+    const first = await request(app)
+      .post("/api/auth/register")
+      .send({ email, password: "StrongPassword123!", name: "Session User" })
+      .expect(201);
+    const authHeaders = { Authorization: `Bearer ${first.body.accessToken}` };
+
+    // Revoke everything (including the current session).
     const revokeAll = await request(app)
       .post("/api/auth/sessions/revoke-all")
       .set(authHeaders)

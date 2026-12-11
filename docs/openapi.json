@@ -506,7 +506,8 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           }
-        }
+        },
+        "description": "Your live sessions. `current` marks the one making the request."
       }
     },
     "/api/auth/sessions/revoke-all": {
@@ -536,6 +537,22 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          }
+        },
+        "description": "Signs out every session, or with `exceptCurrent: true` every session but the one making the request. Takes effect on each session's next request, including the access token of a session rotated in the last 15 minutes.",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "exceptCurrent": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -582,7 +599,8 @@
           "404": {
             "$ref": "#/components/responses/NotFound"
           }
-        }
+        },
+        "description": "Signs one session out. Its access token is refused on its next request (401 SESSION_REVOKED), not just when it expires."
       }
     },
     "/api/auth/2fa/enroll": {
@@ -688,7 +706,16 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/DisableTwoFactorInput"
+                "type": "object",
+                "properties": {
+                  "password": {
+                    "type": "string"
+                  },
+                  "code": {
+                    "type": "string",
+                    "description": "6-digit authenticator code or a recovery code"
+                  }
+                }
               }
             }
           }
@@ -717,6 +744,61 @@
           },
           "409": {
             "description": "TWO_FACTOR_NOT_ENABLED"
+          }
+        },
+        "description": "Confirm with the password, or with `code`: a current authenticator code or an unused recovery code. SSO accounts have no password, so they use a code."
+      }
+    },
+    "/api/auth/2fa/recovery-codes": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Replace your recovery codes",
+        "description": "Needs a current authenticator code. Returns 8 new codes once; every old code stops working. Audited as TWO_FACTOR_RECOVERY_CODES_RESET.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "pattern": "^\\d{6}$"
+                  }
+                },
+                "required": [
+                  "code"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "New codes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "recoveryCodes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Wrong code (`TWO_FACTOR_INVALID`)"
+          },
+          "409": {
+            "description": "Two-factor is off"
           }
         }
       }

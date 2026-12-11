@@ -72,14 +72,8 @@ async function issueAuthTokens(
   user: { id: string; email: string; name: string },
   device?: SessionDeviceMeta
 ) {
-  const accessToken = signAccessToken({
-    sub: user.id,
-    email: user.email,
-    name: user.name,
-  });
   const refresh = generateRefreshToken();
-
-  await prisma.refreshSession.create({
+  const session = await prisma.refreshSession.create({
     data: {
       userId: user.id,
       tokenHash: refresh.tokenHash,
@@ -87,6 +81,13 @@ async function issueAuthTokens(
       ipAddress: device?.ipAddress ?? null,
       expiresAt: new Date(Date.now() + REFRESH_TTL_MS),
     },
+    select: { id: true },
+  });
+  const accessToken = signAccessToken({
+    sub: user.id,
+    email: user.email,
+    name: user.name,
+    sid: session.id,
   });
 
   return {
@@ -427,6 +428,8 @@ export async function getCurrentUserProfile(principal: AuthenticatedPrincipal) {
     authType: principal.authType,
     emailVerified: user.emailVerified,
     twoFactorEnabled: user.twoFactorEnabled,
+    // How many unused recovery codes are left, so people can make new ones before running out.
+    recoveryCodesLeft: user.twoFactorEnabled ? (JSON.parse(user.twoFactorRecoveryCodes ?? "[]") as string[]).length : null,
     scopedOrgId: principal.scopedOrgId ?? null,
     scopedProjectId: principal.scopedProjectId ?? null,
     scopedEnvironment: principal.scopedEnvironment ?? null,
@@ -1069,9 +1072,15 @@ export async function disableTwoFactor(
     throw new HttpError(409, "Two-factor authentication is not enabled", "TWO_FACTOR_NOT_ENABLED");
   }
 
-  const passwordValid = await verifyPassword(input.password, user.passwordHash);
-  if (!passwordValid) {
-    throw new HttpError(401, "Password confirmation failed", "INVALID_CREDENTIALS");
+  if (input.code) {
+    if (!(await matchesSecondFactor(user, input.code))) {
+      throw new HttpError(401, "That code didn't match", "TWO_FACTOR_INVALID");
+    }
+  } else {
+    const passwordValid = await verifyPassword(input.password!, user.passwordHash);
+    if (!passwordValid) {
+      throw new HttpError(401, "Password confirmation failed", "INVALID_CREDENTIALS");
+    }
   }
 
   await prisma.user.update({
@@ -1088,6 +1097,46 @@ export async function disableTwoFactor(
   });
 
   return { enabled: false };
+}
+
+/** A current authenticator code, or an unused recovery code (which is not used up here). */
+async function matchesSecondFactor(user: Parameters<typeof decryptUserTwoFactorSecret>[0] & { twoFactorRecoveryCodes: string | null }, code: string) {
+  if (/^\d{6}$/.test(code.trim())) return verifyTotpCode(await decryptUserTwoFactorSecret(user), code.trim());
+  const hashes = JSON.parse(user.twoFactorRecoveryCodes ?? "[]") as string[];
+  return hashes.includes(sha256Hex(normalizeRecoveryCode(code)));
+}
+
+const newRecoveryCodes = () => {
+  const codes = Array.from({ length: RECOVERY_CODE_COUNT }, () => `aegl_rc_${crypto.randomBytes(6).toString("hex")}`);
+  return { codes, hashes: codes.map((c) => sha256Hex(normalizeRecoveryCode(c))) };
+};
+
+/** Replaces every recovery code. Needs a current authenticator code. */
+export async function regenerateRecoveryCodes(
+  principal: AuthenticatedPrincipal,
+  input: ConfirmTwoFactorInput
+): Promise<{ recoveryCodes: string[] }> {
+  requireJwtPrincipal(principal);
+  const user = await prisma.user.findUnique({ where: { id: principal.userId } });
+  if (!user) {
+    throw new HttpError(404, "User not found", "NOT_FOUND");
+  }
+  if (!user.twoFactorEnabled) {
+    throw new HttpError(409, "Two-factor authentication is not enabled", "TWO_FACTOR_NOT_ENABLED");
+  }
+  if (!verifyTotpCode(await decryptUserTwoFactorSecret(user), input.code)) {
+    throw new HttpError(400, "That code didn't match. Use the code your authenticator app shows now.", "TWO_FACTOR_INVALID");
+  }
+  const { codes, hashes } = newRecoveryCodes();
+  await prisma.user.update({ where: { id: user.id }, data: { twoFactorRecoveryCodes: JSON.stringify(hashes) } });
+  await recordAuditEvent({
+    organizationId: null,
+    actor: principal.email,
+    action: "TWO_FACTOR_RECOVERY_CODES_RESET",
+    targetId: user.id,
+    metadata: { email: user.email, count: codes.length },
+  });
+  return { recoveryCodes: codes };
 }
 
 // ── Session management ───────────────────────────────────────────────────────
@@ -1107,7 +1156,7 @@ export async function listMySessions(principal: AuthenticatedPrincipal) {
       expiresAt: true,
     },
   });
-  return { sessions };
+  return { sessions: sessions.map((s) => ({ ...s, current: s.id === principal.sessionId })) };
 }
 
 export async function revokeMySession(
@@ -1139,14 +1188,29 @@ export async function revokeMySession(
   return { revoked: true };
 }
 
+/** Access tokens last 15 minutes, so sessions rotated within that window can still have one in use. */
+const ACCESS_TOKEN_LIFETIME_MS = 15 * 60 * 1000;
+
 export async function revokeAllMySessions(
-  principal: AuthenticatedPrincipal
+  principal: AuthenticatedPrincipal,
+  options: { exceptCurrent?: boolean } = {}
 ): Promise<{ revokedCount: number }> {
   requireJwtPrincipal(principal);
+  const keep = options.exceptCurrent && principal.sessionId ? principal.sessionId : undefined;
+  const now = new Date();
 
+  // Active sessions, plus recently rotated ones whose last access token may
+  // still be live; marking them manual makes the middleware refuse it now.
   const result = await prisma.refreshSession.updateMany({
-    where: { userId: principal.userId, revokedAt: null },
-    data: { revokedAt: new Date(), revokedReason: "manual" },
+    where: {
+      userId: principal.userId,
+      ...(keep && { id: { not: keep } }),
+      OR: [
+        { revokedAt: null },
+        { revokedReason: "rotation", revokedAt: { gt: new Date(now.getTime() - ACCESS_TOKEN_LIFETIME_MS) } },
+      ],
+    },
+    data: { revokedAt: now, revokedReason: "manual" },
   });
 
   await recordAuditEvent({
@@ -1154,7 +1218,7 @@ export async function revokeAllMySessions(
     actor: principal.email,
     action: "SESSION_REVOKED",
     targetId: principal.userId,
-    metadata: { email: principal.email, revokedCount: result.count, scope: "all" },
+    metadata: { email: principal.email, revokedCount: result.count, scope: keep ? "others" : "all" },
   });
 
   return { revokedCount: result.count };

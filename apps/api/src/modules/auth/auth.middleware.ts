@@ -20,6 +20,8 @@ export interface AuthenticatedPrincipal {
   scopedEnvironment?: EnvironmentName;
   allowDynamicDb?: boolean;
   serviceTokenId?: string;
+  /** For browser sessions: the refresh session the access token belongs to. */
+  sessionId?: string;
 }
 
 declare global {
@@ -186,10 +188,15 @@ async function authenticate(
 
     // 3. Standard User JWT
     const payload = verifyAccessToken(rawToken);
-    const jwtUser = await prisma.user.findUnique({
-      where: { id: payload.sub },
-      select: { deactivatedAt: true },
-    });
+    const [jwtUser, session] = await Promise.all([
+      prisma.user.findUnique({
+        where: { id: payload.sub },
+        select: { deactivatedAt: true },
+      }),
+      payload.sid
+        ? prisma.refreshSession.findUnique({ where: { id: payload.sid }, select: { userId: true, revokedAt: true, revokedReason: true } })
+        : Promise.resolve(null),
+    ]);
     if (!jwtUser || jwtUser.deactivatedAt !== null) {
       throw new HttpError(
         401,
@@ -197,11 +204,17 @@ async function authenticate(
         "ACCOUNT_DEACTIVATED"
       );
     }
+    // A signed-out session stops working now, not when its access token expires.
+    // Rotation also marks the old session revoked, and its token stays valid until expiry.
+    if (payload.sid && (!session || session.userId !== payload.sub || (session.revokedAt && session.revokedReason !== "rotation"))) {
+      throw new HttpError(401, "This session has been signed out", "SESSION_REVOKED");
+    }
     req.principal = {
       userId: payload.sub,
       email: payload.email,
       name: payload.name,
       authType: "JWT",
+      ...(payload.sid && { sessionId: payload.sid }),
     };
     await enforcePrincipalQuota(req, res, `jwt:${payload.sub}`, next);
   } catch (err) {

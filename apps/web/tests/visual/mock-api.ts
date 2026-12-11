@@ -11,7 +11,7 @@ const QUOTAS = {
 
 const profile = {
   id: "usr_clara", email: "clara@kestrel.systems", name: "Clara Okafor", authType: "PASSWORD",
-  emailVerified: true, twoFactorEnabled: true,
+  emailVerified: true, twoFactorEnabled: true, recoveryCodesLeft: 2,
   organizations: [{ id: "org_kestrel", name: "Kestrel Systems", slug: "kestrel-systems", planTier: "SHIELD", role: "OWNER", quotas: QUOTAS }],
 };
 
@@ -267,6 +267,18 @@ const serviceTokens = [
     expiresAt: at(86400 * 10), revokedAt: at(-86400 * 30), createdAt: at(-86400 * 80), createdBy: { id: "usr_clara", email: "clara@kestrel.systems", name: "Clara Okafor" } },
 ];
 
+const UA = {
+  mac: "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36",
+  iphone: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1",
+  windows: "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0",
+};
+const sessions = [
+  { id: "ses_here", userAgent: UA.mac, ipAddress: "81.2.69.160", lastUsedAt: at(-30), createdAt: at(-86400 * 3), expiresAt: at(86400 * 27), current: true },
+  { id: "ses_phone", userAgent: UA.iphone, ipAddress: "81.2.69.160", lastUsedAt: at(-7200), createdAt: at(-86400 * 9), expiresAt: at(86400 * 21), current: false },
+  { id: "ses_win", userAgent: UA.windows, ipAddress: "203.0.113.77", lastUsedAt: at(-86400 * 4), createdAt: at(-86400 * 12), expiresAt: at(86400 * 18), current: false },
+];
+const RECOVERY = Array.from({ length: 8 }, (_, i) => `aegl_rc_test${String(i).padStart(8, "0")}`);
+
 // Path → JSON body. Anything unlisted answers 503, the same as an unreachable
 // API, which every view already handles (an empty 200 crashes some of them).
 const routes: Array<[string, RegExp, unknown]> = [
@@ -285,6 +297,20 @@ const routes: Array<[string, RegExp, unknown]> = [
     verifiedAt: NOW.toISOString(), prunedThroughSequence: 1204, prunedAt: at(-86400 * 6),
   }],
   ["PATCH", /^\/api\/orgs\/[^/]+\/audit\/retention$/, { id: "org_kestrel", auditRetentionDays: 90 }],
+  ["GET", /^\/api\/auth\/sessions$/, { sessions }],
+  ["DELETE", /^\/api\/auth\/sessions\/[^/]+$/, { revoked: true }],
+  ["POST", /^\/api\/auth\/sessions\/revoke-all$/, { revokedCount: 2 }],
+  ["POST", /^\/api\/auth\/2fa\/enroll$/, { secret: "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP", otpauthUrl: "otpauth://totp/AegisLease%3Aclara%40kestrel.systems?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=AegisLease" }],
+  ["POST", /^\/api\/auth\/2fa\/confirm$/, { enabled: true, recoveryCodes: RECOVERY }],
+  ["POST", /^\/api\/auth\/2fa\/recovery-codes$/, { recoveryCodes: RECOVERY }],
+  ["POST", /^\/api\/auth\/2fa\/disable$/, { enabled: false }],
+  ["GET", /^\/api\/orgs\/[^/]+\/saml\/config$/, {
+    configured: true, idpEntityId: "https://kestrel.okta.com/exk1a2b3c4", ssoUrl: "https://kestrel.okta.com/app/aegislease/sso/saml",
+    certificateFingerprint: "SHA256:9F:1C:7A:22:E0:4B:93:5D", spEntityId: "https://api.aegislease.dev/saml/org_kestrel", acsUrl: "https://api.aegislease.dev/api/auth/saml/org_kestrel/acs",
+  }],
+  ["DELETE", /^\/api\/orgs\/[^/]+\/saml\/config$/, { deleted: true }],
+  ["GET", /^\/api\/orgs\/[^/]+\/scim\/tokens$/, { tokens: [{ id: "scim_okta", tokenPrefix: "agl_scim_7d21c0", lastUsedAt: at(-86400 * 40), createdAt: at(-86400 * 120) }] }],
+  ["DELETE", /^\/api\/orgs\/[^/]+\/scim\/tokens\/[^/]+$/, { revoked: true }],
   ["GET", /^\/api\/orgs\/[^/]+\/members$/, { members, pagination: { total: members.length } }],
   ["GET", /^\/api\/orgs\/[^/]+\/invites$/, { invites, pagination: { total: invites.length } }],
   ["GET", /^\/api\/orgs\/[^/]+\/tokens$/, { tokens: cliTokens }],
@@ -354,7 +380,7 @@ const routes: Array<[string, RegExp, unknown]> = [
 export interface ApiCall { method: string; path: string; body: unknown }
 
 /** Mocks the API. Returns the list of non-GET calls so tests can assert on them. */
-export async function mockApi(page: Page, { signedIn, readyToClaim = false }: { signedIn: boolean; readyToClaim?: boolean }) {
+export async function mockApi(page: Page, { signedIn, readyToClaim = false, twoFactor = true }: { signedIn: boolean; readyToClaim?: boolean; twoFactor?: boolean }) {
   const inbox = { projectId: project.id, canReview: true, serverTime: NOW.toISOString(), items: readyToClaim ? [...inboxItems.slice(0, 2), READY_TO_CLAIM, ...inboxItems.slice(2)] : inboxItems };
   const calls: ApiCall[] = [];
   await page.clock.setFixedTime(NOW);
@@ -370,6 +396,9 @@ export async function mockApi(page: Page, { signedIn, readyToClaim = false }: { 
     const method = req.method();
     if (method === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
     if (!signedIn && pathname === "/api/auth/me") return route.fulfill({ status: 401, headers: cors, json: { message: "Unauthorized" } });
+    if (!twoFactor && method === "GET" && pathname === "/api/auth/me") {
+      return route.fulfill({ status: 200, headers: cors, json: { ...profile, twoFactorEnabled: false, recoveryCodesLeft: null } });
+    }
     if (method !== "GET") calls.push({ method, path: pathname, body: req.postDataJSON() });
     if (method === "GET" && /^\/api\/projects\/[^/]+\/inbox$/.test(pathname)) return route.fulfill({ status: 200, headers: cors, json: inbox });
     if (method === "GET" && /^\/api\/orgs\/[^/]+\/audit$/.test(pathname) && new URL(req.url()).searchParams.has("beforeSequence")) {

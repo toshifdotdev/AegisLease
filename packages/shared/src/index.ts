@@ -229,6 +229,7 @@ export const AuditActionSchema = z.enum([
   "WEBHOOK_SECRET_ROTATED",
   "WEBHOOK_TEST",
   "AUDIT_PRUNED",
+  "TWO_FACTOR_RECOVERY_CODES_RESET",
 ]);
 export type AuditAction = z.infer<typeof AuditActionSchema>;
 
@@ -276,9 +277,17 @@ export const ConfirmTwoFactorSchema = z.object({
 });
 export type ConfirmTwoFactorInput = z.infer<typeof ConfirmTwoFactorSchema>;
 
-export const DisableTwoFactorSchema = z.object({
-  password: z.string().min(1).max(128),
-});
+/**
+ * Turning two-factor off needs proof of the second factor or the password.
+ * A code works for people who sign in with SSO and have no password.
+ */
+export const DisableTwoFactorSchema = z
+  .object({
+    password: z.string().min(1).max(128).optional(),
+    /** A current authenticator code or an unused recovery code. */
+    code: z.string().trim().min(6).max(64).optional(),
+  })
+  .refine((v) => v.password || v.code, "Enter your password or a two-factor code");
 export type DisableTwoFactorInput = z.infer<typeof DisableTwoFactorSchema>;
 
 export const AcceptOrgInviteSchema = z.object({

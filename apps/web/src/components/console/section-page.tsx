@@ -1,12 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 import type { BillingInterval, PaidPlanTier } from "@aegislease/shared";
 import type { ConsoleSection } from "@/components/dashboard/types";
-import { BillingAndQuotasView, SecurityAndSsoView } from "@/components/dashboard/governance-views";
+import { BillingAndQuotasView } from "@/components/dashboard/governance-views";
 import { useConsole } from "./console-context";
-import { SECTIONS, sectionHref } from "./sections";
+import { SECTIONS } from "./sections";
 
 const PAID = ["WARD", "SHIELD", "CITADEL"];
 const param = (k: string) => (typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get(k));
@@ -24,11 +23,9 @@ export function PageHeader({ id, actions }: { id: ConsoleSection; actions?: Reac
   );
 }
 
-/** Renders one console section inside the shell. The views themselves are unchanged in Phase 1. */
-export function SectionPage({ id }: { id: Exclude<ConsoleSection, "overview" | "leases" | "jit" | "proxy" | "vault" | "drift" | "canaries" | "webhooks" | "audit" | "team"> }) {
-  const router = useRouter();
-  const c = useConsole();
-  const { profile, activeOrg, notify, copyText, reloadProjects, projectsStatus, projectsError } = c;
+/** Renders a section whose screen hasn't moved to the new console yet (only Billing is left). */
+export function SectionPage({ id }: { id: "billing" }) {
+  const { activeOrg, notify, reloadProjects, projectsStatus, projectsError } = useConsole();
   const orgId = activeOrg?.id ?? "";
   const [upgradeTier] = useState<PaidPlanTier | null>(() => {
     const u = param("upgrade")?.toUpperCase();
@@ -37,17 +34,10 @@ export function SectionPage({ id }: { id: Exclude<ConsoleSection, "overview" | "
   const [interval] = useState<BillingInterval>(() => (param("interval") === "monthly" ? "monthly" : "annual"));
 
   useEffect(() => {
-    if (id === "billing" && param("checkout") === "return") {
+    if (param("checkout") === "return") {
       notify("ok", "Back from checkout. Your plan updates as soon as the payment provider confirms it.");
     }
-  }, [id, notify]);
-
-  const view = (() => {
-    switch (id) {
-      case "security": return <SecurityAndSsoView orgId={orgId} planTier={activeOrg?.planTier ?? "SPARK"} twoFactorEnabled={profile.twoFactorEnabled} onProfileRefresh={c.refreshProfile} onJumpToUpgrade={() => router.push(`${sectionHref("billing")}?upgrade=CITADEL`)} notify={notify} copyText={copyText} />;
-      case "billing": return <BillingAndQuotasView orgId={orgId} initialUpgradeTier={upgradeTier} initialInterval={interval} notify={notify} />;
-    }
-  })();
+  }, [notify]);
 
   return (
     <>
@@ -58,7 +48,7 @@ export function SectionPage({ id }: { id: Exclude<ConsoleSection, "overview" | "
           <button type="button" className="underline" onClick={() => void reloadProjects()}>Retry</button>
         </p>
       )}
-      {view}
+      <BillingAndQuotasView orgId={orgId} initialUpgradeTier={upgradeTier} initialInterval={interval} notify={notify} />
     </>
   );
 }

@@ -90,8 +90,14 @@ export async function handleRevokeSession(req: Request, res: Response) {
 }
 
 export async function handleRevokeAllSessions(req: Request, res: Response) {
-  const result = await authService.revokeAllMySessions(getRequiredPrincipal(req));
+  const { exceptCurrent } = z.object({ exceptCurrent: z.boolean().optional() }).parse(req.body ?? {});
+  const result = await authService.revokeAllMySessions(getRequiredPrincipal(req), { exceptCurrent });
   res.json(result);
+}
+
+export async function handleRegenerateRecoveryCodes(req: Request, res: Response) {
+  const input = ConfirmTwoFactorSchema.parse(req.body);
+  res.json(await authService.regenerateRecoveryCodes(getRequiredPrincipal(req), input));
 }
 
 export async function handleEnrollTwoFactor(req: Request, res: Response) {

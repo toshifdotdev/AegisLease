@@ -29,7 +29,7 @@ export const CATEGORY: Record<AuditAction, AuditCategory> = {
   ORG_CREATED: "people", MEMBER_ADDED: "people", MEMBER_INVITED: "people", MEMBER_INVITE_REVOKED: "people", MEMBER_REMOVED: "people",
   MEMBER_ROLE_CHANGED: "people", API_TOKEN_CREATED: "people", API_TOKEN_REVOKED: "people", SERVICE_TOKEN_CREATED: "people",
   SERVICE_TOKEN_REVOKED: "people", EMAIL_VERIFIED: "people", PASSWORD_RESET: "people", TWO_FACTOR_ENABLED: "people",
-  TWO_FACTOR_DISABLED: "people", SESSION_REVOKED: "people", OIDC_LOGIN: "people", SAML_CONFIGURED: "people", SAML_LOGIN: "people",
+  TWO_FACTOR_DISABLED: "people", TWO_FACTOR_RECOVERY_CODES_RESET: "people", SESSION_REVOKED: "people", OIDC_LOGIN: "people", SAML_CONFIGURED: "people", SAML_LOGIN: "people",
   SCIM_TOKEN_CREATED: "people", SCIM_TOKEN_REVOKED: "people", SCIM_USER_PROVISIONED: "people", SCIM_USER_UPDATED: "people",
   SCIM_USER_DEACTIVATED: "people",
   PROJECT_CREATED: "workspace", BILLING_SUBSCRIPTION_UPDATED: "workspace",
@@ -116,7 +116,8 @@ export function describe(e: Pick<AuditEntry, "action" | "metadata" | "targetId">
     case "PASSWORD_RESET": return "Reset their password";
     case "TWO_FACTOR_ENABLED": return "Turned on two-factor sign-in";
     case "TWO_FACTOR_DISABLED": return "Turned off two-factor sign-in";
-    case "SESSION_REVOKED": return "Signed out a session";
+    case "TWO_FACTOR_RECOVERY_CODES_RESET": return "Made new two-factor recovery codes";
+    case "SESSION_REVOKED": return m.scope === "all" ? "Signed out everywhere" : m.scope === "others" ? `Signed out ${n("revokedCount") ?? "their"} other sessions` : "Signed out a session";
     case "OIDC_LOGIN": return `Signed in with ${str(m.provider) ?? "single sign-on"}`;
     case "SAML_CONFIGURED": return "Changed SAML single sign-on";
     case "SAML_LOGIN": return "Signed in with SAML";

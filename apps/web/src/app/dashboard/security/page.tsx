@@ -1,7 +1,5 @@
 "use client";
-
-import { SectionPage } from "@/components/console/section-page";
-
+import { SecurityPage } from "@/components/console/security/security-page";
 export default function Page() {
-  return <SectionPage id="security" />;
+  return <SecurityPage />;
 }

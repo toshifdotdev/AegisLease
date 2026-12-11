@@ -38,6 +38,8 @@ export interface UserProfile {
   authType: string;
   emailVerified: boolean;
   twoFactorEnabled: boolean;
+  /** Unused recovery codes, when two-factor is on. */
+  recoveryCodesLeft?: number | null;
   organizations: OrgSummary[];
 }
 
@@ -297,6 +299,8 @@ export interface DeviceSessionRecord {
   lastUsedAt: string | null;
   createdAt: string;
   expiresAt: string;
+  /** The session this browser is using. */
+  current?: boolean;
 }
 
 export interface SamlConfigStatus {

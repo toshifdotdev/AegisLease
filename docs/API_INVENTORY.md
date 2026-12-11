@@ -43,6 +43,7 @@ Source `apps/api/src/modules/auth/auth.routes.ts`.
 | POST | `/api/auth/2fa/enroll` | Human or PAT | `handleEnrollTwoFactor` | Present |
 | POST | `/api/auth/2fa/confirm` | Human or PAT | `handleConfirmTwoFactor` | Present |
 | POST | `/api/auth/2fa/disable` | Human or PAT | `handleDisableTwoFactor` | Present |
+| POST | `/api/auth/2fa/recovery-codes` | Human or PAT | `handleRegenerateRecoveryCodes` | Present |
 | GET | `/api/auth/sessions` | Human or PAT | `handleListSessions` | Present |
 | POST | `/api/auth/sessions/revoke-all` | Human or PAT | `handleRevokeAllSessions` | Present |
 | GET | `/api/auth/oauth/:provider` | Endpoint-specific | `handleSocialOAuthAuthorize` | Present |

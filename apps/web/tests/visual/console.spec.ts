@@ -566,3 +566,51 @@ test("team page changes roles, invites, and creates and revokes CLI and service 
   });
   await expect(page.getByRole("dialog", { name: "Service token created" })).toContainText("npx aegislease run --project prj_payments --env staging --db -- npm test");
 });
+
+test("sign-in page sets up two-factor with a QR code and shows the recovery codes once", async ({ page }) => {
+  const calls = await mockApi(page, { signedIn: true, twoFactor: false });
+  await page.goto("/dashboard/security");
+  await page.getByRole("button", { name: "Turn on" }).click();
+  const dialog = page.getByRole("dialog", { name: "Turn on two-factor sign-in" });
+  await expect(dialog.getByRole("img", { name: "QR code for your authenticator app" }).locator("svg")).toBeVisible();
+  await expect(dialog).toContainText("JBSW Y3DP EHPK 3PXP");
+  await dialog.getByLabel("Code from the app").fill("12 34 56");
+  await dialog.getByRole("button", { name: "Turn on" }).click();
+  await expect.poll(() => calls.find((c) => c.path === "/api/auth/2fa/confirm")?.body).toEqual({ code: "123456" });
+  const saved = page.getByRole("dialog", { name: "Save your recovery codes" });
+  await expect(saved.getByRole("list", { name: "Recovery codes" }).getByRole("listitem")).toHaveCount(8);
+  await saved.getByRole("button", { name: "I've saved them" }).click();
+});
+
+test("sign-in page warns about few recovery codes, manages sessions and shows SSO as paused", async ({ page }) => {
+  const calls = await openConsole(page, "/dashboard/security");
+  await expect(page.getByText("2 of 8 recovery codes left, so make new ones soon.")).toBeVisible();
+
+  await page.getByRole("button", { name: "New recovery codes" }).click();
+  const codes = page.getByRole("dialog", { name: "Make new recovery codes?" });
+  await codes.getByLabel("Code from the app").fill("654321");
+  await codes.getByRole("button", { name: "Make new codes" }).click();
+  await expect.poll(() => calls.find((c) => c.path === "/api/auth/2fa/recovery-codes")?.body).toEqual({ code: "654321" });
+  await page.getByRole("dialog", { name: "Your new recovery codes" }).getByRole("button", { name: "I've saved them" }).click();
+
+  const table = page.getByRole("table", { name: "Sessions" });
+  await expect(table.getByRole("row").first()).toContainText("Chrome on macOS");
+  await expect(table.getByRole("row").first()).toContainText("This browser");
+  await expect(table).toContainText("Safari on iOS");
+  await table.getByRole("button", { name: "Sign out Firefox on Windows" }).click();
+  await expect.poll(() => calls.some((c) => c.method === "DELETE" && c.path === "/api/auth/sessions/ses_win")).toBe(true);
+  await page.getByRole("button", { name: "Sign out other sessions" }).click();
+  await page.getByRole("dialog", { name: "Sign out your other sessions?" }).getByRole("button", { name: "Sign them out" }).click();
+  await expect.poll(() => calls.find((c) => c.path === "/api/auth/sessions/revoke-all")?.body).toEqual({ exceptCurrent: true });
+
+  await expect(page.getByText(/SAML sign-in and SCIM user provisioning are paused/)).toBeVisible();
+  await page.getByRole("button", { name: "Revoke SCIM token agl_scim_7d21c0" }).click();
+  await page.getByRole("dialog", { name: "Revoke this SCIM token?" }).getByRole("button", { name: "Revoke" }).click();
+  await expect.poll(() => calls.some((c) => c.method === "DELETE" && c.path.endsWith("/scim/tokens/scim_okta"))).toBe(true);
+
+  await page.getByRole("button", { name: "Turn off" }).click();
+  const off = page.getByRole("dialog", { name: "Turn off two-factor sign-in?" });
+  await off.getByLabel("Code").fill("aegl_rc_test00000003");
+  await off.getByRole("button", { name: "Turn off" }).click();
+  await expect.poll(() => calls.find((c) => c.path === "/api/auth/2fa/disable")?.body).toEqual({ code: "aegl_rc_test00000003" });
+});

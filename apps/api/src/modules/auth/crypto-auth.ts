@@ -74,6 +74,8 @@ export interface AccessTokenPayload {
   sub: string;
   email: string;
   name: string;
+  /** The refresh session this token came from, so revoking it takes effect at once. */
+  sid?: string;
 }
 
 export function signAccessToken(payload: AccessTokenPayload): string {
@@ -101,6 +103,7 @@ export function verifyAccessToken(token: string): AccessTokenPayload {
       sub: decoded.sub,
       email: decoded.email,
       name: decoded.name,
+      ...(typeof decoded.sid === "string" && { sid: decoded.sid }),
     };
   } catch (err) {
     if (err instanceof HttpError) throw err;

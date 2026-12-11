@@ -40,6 +40,11 @@ authRouter.post(
   requireAuth,
   asyncHandler(authController.handleDisableTwoFactor)
 );
+authRouter.post(
+  "/auth/2fa/recovery-codes",
+  requireAuth,
+  asyncHandler(authController.handleRegenerateRecoveryCodes)
+);
 
 // ── Session management ───────────────────────────────────────────────────────
 authRouter.get("/auth/sessions", requireAuth, asyncHandler(authController.handleListSessions));
