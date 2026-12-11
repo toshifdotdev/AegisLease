@@ -114,8 +114,10 @@ const steps = {
 
   async offline() {
     // The connector is stopped. The revoke can't be delivered, so it must stay pending.
-    const res = await call("POST", `/api/leases/${state.lease2}/revoke`, {}, 200);
-    assert.notEqual(res.body.status, "REVOKED", "a revoke the database never confirmed was reported as done");
+    // 202: accepted, not confirmed.
+    const res = await call("POST", `/api/leases/${state.lease2}/revoke`, {}, 202);
+    assert.equal(res.body.status, "REVOKING", "a revoke the database never confirmed was reported as done");
+    assert.equal(res.body.verification.state, "PENDING");
     assert.equal((await lease(state.lease2)).status, "REVOKING");
     await until("new leases to be refused while offline", async () =>
       (await call("POST", "/api/leases", {
