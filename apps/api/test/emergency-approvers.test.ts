@@ -34,10 +34,13 @@ describe("Named emergency approvers", () => {
 
   const settings = () => `/api/projects/${projectId}/emergency-approvers`;
   const save = (who: Person, approverIds: string[]) => request(app).put(settings()).set(who.auth).send({ approverIds });
-  const ask = async (who: Person, project = projectId) => (await request(app).post("/api/access-requests").set(who.auth)
-    .send({ projectId: project, environment: "dev", leaseType: "STATIC_ENV_BUNDLE", scope: "READ_ONLY",
+  const ask = async (who: Person, project = projectId, environment = "dev") => (await request(app).post("/api/access-requests").set(who.auth)
+    .send({ projectId: project, environment, leaseType: "STATIC_ENV_BUNDLE", scope: "READ_ONLY",
       requestedTtlSeconds: 300, reason: "Exercise the emergency review policy" }).expect(201)).body.id as string;
-  const review = (who: Person, id: string) => request(app).post(`/api/access-requests/${id}/review`).set(who.auth).send({ decision: "APPROVED" });
+  const review = (who: Person, id: string, approvedTtlSeconds?: number) => request(app).post(`/api/access-requests/${id}/review`).set(who.auth)
+    .send({ decision: "APPROVED", approvedTtlSeconds });
+  const requireTwo = (who: Person, prodRequiresTwoApprovals: boolean) => request(app).put(settings()).set(who.auth)
+    .send({ prodRequiresTwoApprovals });
 
   beforeAll(async () => {
     owner = await register("owner", true);
@@ -141,5 +144,82 @@ describe("Named emergency approvers", () => {
     });
     expect(await approval).toMatchObject({ status: 403, body: { error: "EMERGENCY_APPROVER_REQUIRED" } });
     expect(await prisma.lease.count({ where: { projectId } })).toBe(before);
+  });
+
+  it("gates the production setting to owners and issues only after two distinct approvals", async () => {
+    const config = await request(app).get(settings()).set(admin.auth).expect(200);
+    expect(config.body.prodRequiresTwoApprovals).toBe(false);
+    await requireTwo(admin, true).expect(403);
+    await save(owner, []).expect(200);
+    expect((await requireTwo(owner, true).expect(200)).body.prodRequiresTwoApprovals).toBe(true);
+    const change = await prisma.auditLog.findFirstOrThrow({ where: { projectId, action: "PROD_APPROVAL_POLICY_UPDATED" } });
+    expect(change.metadata).toEqual({ prodRequiresTwoApprovals: true });
+
+    const id = await ask(developer, projectId, "prod");
+    const before = await prisma.lease.count({ where: { projectId } });
+    const first = await review(admin, id, 120).expect(200);
+    expect(first.body).toMatchObject({ status: "PENDING", approvalsRequired: 2, approvalsReceived: 1,
+      firstApprovedByUserId: admin.id, issuedLeaseId: null, firstApprovedTtlSeconds: 120 });
+    expect(await prisma.lease.count({ where: { projectId } })).toBe(before);
+    await request(app).post(`/api/access-requests/${id}/claim`).set(developer.auth).expect(409);
+    expect((await review(admin, id).expect(409)).body.error).toBe("ALREADY_APPROVED");
+    const inbox = await request(app).get(`/api/projects/${projectId}/inbox`).set(admin.auth).expect(200);
+    expect(inbox.body.items).toContainEqual(expect.objectContaining({
+      id: `request:${id}`, canApprove: false, canDeny: true,
+      request: expect.objectContaining({ approvalsRequired: 2, approvalsReceived: 1, firstApprovedBy: { id: admin.id, name: "admin" } }),
+    }));
+    const list = await request(app).get(`/api/projects/${projectId}/access-requests`).set(owner.auth).expect(200);
+    expect(list.body.requests).toContainEqual(expect.objectContaining({ id, canApprove: true, approvalsRequired: 2, approvalsReceived: 1 }));
+
+    const second = await review(owner, id, 240).expect(200);
+    expect(second.body).toMatchObject({ status: "APPROVED", approvalsRequired: 2, approvalsReceived: 2, approvedTtlSeconds: 120 });
+    const lease = await prisma.lease.findUniqueOrThrow({ where: { id: second.body.issuedLeaseId } });
+    expect(lease.ttlSeconds).toBe(120);
+    expect(await prisma.lease.count({ where: { projectId } })).toBe(before + 1);
+    const audits = await prisma.auditLog.findMany({
+      where: { targetId: id, action: { in: ["ACCESS_REQUEST_FIRST_APPROVAL", "ACCESS_REQUEST_APPROVED"] } }, orderBy: { sequence: "asc" },
+    });
+    expect(audits.map((entry) => entry.action)).toEqual(["ACCESS_REQUEST_FIRST_APPROVAL", "ACCESS_REQUEST_APPROVED"]);
+    expect(audits[0]?.metadata).toMatchObject({ approvedTtlSeconds: 120, namedApprover: false });
+    expect(audits[1]?.metadata).toMatchObject({ approvalsRequired: 2, issuedLeaseId: lease.id });
+    await request(app).post(`/api/access-requests/${id}/claim`).set(developer.auth).expect(200);
+  });
+
+  it("excludes the requester and enforces the named list on both approvals, while a denial ends the request", async () => {
+    await save(owner, [admin.id]).expect(200);
+    expect((await review(owner, await ask(owner, projectId, "prod")).expect(403)).body.error).toBe("SELF_APPROVAL_FORBIDDEN");
+    const id = await ask(developer, projectId, "prod");
+    const before = await prisma.lease.count({ where: { projectId } });
+    expect((await review(owner, id).expect(403)).body.error).toBe("EMERGENCY_APPROVER_REQUIRED");
+    await review(admin, id).expect(200);
+    expect((await review(owner, id).expect(403)).body.error).toBe("EMERGENCY_APPROVER_REQUIRED");
+    await request(app).post(`/api/access-requests/${id}/review`).set(owner.auth).send({ decision: "DENIED" }).expect(200);
+    await review(admin, id).expect(409);
+    expect(await prisma.lease.count({ where: { projectId } })).toBe(before);
+  });
+
+  it("keeps non-production at one approval and serializes concurrent production reviews", async () => {
+    await save(owner, []).expect(200);
+    const own = await ask(owner, projectId, "prod");
+    expect((await review(owner, own).expect(403)).body.error).toBe("SELF_APPROVAL_FORBIDDEN");
+    await review(admin, own).expect(200);
+    expect((await review(owner, own).expect(403)).body.error).toBe("SELF_APPROVAL_FORBIDDEN");
+    for (const environment of ["dev", "staging"]) {
+      const once = await review(owner, await ask(developer, projectId, environment)).expect(200);
+      expect(once.body).toMatchObject({ status: "APPROVED", approvalsRequired: 1, approvalsReceived: 1 });
+    }
+    const id = await ask(developer, projectId, "prod");
+    const before = await prisma.lease.count({ where: { projectId } });
+    const results = await Promise.all([review(owner, id), review(admin, id)]);
+    expect(results.map((result) => result.status)).toEqual([200, 200]);
+    expect(results.map((result) => result.body.status).sort()).toEqual(["APPROVED", "PENDING"]);
+    expect(await prisma.lease.count({ where: { projectId } })).toBe(before + 1);
+
+    const waiting = await ask(developer, projectId, "prod");
+    await review(admin, waiting).expect(200);
+    await requireTwo(owner, false).expect(200);
+    await review(admin, waiting).expect(409);
+    expect((await review(owner, waiting).expect(200)).body.approvalsRequired).toBe(2);
+    expect((await review(owner, await ask(owner, projectId, "prod")).expect(200)).body.approvalsRequired).toBe(1);
   });
 });

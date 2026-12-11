@@ -1,4 +1,5 @@
 import type { Prisma } from "@prisma/client";
+import type { UpdateEmergencyApproversInput } from "@aegislease/shared";
 import { prisma } from "../../config/prisma";
 import { HttpError } from "../../utils/http-error";
 import { recordAuditEvent } from "../audit/audit.service";
@@ -28,28 +29,33 @@ export async function getEmergencyApprovers(principal: AuthenticatedPrincipal, p
     select: { role: true, user: { select: { id: true, name: true, email: true } } },
     orderBy: { user: { email: "asc" } },
   });
-  return { approverIds: project.emergencyApproverIds, candidates, canEdit: membership.role === EDIT_ROLE };
+  return { approverIds: project.emergencyApproverIds, prodRequiresTwoApprovals: project.prodRequiresTwoApprovals, candidates, canEdit: membership.role === EDIT_ROLE };
 }
 
-export async function updateEmergencyApprovers(principal: AuthenticatedPrincipal, projectId: string, approverIds: string[]) {
+export async function updateEmergencyApprovers(principal: AuthenticatedPrincipal, projectId: string, input: UpdateEmergencyApproversInput) {
   const { project } = await authorizeSettings(principal, projectId, EDIT_ROLE);
-  const next = [...approverIds].sort();
   return prisma.$transaction(async (tx) => {
     // Approvals take a shared lock on this row for the entire decision.
-    const [policy] = await tx.$queryRaw<Array<{ emergencyApproverIds: string[] }>>`
-      SELECT "emergencyApproverIds" FROM "Project" WHERE id = ${projectId} FOR NO KEY UPDATE
+    const [policy] = await tx.$queryRaw<Array<{ emergencyApproverIds: string[]; prodRequiresTwoApprovals: boolean }>>`
+      SELECT "emergencyApproverIds", "prodRequiresTwoApprovals" FROM "Project" WHERE id = ${projectId} FOR NO KEY UPDATE
     `;
     if (!policy) throw new HttpError(404, "Project not found", "NOT_FOUND");
     await assertOrgRole(principal, project.organizationId, EDIT_ROLE, tx);
-    const eligible = await tx.orgMember.count({
-      where: { ...eligibleMembers(project.organizationId), userId: { in: next } },
-    });
-    if (eligible !== next.length) {
-      throw new HttpError(400, "Select active workspace admins or owners", "INVALID_EMERGENCY_APPROVER");
-    }
     const previous = [...policy.emergencyApproverIds].sort();
-    if (previous.length !== next.length || previous.some((id, i) => id !== next[i])) {
-      await tx.project.update({ where: { id: projectId }, data: { emergencyApproverIds: next } });
+    const next = input.approverIds === undefined ? previous : [...input.approverIds].sort();
+    const listChanged = previous.length !== next.length || previous.some((id, i) => id !== next[i]);
+    const prodRequiresTwoApprovals = input.prodRequiresTwoApprovals ?? policy.prodRequiresTwoApprovals;
+    const thresholdChanged = prodRequiresTwoApprovals !== policy.prodRequiresTwoApprovals;
+    if (listChanged) {
+      const eligible = await tx.orgMember.count({ where: { ...eligibleMembers(project.organizationId), userId: { in: next } } });
+      if (eligible !== next.length) {
+        throw new HttpError(400, "Select active workspace admins or owners", "INVALID_EMERGENCY_APPROVER");
+      }
+    }
+    if (listChanged || thresholdChanged) {
+      await tx.project.update({ where: { id: projectId }, data: { emergencyApproverIds: next, prodRequiresTwoApprovals } });
+    }
+    if (listChanged) {
       await recordAuditEvent({
         organizationId: project.organizationId,
         projectId,
@@ -59,6 +65,16 @@ export async function updateEmergencyApprovers(principal: AuthenticatedPrincipal
         metadata: { previousApproverIds: previous, approverIds: next },
       }, tx);
     }
-    return { approverIds: next };
+    if (thresholdChanged) {
+      await recordAuditEvent({
+        organizationId: project.organizationId,
+        projectId,
+        targetId: projectId,
+        actor: principal.email,
+        action: "PROD_APPROVAL_POLICY_UPDATED",
+        metadata: { prodRequiresTwoApprovals },
+      }, tx);
+    }
+    return { approverIds: next, prodRequiresTwoApprovals };
   }, { timeout: 45_000 });
 }

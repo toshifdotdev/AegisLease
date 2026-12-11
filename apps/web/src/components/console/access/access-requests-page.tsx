@@ -13,6 +13,7 @@ import { isLive, timeAgo } from "../leases/lease-model";
 import { PageHeader } from "../section-page";
 import { EnvDot, Holder, Segmented, Tag } from "../ui";
 import { useProjectLeases } from "../use-attention";
+import { approvalProgressLabel } from "./approval-progress";
 import { EmergencyApproversDialog } from "./emergency-approvers-dialog";
 import { ClaimButton, minutes, ReviewControls } from "./review-controls";
 
@@ -127,7 +128,8 @@ export function AccessRequestsPage() {
                       <td className={`${td} hidden max-w-[22rem] text-console-ink-2 lg:table-cell`}><span className="line-clamp-2" title={r.reason}>{r.reason}</span></td>
                       <td className={td}><Status request={r} now={now} live={!!r.issuedLeaseId && liveLeases.has(r.issuedLeaseId)} /></td>
                       <td className={`${td} whitespace-nowrap text-right`}>
-                        {(canApprove || canDeny) && <ReviewControls layout="inline" requestId={r.id} requestedTtlSeconds={r.requestedTtlSeconds} canApprove={canApprove} canDeny={canDeny} />}
+                        {(canApprove || canDeny) && <ReviewControls layout="inline" requestId={r.id} requestedTtlSeconds={r.requestedTtlSeconds}
+                          firstApprovedTtlSeconds={r.firstApprovedTtlSeconds} canApprove={canApprove} canDeny={canDeny} />}
                         {claimable && <ClaimButton requestId={r.id} onClaimed={setCredential} />}
                         {r.status === "PENDING" && mine && !canApprove && <span className="text-xs text-console-ink-3">Someone else must approve</span>}
                       </td>
@@ -147,7 +149,11 @@ export function AccessRequestsPage() {
 
 function Status({ request: r, now, live }: { request: AccessRequestRecord; now: number; live: boolean }) {
   if (r.status === "PENDING") {
-    return <span className="flex items-center gap-1.5 text-[var(--al-accent)]"><Clock3 className="h-3.5 w-3.5" aria-hidden />Waiting</span>;
+    const progress = approvalProgressLabel(r);
+    return <span className="block">
+      <span className="flex items-center gap-1.5 text-[var(--al-accent)]"><Clock3 className="h-3.5 w-3.5 shrink-0" aria-hidden />Waiting</span>
+      {progress && <span className="mt-1 block min-w-32 text-xs text-console-ink-2">{progress}</span>}
+    </span>;
   }
   const by = r.reviewedBy ? ` by ${r.reviewedBy.name}` : "";
   if (r.status === "DENIED") {

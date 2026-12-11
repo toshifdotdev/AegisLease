@@ -94,7 +94,8 @@ it("checks the approved lease is active in the requester's environment before co
 
 it("checks current requester membership before approving a pending JIT request", async () => {
   db.$transaction.mockImplementation(async (fn) => fn(db));
-  db.$queryRaw.mockResolvedValueOnce([{ emergencyApproverIds: [] }]).mockResolvedValueOnce([{ status: "PENDING" }])
+  db.$queryRaw.mockResolvedValueOnce([{ emergencyApproverIds: [], prodRequiresTwoApprovals: false }])
+    .mockResolvedValueOnce([{ status: "PENDING", firstApprovedAt: null, firstApprovedByUserId: null, firstApprovedTtlSeconds: null }])
     .mockResolvedValueOnce([]).mockResolvedValueOnce([{ deactivatedAt: null }]);
   db.orgMember.findUnique.mockResolvedValueOnce({ role: "ADMIN", organization: org })
     .mockResolvedValueOnce({ role: "ADMIN", organization: org }).mockResolvedValueOnce(null);

@@ -194,7 +194,9 @@ export const AuditActionSchema = z.enum([
   "WEBHOOK_ENDPOINT_CREATED",
   "ACCESS_REQUEST_CREATED",
   "ACCESS_REQUEST_APPROVED",
+  "ACCESS_REQUEST_FIRST_APPROVAL",
   "EMERGENCY_APPROVERS_UPDATED",
+  "PROD_APPROVAL_POLICY_UPDATED",
   "ACCESS_REQUEST_DENIED",
   "CANARY_CREATED",
   "CANARY_TRIGGERED",
@@ -711,8 +713,12 @@ export type ReviewAccessRequestInput = z.infer<
 
 export const UpdateEmergencyApproversSchema = z.object({
   approverIds: z.array(z.string().uuid().transform((id) => id.toLowerCase())).max(50)
-    .refine((ids) => new Set(ids).size === ids.length, "Select each approver only once"),
-});
+    .refine((ids) => new Set(ids).size === ids.length, "Select each approver only once").optional(),
+  /** Require a second reviewer for the project's production break-glass requests. */
+  prodRequiresTwoApprovals: z.boolean().optional(),
+}).refine((input) => input.approverIds !== undefined || input.prodRequiresTwoApprovals !== undefined, "Supply an approver list or a production approval setting");
+
+export type UpdateEmergencyApproversInput = z.infer<typeof UpdateEmergencyApproversSchema>;
 
 /**
  * The events AegisLease actually sends to webhooks. Subscribing to any other

@@ -22,26 +22,29 @@ export function useAccessRefresh() {
 }
 
 /** Approve (for the requested time or less) or deny one access request. */
-export function ReviewControls({ requestId, requestedTtlSeconds, layout = "stacked", canApprove = true, canDeny = true }: {
-  requestId: string; requestedTtlSeconds: number; layout?: "stacked" | "inline"; canApprove?: boolean; canDeny?: boolean;
+export function ReviewControls({ requestId, requestedTtlSeconds, firstApprovedTtlSeconds, layout = "stacked", canApprove = true, canDeny = true }: {
+  requestId: string; requestedTtlSeconds: number; firstApprovedTtlSeconds?: number | null;
+  layout?: "stacked" | "inline"; canApprove?: boolean; canDeny?: boolean;
 }) {
   const { notify } = useConsole();
   const refresh = useAccessRefresh();
   const [busy, setBusy] = useState<"APPROVED" | "DENIED" | null>(null);
-  const options = [requestedTtlSeconds, ...SHORTER.filter((l) => l < requestedTtlSeconds)];
-  const [ttl, setTtl] = useState(String(requestedTtlSeconds));
+  const limit = Math.min(requestedTtlSeconds, firstApprovedTtlSeconds ?? requestedTtlSeconds);
+  const options = [limit, ...SHORTER.filter((l) => l < limit)];
+  const [ttl, setTtl] = useState(String(limit));
+  const duration = Math.min(Number(ttl), limit);
 
   const review = async (decision: "APPROVED" | "DENIED") => {
     setBusy(decision);
     try {
-      const shorter = decision === "APPROVED" && Number(ttl) < requestedTtlSeconds;
-      await apiFetch(`/api/access-requests/${requestId}/review`, {
+      const shorter = decision === "APPROVED" && duration < requestedTtlSeconds;
+      const result = await apiFetch<{ status?: string; approvedTtlSeconds?: number | null }>(`/api/access-requests/${requestId}/review`, {
         method: "POST",
-        body: JSON.stringify({ decision, ...(shorter && { approvedTtlSeconds: Number(ttl) }) }),
+        body: JSON.stringify({ decision, ...(shorter && { approvedTtlSeconds: duration }) }),
       });
-      notify("ok", decision === "APPROVED"
-        ? `Approved for ${minutes(shorter ? Number(ttl) : requestedTtlSeconds)}. The requester collects the credential once from their Inbox.`
-        : "Request denied.");
+      if (decision === "DENIED") notify("ok", "Request denied.");
+      else if (result.status === "PENDING") notify("ok", "First approval recorded. One more is needed.");
+      else notify("ok", `Approved for ${minutes(result.approvedTtlSeconds ?? duration)}. The requester collects the credential once from their Inbox.`);
       await refresh();
     } catch (err) {
       notify("err", (err as Error).message);
@@ -52,9 +55,10 @@ export function ReviewControls({ requestId, requestedTtlSeconds, layout = "stack
   };
 
   const select = canApprove && (
-    <ConsoleSelect label="Approve for" hideLabel={layout === "inline"} value={ttl} onChange={setTtl}
+    <ConsoleSelect label="Approve for" hideLabel={layout === "inline"} value={String(duration)} onChange={setTtl}
       className={layout === "inline" ? "w-48" : "[&_label]:text-xs"}
-      options={options.map((s, i) => ({ id: String(s), textValue: minutes(s), label: i === 0 ? `${minutes(s)} (as asked)` : minutes(s) }))} />
+      options={options.map((s, i) => ({ id: String(s), textValue: minutes(s),
+        label: i === 0 ? `${minutes(s)} (${limit < requestedTtlSeconds ? "first approval" : "as asked"})` : minutes(s) }))} />
   );
   const buttons = (
     <>

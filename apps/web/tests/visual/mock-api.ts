@@ -440,8 +440,9 @@ const routes: Array<[string, RegExp, unknown]> = [
 export interface ApiCall { method: string; path: string; body: unknown }
 
 /** Mocks the API. Returns the list of non-GET calls so tests can assert on them. */
-export async function mockApi(page: Page, { signedIn, probing = false, readyToClaim = false, twoFactor = true, plan = "subscribed", emergencyApprovers = false }: {
-  signedIn: boolean; probing?: boolean; readyToClaim?: boolean; twoFactor?: boolean; plan?: "subscribed" | "free"; emergencyApprovers?: boolean;
+export async function mockApi(page: Page, { signedIn, probing = false, readyToClaim = false, twoFactor = true, plan = "subscribed", emergencyApprovers = false, productionReview }: {
+  signedIn: boolean; probing?: boolean; readyToClaim?: boolean; twoFactor?: boolean; plan?: "subscribed" | "free";
+  emergencyApprovers?: boolean; productionReview?: "waiting" | "partial";
 }) {
   // Checkout and the billing portal live on the payment provider; answer them here so tests stay offline.
   await page.route("https://billing.example.test/**", (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<title>Payment provider</title>" }));
@@ -450,12 +451,19 @@ export async function mockApi(page: Page, { signedIn, probing = false, readyToCl
     lease: { id: "lse_pxy771", issuedTo: "agent:support-triage" } }];
   const calls: ApiCall[] = [];
   let approverIds = emergencyApprovers ? [amara.id] : [];
+  let prodRequiresTwoApprovals = productionReview === "partial";
+  let firstApprovedBy = productionReview === "partial" ? { id: amara.id, name: amara.name } : null;
   const candidates = [
     { role: "ADMIN", user: amara },
     { role: "OWNER", user: { id: profile.id, email: profile.email, name: profile.name } },
     { role: "ADMIN", user: { id: "usr_jo", email: "jo@kestrel.systems", name: "Jo Rivera" } },
   ];
-  const canApprove = () => approverIds.length === 0 || approverIds.includes(profile.id);
+  const canApprove = () => (approverIds.length === 0 || approverIds.includes(profile.id)) && firstApprovedBy?.id !== profile.id;
+  const approvalProgress = () => ({
+    approvalsRequired: prodRequiresTwoApprovals || firstApprovedBy ? 2 : 1,
+    approvalsReceived: firstApprovedBy ? 1 : 0,
+    firstApprovedBy,
+  });
   const projectLeases = readyToClaim ? [...leases, JIT_LEASE] : [...leases];
   await page.clock.setFixedTime(NOW);
   if (signedIn) {
@@ -495,14 +503,22 @@ export async function mockApi(page: Page, { signedIn, probing = false, readyToCl
     }
     if (/^\/api\/projects\/[^/]+\/emergency-approvers$/.test(pathname)) {
       if (method === "PUT") {
-        approverIds = req.postDataJSON().approverIds;
-        return route.fulfill({ status: 200, headers: cors, json: { approverIds } });
+        const input = req.postDataJSON();
+        approverIds = input.approverIds ?? approverIds;
+        prodRequiresTwoApprovals = input.prodRequiresTwoApprovals ?? prodRequiresTwoApprovals;
+        return route.fulfill({ status: 200, headers: cors, json: { approverIds, prodRequiresTwoApprovals } });
       }
-      if (method === "GET") return route.fulfill({ status: 200, headers: cors, json: { approverIds, candidates } });
+      if (method === "GET") return route.fulfill({ status: 200, headers: cors, json: { approverIds, prodRequiresTwoApprovals, candidates } });
+    }
+    if (productionReview && method === "POST" && pathname === "/api/access-requests/req_inc2304/review"
+      && prodRequiresTwoApprovals && !firstApprovedBy && req.postDataJSON().decision === "APPROVED") {
+      firstApprovedBy = { id: profile.id, name: profile.name };
+      return route.fulfill({ status: 200, headers: cors, json: { status: "PENDING", ...approvalProgress() } });
     }
     if (method === "GET" && /^\/api\/projects\/[^/]+\/inbox$/.test(pathname)) {
-      const items = emergencyApprovers ? inbox.items.map((item) => item.kind === "access_request"
-        ? { ...item, reviewable: canApprove(), canApprove: canApprove(), canDeny: true } : item) : inbox.items;
+      const items = emergencyApprovers || productionReview ? inbox.items.map((item) => item.kind === "access_request"
+        ? { ...item, reviewable: canApprove(), canApprove: canApprove(), canDeny: true,
+          request: { ...(item.request as object), ...approvalProgress() } } : item) : inbox.items;
       return route.fulfill({ status: 200, headers: cors, json: { ...inbox, items } });
     }
     if (method === "GET" && /^\/api\/orgs\/[^/]+\/audit$/.test(pathname) && new URL(req.url()).searchParams.has("beforeSequence")) {
@@ -529,9 +545,9 @@ export async function mockApi(page: Page, { signedIn, probing = false, readyToCl
       return route.fulfill({ status: 200, headers: cors, json: { id: s.id, key: s.key, version, value: SECRET_VALUES[`${s.id}@${version}`] ?? `${s.key.toLowerCase()}-v${version}-test-only` } });
     }
     // With readyToClaim, Clara also has an approved request whose lease is still running.
-    if (emergencyApprovers && method === "GET" && /^\/api\/projects\/[^/]+\/access-requests$/.test(pathname)) {
+    if ((emergencyApprovers || productionReview) && method === "GET" && /^\/api\/projects\/[^/]+\/access-requests$/.test(pathname)) {
       const requests = accessRequests.map((entry) => ({ ...entry, canApprove: canApprove(), canDeny: true,
-        approvedByNamedApprover: entry.id === "req_old0091" }));
+        ...(entry.id === "req_inc2304" && approvalProgress()), approvedByNamedApprover: emergencyApprovers && entry.id === "req_old0091" }));
       return route.fulfill({ status: 200, headers: cors, json: { requests, namedApproversRequired: approverIds.length > 0 } });
     }
     if (readyToClaim && method === "GET" && /^\/api\/projects\/[^/]+\/access-requests$/.test(pathname)) {

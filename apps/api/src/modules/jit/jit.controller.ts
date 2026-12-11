@@ -62,6 +62,6 @@ export async function handleGetEmergencyApprovers(req: Request, res: Response) {
 
 export async function handleUpdateEmergencyApprovers(req: Request, res: Response) {
   const projectId = z.string().uuid().parse(req.params.projectId);
-  const { approverIds } = UpdateEmergencyApproversSchema.parse(req.body);
-  res.json(await updateEmergencyApprovers(getRequiredPrincipal(req), projectId, approverIds));
+  const input = UpdateEmergencyApproversSchema.parse(req.body);
+  res.json(await updateEmergencyApprovers(getRequiredPrincipal(req), projectId, input));
 }

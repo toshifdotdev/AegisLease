@@ -244,7 +244,16 @@ export interface AgentUsageReport {
   generatedAt: string;
 }
 
-export interface AccessRequestRecord {
+export interface AccessApprovalProgress {
+  /** Reviewers required and approvals recorded for this request. */
+  approvalsRequired?: number;
+  approvalsReceived?: number;
+  /** The reviewer and duration recorded for a first approval. */
+  firstApprovedBy?: { id: string; name: string } | null;
+  firstApprovedTtlSeconds?: number | null;
+}
+
+export interface AccessRequestRecord extends AccessApprovalProgress {
   id: string;
   projectId: string;
   environmentName: EnvironmentName;

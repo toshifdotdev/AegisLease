@@ -3,7 +3,7 @@ import { prisma } from "../../config/prisma";
 import { HttpError } from "../../utils/http-error";
 import { assertOrgRole, assertServiceTokenScope, type AuthenticatedPrincipal } from "../auth/auth.middleware";
 import { isCanaryTripOpen } from "../canary/canary.service";
-import { accessReviewPermissions } from "../jit/review-policy";
+import { accessApprovalProgress, accessReviewPermissions } from "../jit/review-policy";
 import { getScopedProxyUsage } from "../proxy/proxy.service";
 import { compareProjectEnvironments } from "../vault/vault.service";
 
@@ -35,7 +35,8 @@ export async function getProjectInbox(principal: AuthenticatedPrincipal, project
 
   const [pending, approvedForMe, canaries, cleanups, failures, proxyLeases, drift, failedDrills] = await Promise.all([
     safe(prisma.accessRequest.findMany({
-      where: { projectId, status: "PENDING" }, orderBy: { createdAt: "asc" }, take: 100, include: { requestedBy: person },
+      where: { projectId, status: "PENDING" }, orderBy: { createdAt: "asc" }, take: 100,
+      include: { requestedBy: person, firstApprovedBy: { select: { id: true, name: true } } },
     })),
     principal.userId ? safe(prisma.accessRequest.findMany({
       where: { projectId, status: "APPROVED", requestedByUserId: principal.userId, claimedAt: null },
@@ -91,11 +92,14 @@ export async function getProjectInbox(principal: AuthenticatedPrincipal, project
   }
   for (const r of pending ?? []) {
     const mine = r.requestedByUserId === principal.userId;
-    const permissions = accessReviewPermissions(membership.role, principal.userId, r.requestedByUserId, project.emergencyApproverIds);
+    const progress = accessApprovalProgress(r, project.prodRequiresTwoApprovals);
+    const permissions = accessReviewPermissions(membership.role, principal.userId, r.requestedByUserId, project.emergencyApproverIds,
+      { ...progress, firstApprovedByUserId: r.firstApprovedByUserId });
     items.push({ id: `request:${r.id}`, kind: "access_request", severity: "review", at: iso(r.createdAt),
       reviewable: permissions.canApprove, ...permissions, mine,
       request: { id: r.id, environment: r.environmentName, leaseType: r.leaseType, scope: r.scope,
-        requestedTtlSeconds: r.requestedTtlSeconds, databaseTargetId: r.databaseTargetId, reason: r.reason, requestedBy: r.requestedBy } });
+        requestedTtlSeconds: r.requestedTtlSeconds, databaseTargetId: r.databaseTargetId, reason: r.reason, requestedBy: r.requestedBy,
+        ...progress, firstApprovedBy: r.firstApprovedBy, firstApprovedTtlSeconds: r.firstApprovedTtlSeconds } });
   }
   // Approved credentials are only worth collecting while their lease is still running.
   const approvedLeases = approvedForMe?.length ? await safe(prisma.lease.findMany({

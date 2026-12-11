@@ -104,7 +104,9 @@ The issue dialog takes optional labels, one `key=value` per line. The token tabl
 
 In **Connect an agent**, the **Standard** and **Read-only** choices switch both the stdio config and hosted request example. The tool table marks availability in both modes, standard only, or with the local database-password opt-in.
 
-On **Access requests**, admins and owners can edit a project's **Emergency approvers**. The request table and Inbox use server-supplied eligibility for approval and denial. Approved rows identify decisions made by a named approver.
+On **Access requests**, the **Emergency approvers** dialog lets owners change the project policy and admins view it. The request table and Inbox use server-supplied eligibility for approval and denial. Approved rows identify decisions made by a named approver.
+
+When two approvals are required, the request table and Inbox show progress and the first reviewer. The first approval confirmation tells the reviewer that one more is needed.
 
 ## Phase 6: Quality and finish
 

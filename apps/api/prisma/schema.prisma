@@ -79,7 +79,9 @@ enum AuditAction {
   WEBHOOK_ENDPOINT_CREATED
   ACCESS_REQUEST_CREATED
   ACCESS_REQUEST_APPROVED
+  ACCESS_REQUEST_FIRST_APPROVAL
   EMERGENCY_APPROVERS_UPDATED
+  PROD_APPROVAL_POLICY_UPDATED
   ACCESS_REQUEST_DENIED
   CANARY_CREATED
   CANARY_TRIGGERED
@@ -161,6 +163,7 @@ model User {
   issuedLeases       Lease[]                  @relation("LeaseCreatedBy")
   accessRequests     AccessRequest[]          @relation("AccessRequestedBy")
   reviewedRequests   AccessRequest[]          @relation("AccessReviewedBy")
+  firstApprovedRequests AccessRequest[]       @relation("AccessFirstApprovedBy")
   sentOrgInvites     OrgInvite[]              @relation("OrgInviteSentBy")
 }
 
@@ -308,6 +311,8 @@ model Project {
   description    String?
   /// Workspace admin and owner user IDs allowed to approve break-glass requests.
   emergencyApproverIds String[] @default([])
+  /// Production break-glass requests need two distinct eligible reviewers when enabled.
+  prodRequiresTwoApprovals Boolean @default(false)
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
@@ -524,6 +529,12 @@ model AccessRequest {
   approvedTtlSeconds   Int?
   /// The reviewer was named in the project policy when the approval was committed.
   approvedByNamedApprover Boolean @default(false)
+  /// The first reviewer for a production request requiring two approvals.
+  firstApprovedByUserId String?
+  /// A recorded first approval remains part of the request even if the reviewer leaves.
+  firstApprovedAt       DateTime?
+  /// The maximum lease duration approved by the first reviewer, in seconds.
+  firstApprovedTtlSeconds Int?
   issuedLeaseId        String?
   /// When the requester collected the one-time credential.
   claimedAt            DateTime?
@@ -533,6 +544,7 @@ model AccessRequest {
   project      Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
   requestedBy  User         @relation("AccessRequestedBy", fields: [requestedByUserId], references: [id], onDelete: Cascade)
   reviewedBy   User?        @relation("AccessReviewedBy", fields: [reviewedByUserId], references: [id], onDelete: SetNull)
+  firstApprovedBy User?    @relation("AccessFirstApprovedBy", fields: [firstApprovedByUserId], references: [id], onDelete: SetNull)
 
   @@index([projectId, status])
   @@index([organizationId, status])

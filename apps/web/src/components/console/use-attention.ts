@@ -4,7 +4,8 @@ import { useQuery } from "@tanstack/react-query";
 import type { EnvironmentName, LeaseScope } from "@aegislease/shared";
 import { apiFetch } from "@/lib/api";
 import { syncServerClock } from "@/lib/server-clock";
-import type { ConsoleSection, LeaseRecord } from "@/components/dashboard/types";
+import type { AccessApprovalProgress, ConsoleSection, LeaseRecord } from "@/components/dashboard/types";
+import { approvalProgressLabel } from "./access/approval-progress";
 import { useConsole } from "./console-context";
 
 const REFRESH_MS = 30_000;
@@ -27,7 +28,7 @@ export function useProjectLeases() {
 }
 
 type Person = { id: string; email: string; name: string };
-interface RequestSummary {
+interface RequestSummary extends AccessApprovalProgress {
   id: string; environment: EnvironmentName; leaseType: "POSTGRES_DYNAMIC" | "STATIC_ENV_BUNDLE"; scope: LeaseScope;
   requestedTtlSeconds: number; databaseTargetId?: string | null; reason?: string; requestedBy?: Person;
   approvedTtlSeconds?: number | null; reviewedBy?: Person | null; reviewNote?: string | null; expiresAt?: string | null;
@@ -89,9 +90,10 @@ function describe(i: InboxApiItem, isAdmin: boolean): AttentionItem {
       const r = i.request;
       const canApprove = i.canApprove ?? i.reviewable;
       const canDeny = i.canDeny ?? i.reviewable;
+      const progress = approvalProgressLabel(r);
       return { ...base, section: "jit", request: canApprove || canDeny ? { ...r, canApprove, canDeny } : undefined,
         title: i.mine ? "Your access request is waiting for review" : `${r.requestedBy?.name ?? "Someone"} is requesting access`,
-        detail: `${accessText(r)} in ${r.environment} · ${minutes(r.requestedTtlSeconds)}` };
+        detail: `${accessText(r)} in ${r.environment} · ${minutes(r.requestedTtlSeconds)}${progress ? ` · ${progress}` : ""}` };
     }
     case "ready_to_claim": {
       const r = i.request;

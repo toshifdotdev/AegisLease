@@ -60,6 +60,7 @@ _(branch `account-access-hardening`)_
 
 - **Access requests** with mandatory incident reason; admin review (approve/deny); approved credentials parked in Redis with matching TTL.
 - **Named emergency approvers** — each project can restrict approvals to named workspace admins or owners. Only owners change the list. An empty list uses the usual roles; with names on the list, every request needs a different person to approve it. Policy changes and approvals by named reviewers appear in the audit log.
+- **Two approvals for production** — an owner can require two distinct eligible reviewers on a project. The requester is ineligible for either approval. Issuance happens after the second approval, for the shorter approved duration.
 - **One-time atomic claim** — only the original requester can `POST …/claim`; Redis `GETDEL` guarantees single retrieval.
 
 ## Intrusion Detection

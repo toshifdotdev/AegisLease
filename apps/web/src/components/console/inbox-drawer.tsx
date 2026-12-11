@@ -90,6 +90,7 @@ function InboxItem({ item, onNavigate, onClaimed }: { item: AttentionItem; onNav
           <p className="mt-0.5 text-console-ink-3">{item.detail}</p>
           {item.request?.reason && <p className="mt-1.5 text-console-ink-2">“{item.request.reason}”</p>}
           {item.request && <ReviewControls requestId={item.request.id} requestedTtlSeconds={item.request.requestedTtlSeconds}
+            firstApprovedTtlSeconds={item.request.firstApprovedTtlSeconds}
             canApprove={item.request.canApprove} canDeny={item.request.canDeny} />}
           {item.claim && <ClaimButton requestId={item.claim.id} onClaimed={onClaimed} className="mt-3 w-full" />}
           {item.leaseId && <RetryCleanup leaseId={item.leaseId} />}

@@ -51,7 +51,7 @@ December 2026. A working list to pick from, drawn from [MARKET_RESEARCH.md](MARK
 | G4 | **MCP over HTTP with OAuth** so hosted AI clients can connect without a local process | Aembit, Keycard, StrongDM | Low today; coding agents use stdio | M | ⏳ |
 | G8 | **More than three environments**, or one per pull request | Doppler (4 free, 15 on Team) | Low; three fixed environments keep labels simple | M–L | ✋ Until a pilot is blocked |
 | — | **Named emergency approvers** for break-glass requests | Infisical | Medium for on-call teams | S | ✅ |
-| — | **Two approvers for production** | Teleport | Medium for regulated teams | S–M | ⏳ |
+| — | **Two approvers for production** | Teleport | Medium for regulated teams | S–M | ✅ |
 | — | **Read-only mode for the MCP server** that hides write tools | Doppler | Low–medium; cheap safety | S | ✅ |
 | — | **Log proxy denials** (wrong method, cap reached) with the lease, so owners see an agent probing | Keycard | Medium | S | ✅ |
 | — | **Labels on proxy tokens** (which run, which ticket) | Infisical | Low | S | ✅ |
@@ -96,3 +96,7 @@ Set `--read-only` or `AEGIS_MCP_READ_ONLY=1` on the local MCP server. For hosted
 ## Named emergency approvers, as built
 
 Owners may configure a list of eligible reviewers per project; admins can see it. A nonempty list limits approval of that project's break-glass requests to its named admins and owners, and nobody approves their own request. With an empty list, the earlier rules apply: any admin or owner approves someone else's request, and an owner may approve their own. The audit records list changes and approvals made under the named policy.
+
+## Two production approvers, as built
+
+Owners can require two approvals for a project's production break-glass requests. The first approval leaves the request pending. A different eligible person must give the second approval, and neither reviewer may be the requester. The lease uses the shorter approved duration. A denial closes the request. Staging and development keep one approval.

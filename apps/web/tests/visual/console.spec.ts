@@ -269,6 +269,30 @@ test("an admin can manage named emergency approvers and sees approval eligibilit
   await expect(table.getByText("Named approver", { exact: true })).toBeVisible();
 });
 
+test("the production approval setting records a first vote and shows the remaining review in both queues", async ({ page }) => {
+  const calls = await mockApi(page, { signedIn: true, productionReview: "waiting" });
+  await page.goto("/dashboard/access-requests");
+  await page.getByRole("button", { name: "Emergency approvers" }).click();
+  const dialog = page.getByRole("dialog", { name: "Emergency approvers" });
+  const twoApprovals = dialog.getByRole("checkbox", { name: "Require two approvals for production" });
+  await expect(twoApprovals).not.toBeChecked();
+  await twoApprovals.check();
+  await dialog.getByRole("button", { name: "Save settings" }).click();
+  await expect.poll(() => calls.find((call) => call.method === "PUT" && call.path.endsWith("/emergency-approvers"))?.body)
+    .toEqual({ prodRequiresTwoApprovals: true });
+  const requests = page.getByRole("table", { name: "Access requests" });
+  await expect(requests.getByText("0 of 2 approvals")).toBeVisible();
+  await requests.getByRole("button", { name: "Approve", exact: true }).click();
+  await expect(page.getByText("First approval recorded. One more is needed.")).toBeVisible();
+  await expect(requests.getByText("1 of 2 approvals · First by Clara Okafor")).toBeVisible();
+  await expect(requests.getByRole("button", { name: "Approve", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: /^Inbox,/ }).click();
+  const inbox = page.getByRole("dialog", { name: "Inbox" });
+  await expect(inbox.getByText(/1 of 2 approvals · First by Clara Okafor/)).toBeVisible();
+  await expect(inbox.getByRole("button", { name: "Approve", exact: true })).toHaveCount(0);
+  await expect(inbox.getByRole("button", { name: "Deny", exact: true })).toBeVisible();
+});
+
 test("a refused token shows the last rule and its probing warning opens the token page", async ({ page }) => {
   await mockApi(page, { signedIn: true, probing: true });
   await page.goto("/dashboard/ai-proxy");

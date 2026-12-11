@@ -19,7 +19,7 @@ import { keyring } from "../crypto/keyring";
 import { issueDynamicPostgresLease, reapOrRevokeLease } from "../leases/lease.service";
 import { findDatabaseTargetForEnvironment } from "../leases/target-environment";
 import { issueStaticEnvBundleLease } from "../vault/vault.service";
-import { accessReviewPermissions } from "./review-policy";
+import { accessApprovalProgress, accessReviewPermissions } from "./review-policy";
 
 const JIT_CLAIM_REDIS_PREFIX = "aegis:jit:claim:";
 
@@ -105,16 +105,22 @@ export async function listProjectAccessRequests(
       include: {
         requestedBy: { select: { id: true, email: true, name: true } },
         reviewedBy: { select: { id: true, email: true, name: true } },
+        firstApprovedBy: { select: { id: true, name: true } },
       },
     }),
     prisma.accessRequest.count({ where }),
   ]);
 
   return {
-    requests: requests.map((request) => ({
-      ...request,
-      ...accessReviewPermissions(membership.role, principal.userId, request.requestedByUserId, project.emergencyApproverIds),
-    })),
+    requests: requests.map((request) => {
+      const progress = accessApprovalProgress(request, project.prodRequiresTwoApprovals);
+      return {
+        ...request,
+        ...progress,
+        ...accessReviewPermissions(membership.role, principal.userId, request.requestedByUserId, project.emergencyApproverIds,
+          { ...progress, firstApprovedByUserId: request.firstApprovedByUserId }),
+      };
+    }),
     namedApproversRequired: project.emergencyApproverIds.length > 0,
     pagination: buildPagination(total, offset, limit),
   };
@@ -151,11 +157,13 @@ export async function reviewAccessRequest(
     return await prisma.$transaction(async (tx) => {
       // A policy update waits for in-flight approvals. These locks are
       // compatible with the foreign-key checks performed during issuance.
-      const [policy] = await tx.$queryRaw<Array<{ emergencyApproverIds: string[] }>>`
-        SELECT "emergencyApproverIds" FROM "Project" WHERE id = ${accessReq.projectId} FOR SHARE
+      const [policy] = await tx.$queryRaw<Array<{ emergencyApproverIds: string[]; prodRequiresTwoApprovals: boolean }>>`
+        SELECT "emergencyApproverIds", "prodRequiresTwoApprovals" FROM "Project" WHERE id = ${accessReq.projectId} FOR SHARE
       `;
-      const [current] = await tx.$queryRaw<Array<{ status: string }>>`
-        SELECT status::text FROM "AccessRequest" WHERE id = ${requestId} FOR NO KEY UPDATE
+      const [current] = await tx.$queryRaw<Array<Pick<RequestWithRequester,
+        "status" | "firstApprovedAt" | "firstApprovedByUserId" | "firstApprovedTtlSeconds">>>`
+        SELECT status::text, "firstApprovedAt", "firstApprovedByUserId", "firstApprovedTtlSeconds"
+        FROM "AccessRequest" WHERE id = ${requestId} FOR NO KEY UPDATE
       `;
       if (!policy || current?.status !== "PENDING") {
         throw new HttpError(409, "This access request is no longer pending", "ALREADY_REVIEWED");
@@ -166,10 +174,15 @@ export async function reviewAccessRequest(
       `;
       const { membership } = await assertOrgRole(principal, accessReq.organizationId, "ADMIN", tx);
       const approving = input.decision === "APPROVED";
-      const permissions = accessReviewPermissions(membership.role, principal.userId, accessReq.requestedByUserId, policy.emergencyApproverIds);
+      const progress = accessApprovalProgress({ ...current, environmentName: accessReq.environmentName }, policy.prodRequiresTwoApprovals);
+      const permissions = accessReviewPermissions(membership.role, principal.userId, accessReq.requestedByUserId, policy.emergencyApproverIds,
+        { ...progress, firstApprovedByUserId: current.firstApprovedByUserId });
       if (approving && !permissions.canApprove) {
         if (principal.userId === accessReq.requestedByUserId) {
           throw new HttpError(403, "You cannot approve your own access request", "SELF_APPROVAL_FORBIDDEN");
+        }
+        if (principal.userId === current.firstApprovedByUserId) {
+          throw new HttpError(409, "A different reviewer must give the second approval", "ALREADY_APPROVED");
         }
         throw new HttpError(403, "Only a named emergency approver can approve this request", "EMERGENCY_APPROVER_REQUIRED");
       }
@@ -191,8 +204,36 @@ export async function reviewAccessRequest(
         await assertOrgRole(principalFor(accessReq), accessReq.organizationId, "READER", tx);
       }
 
-      return decideAccessRequest(tx, principal, accessReq, input, approvedTtlSeconds,
-        policy.emergencyApproverIds.includes(principal.userId), (id) => { issuedLeaseId = id; });
+      const namedApprover = policy.emergencyApproverIds.includes(principal.userId);
+      if (approving && progress.approvalsRequired === 2 && progress.approvalsReceived === 0) {
+        const firstApprovedTtlSeconds = approvedTtlSeconds ?? accessReq.requestedTtlSeconds;
+        const waiting = await tx.accessRequest.update({
+          where: { id: requestId },
+          data: { firstApprovedAt: new Date(), firstApprovedByUserId: principal.userId, firstApprovedTtlSeconds },
+        });
+        await recordAuditEvent({
+          organizationId: accessReq.organizationId,
+          projectId: accessReq.projectId,
+          actor: principal.email,
+          action: "ACCESS_REQUEST_FIRST_APPROVAL",
+          targetId: requestId,
+          metadata: {
+            requestedBy: accessReq.requestedBy.email,
+            environment: accessReq.environmentName,
+            approvedTtlSeconds: firstApprovedTtlSeconds,
+            reviewNote: input.reviewNote ?? null,
+            namedApprover,
+          },
+        }, tx);
+        return { ...waiting, ...progress, approvalsReceived: 1 };
+      }
+
+      const finalTtl = approving && current.firstApprovedTtlSeconds !== null
+        ? Math.min(approvedTtlSeconds ?? accessReq.requestedTtlSeconds, current.firstApprovedTtlSeconds)
+        : approvedTtlSeconds;
+      const decided = await decideAccessRequest(tx, principal, accessReq, input, finalTtl,
+        namedApprover, progress.approvalsRequired, (id) => { issuedLeaseId = id; });
+      return { ...decided, ...progress, approvalsReceived: approving ? progress.approvalsRequired : progress.approvalsReceived };
     }, { timeout: 45_000 });
   } catch (err) {
     if (issuedLeaseId) {
@@ -228,6 +269,7 @@ async function decideAccessRequest(
   input: ReviewAccessRequestInput,
   approvedTtlSeconds: number | undefined,
   namedApprover: boolean,
+  approvalsRequired: number,
   onLeaseIssued: (id: string) => void,
 ) {
   if (input.decision === "DENIED") {
@@ -353,6 +395,7 @@ async function decideAccessRequest(
       requestedTtlSeconds: accessReq.requestedTtlSeconds,
       ...(approvedTtlSeconds !== undefined && { approvedTtlSeconds }),
       namedApprover,
+      approvalsRequired,
       issuedLeaseId,
     },
   }, tx);
