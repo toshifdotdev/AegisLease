@@ -176,3 +176,14 @@ jobs:
             touch /data/smoke
             node -e "require(\"./packages/connector/dist/agent.js\")"
           '
+
+  connector-rehearsal:
+    name: Connector private-network rehearsal
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Rehearse leases on a database the API can't reach
+        run: node scripts/connector-rehearsal.mjs
