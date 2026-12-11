@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Button, Dropdown } from "@heroui/react";
-import { Database, Ellipsis, Plus, Trash2 } from "lucide-react";
+import { Database, Ellipsis, KeyRound, Plus, Trash2 } from "lucide-react";
 import type { EnvironmentName, LeaseScope } from "@aegislease/shared";
 import { apiFetch } from "@/lib/api";
 import type { DatabaseTargetRoleRecord, DatabaseTargetSummary, LeaseRecord } from "@/components/dashboard/types";
@@ -10,10 +10,9 @@ import { useConsole } from "../console-context";
 import { FormModal } from "../form-modal";
 import { ConsoleSelect, EnvDot, fieldClass, Tag } from "../ui";
 import { DrillDialog } from "./drill-dialog";
-import { ENV_LABEL, formatLength, isLive, timeAgo } from "./lease-model";
+import { useServerNow } from "@/lib/server-clock";
+import { ENV_LABEL, formatDuration, formatLength, isLive, timeAgo } from "./lease-model";
 
-const th = "px-4 py-2.5 text-left text-xs font-medium text-console-ink-3";
-const td = "px-4 py-3 align-middle";
 const ENV_OPTIONS = (["prod", "staging", "dev"] as EnvironmentName[]).map((e) => ({
   id: e, textValue: ENV_LABEL[e], label: <span className="flex items-center gap-2"><EnvDot env={e} />{ENV_LABEL[e]}</span>,
 }));
@@ -26,6 +25,7 @@ export function DatabasesTable({ targets, leases, onIssue }: {
   const [assignFor, setAssignFor] = useState<DatabaseTargetSummary | null>(null);
   const [drillFor, setDrillFor] = useState<DatabaseTargetSummary | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const now = useServerNow(1000);
 
   const rotate = async (t: DatabaseTargetSummary) => {
     if (!activeProject) return;
@@ -41,11 +41,10 @@ export function DatabasesTable({ targets, leases, onIssue }: {
     }
   };
 
-  const live = (id: string) => leases.filter((l) => l.databaseTargetId === id && isLive(l)).length;
   const visible = targets.filter((t) => !t.isSandbox);
   if (!visible.length) {
     return (
-      <div className="flex flex-col items-center px-6 py-14 text-center">
+      <div className="console-card flex flex-col items-center px-6 py-14 text-center">
         <span className="grid h-10 w-10 place-items-center rounded-xl bg-white/[0.04] text-console-ink-2"><Database className="h-5 w-5" /></span>
         <p className="mt-3 font-medium">No databases yet</p>
         <p className="mt-1 max-w-sm text-console-ink-3">Register a PostgreSQL database with an admin connection. AegisLease stores it encrypted and uses it to create and remove temporary logins.</p>
@@ -55,72 +54,103 @@ export function DatabasesTable({ targets, leases, onIssue }: {
 
   return (
     <>
-      <div className="relative overflow-x-auto">
-        <table className="w-full border-collapse text-[13px]" aria-label="Databases">
-          <thead>
-            <tr className="border-b border-console-line">
-              <th scope="col" className={th}>Database</th>
-              <th scope="col" className={th}>Environment</th>
-              <th scope="col" className={`${th} hidden md:table-cell`}>Longest lease</th>
-              <th scope="col" className={`${th} hidden md:table-cell`}>Approved roles</th>
-              <th scope="col" className={`${th} hidden lg:table-cell`}>Revocation drill</th>
-              <th scope="col" className={`${th} text-right`}>Live leases</th>
-              <th scope="col" className={`${th} w-px`}><span className="sr-only">Actions</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            {visible.map((t) => {
-              const n = live(t.id);
-              return (
-                <tr key={t.id} className="border-b border-console-line last:border-b-0 hover:bg-white/[0.025]">
-                  <td className={td}>
-                    <span className="block font-console-mono text-xs text-console-ink">{t.name}</span>
-                    <span className="block text-xs text-console-ink-3">PostgreSQL · schema {t.defaultSchema}</span>
-                  </td>
-                  <td className={td}>
-                    {t.disconnectRequestedAt ? <span className="text-brand-amber">Disconnecting</span>
-                      : t.environmentName ? <span className="flex items-center gap-2 text-console-ink-2"><EnvDot env={t.environmentName} />{ENV_LABEL[t.environmentName]}</span>
-                        : canManage ? <button type="button" onClick={() => setAssignFor(t)} className="text-brand-amber hover:underline">Assign environment</button>
-                          : <span className="text-console-ink-3">Not assigned</span>}
-                  </td>
-                  <td className={`${td} hidden text-console-ink-2 md:table-cell`}>{formatLength(t.maxLeaseTtlSeconds)}</td>
-                  <td className={`${td} hidden md:table-cell`}>
-                    {t.roles?.length ? (
-                      <span className="flex flex-wrap gap-1">
-                        {t.roles.slice(0, 3).map((r) => <span key={r.roleName} className="rounded border border-console-line-strong px-1.5 font-console-mono text-[11px] leading-5 text-console-ink-2">{r.roleName}</span>)}
-                        {t.roles.length > 3 && <span className="text-xs text-console-ink-3">+{t.roles.length - 3}</span>}
+      <ul className="grid gap-3 md:grid-cols-2" aria-label="Databases">
+        {visible.map((t, i) => {
+          const liveHere = leases.filter((l) => l.databaseTargetId === t.id && isLive(l));
+          const n = liveHere.length;
+          const nextEnd = liveHere.reduce<number | null>((m, l) => {
+            const at = Date.parse(l.expiresAt);
+            return m === null || at < m ? at : m;
+          }, null);
+          const env = t.environmentName;
+          const tint = env ? `var(--al-env-${env})` : "var(--al-ink-3)";
+          const usable = Boolean(env) && !t.disconnectRequestedAt;
+          return (
+            <li key={t.id} aria-label={t.name} style={{ animationDelay: `${i * 45}ms`, ["--db-tint" as string]: tint }}
+              className="console-db-card console-rise-in group relative flex flex-col overflow-hidden rounded-xl border border-console-line bg-console-panel shadow-[var(--al-card-shadow)] transition-[border-color,transform,box-shadow] duration-200 ease-console hover:-translate-y-px hover:border-console-line-strong hover:shadow-[0_10px_30px_-18px_rgba(0,0,0,0.9),var(--al-card-shadow)]">
+              {/* A hairline in the environment's colour along the top edge. */}
+              <span aria-hidden className="absolute inset-x-0 top-0 h-px opacity-70 transition-opacity group-hover:opacity-100"
+                style={{ background: `linear-gradient(90deg, transparent, ${tint} 30%, ${tint} 70%, transparent)` }} />
+
+              <div className="flex items-start gap-3 px-4 pt-4">
+                <span aria-hidden className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px]"
+                  style={{ background: `color-mix(in srgb, ${tint} 12%, transparent)`, color: tint, boxShadow: `inset 0 0 0 1px color-mix(in srgb, ${tint} 22%, transparent)` }}>
+                  <Database className="h-4 w-4" strokeWidth={1.8} />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="truncate font-console-mono text-[13px] font-medium text-console-ink">{t.name}</div>
+                  <div className="mt-0.5 text-xs text-console-ink-3">PostgreSQL · schema {t.defaultSchema}</div>
+                </div>
+                {canManage && !t.disconnectRequestedAt && (
+                  <Dropdown>
+                    <Dropdown.Trigger aria-label={`More for ${t.name}`} className="-mr-1 grid h-7 w-7 place-items-center rounded-md text-console-ink-3 outline-none transition-colors hover:bg-white/5 hover:text-console-ink data-[focus-visible=true]:ring-2 data-[focus-visible=true]:ring-[var(--al-accent)]">
+                      <Ellipsis className="h-4 w-4" />
+                    </Dropdown.Trigger>
+                    <Dropdown.Popover placement="bottom end" className="min-w-56 font-console">
+                      <Dropdown.Menu aria-label={`Actions for ${t.name}`} onAction={(key) => (key === "roles" ? setRolesFor(t) : key === "drill" ? setDrillFor(t) : void rotate(t))}>
+                        <Dropdown.Item id="roles" textValue="Approved roles">Approved roles…</Dropdown.Item>
+                        {t.environmentName && <Dropdown.Item id="drill" textValue="Revocation drill">Revocation drill…</Dropdown.Item>}
+                        <Dropdown.Item id="rotate" textValue="Rotate admin password" isDisabled={busy === t.id}>{busy === t.id ? "Rotating…" : "Rotate admin password"}</Dropdown.Item>
+                      </Dropdown.Menu>
+                    </Dropdown.Popover>
+                  </Dropdown>
+                )}
+              </div>
+
+              <dl className="mx-4 mt-4 grid grid-cols-3 overflow-hidden rounded-lg border border-console-line bg-black/20">
+                <div className="px-3 py-2.5">
+                  <dt className="text-[11px] text-console-ink-3">Live leases</dt>
+                  <dd className="mt-0.5 flex items-center gap-1.5">
+                    {n > 0 && (
+                      <span aria-hidden className="relative block h-1.5 w-1.5">
+                        <span className="absolute inset-0 animate-ping rounded-full bg-[var(--al-green)] opacity-50 motion-reduce:hidden" />
+                        <span className="absolute inset-0 rounded-full bg-[var(--al-green)]" />
                       </span>
-                    ) : <span className="text-console-ink-3">Built-in scopes only</span>}
-                  </td>
-                  <td className={`${td} hidden lg:table-cell`}><DrillStatus target={t} onOpen={() => setDrillFor(t)} /></td>
-                  <td className={`${td} text-right tabular-nums ${n ? "text-console-ink" : "text-console-ink-3"}`}>{n}</td>
-                  <td className={`${td} whitespace-nowrap text-right`}>
-                    <span className="inline-flex items-center gap-1">
-                      {t.environmentName && !t.disconnectRequestedAt && (
-                        <Button size="sm" variant="ghost" className="h-7 text-xs" onPress={() => onIssue(t.id)}>Issue lease</Button>
-                      )}
-                      {canManage && !t.disconnectRequestedAt && (
-                        <Dropdown>
-                          <Dropdown.Trigger aria-label={`More for ${t.name}`} className="grid h-7 w-7 place-items-center rounded-md text-console-ink-3 outline-none hover:bg-white/5 hover:text-console-ink data-[focus-visible=true]:ring-2 data-[focus-visible=true]:ring-[var(--al-accent)]">
-                            <Ellipsis className="h-4 w-4" />
-                          </Dropdown.Trigger>
-                          <Dropdown.Popover placement="bottom end" className="min-w-56 font-console">
-                            <Dropdown.Menu aria-label={`Actions for ${t.name}`} onAction={(key) => (key === "roles" ? setRolesFor(t) : key === "drill" ? setDrillFor(t) : void rotate(t))}>
-                              <Dropdown.Item id="roles" textValue="Approved roles">Approved roles…</Dropdown.Item>
-                              {t.environmentName && <Dropdown.Item id="drill" textValue="Revocation drill">Revocation drill…</Dropdown.Item>}
-                              <Dropdown.Item id="rotate" textValue="Rotate admin password" isDisabled={busy === t.id}>{busy === t.id ? "Rotating…" : "Rotate admin password"}</Dropdown.Item>
-                            </Dropdown.Menu>
-                          </Dropdown.Popover>
-                        </Dropdown>
-                      )}
-                    </span>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+                    )}
+                    <span className={`text-[17px] font-semibold leading-6 tabular-nums ${n ? "text-console-ink" : "text-console-ink-3"}`}>{n}</span>
+                  </dd>
+                </div>
+                <div className="border-l border-console-line px-3 py-2.5">
+                  <dt className="text-[11px] text-console-ink-3">{nextEnd ? "Next ends" : "Longest lease"}</dt>
+                  <dd className="mt-0.5 text-[15px] font-medium leading-6 tabular-nums text-console-ink">
+                    {nextEnd ? formatDuration(Math.max(0, Math.round((nextEnd - now) / 1000))) : formatLength(t.maxLeaseTtlSeconds)}
+                  </dd>
+                </div>
+                <div className="border-l border-console-line px-3 py-2.5">
+                  <dt className="text-[11px] text-console-ink-3">Revocation drill</dt>
+                  <dd className="mt-1"><DrillStatus target={t} onOpen={() => setDrillFor(t)} /></dd>
+                </div>
+              </dl>
+
+              <div className="mx-4 mt-3 flex min-h-6 flex-wrap items-center gap-1.5 text-xs">
+                <span className="text-console-ink-3">Roles</span>
+                {t.roles?.length ? (
+                  <>
+                    {t.roles.slice(0, 3).map((r) => (
+                      <span key={r.roleName} className="inline-flex h-5 items-center rounded-md bg-white/[0.04] px-1.5 font-console-mono text-[11px] text-console-ink-2 ring-1 ring-inset ring-white/[0.07]">{r.roleName}</span>
+                    ))}
+                    {t.roles.length > 3 && <span className="text-console-ink-3">+{t.roles.length - 3}</span>}
+                  </>
+                ) : <span className="text-console-ink-2">Built-in read and write scopes</span>}
+              </div>
+
+              <div className="mt-4 flex items-center gap-3 border-t border-console-line bg-black/10 px-4 py-2.5">
+                <span className="flex min-w-0 flex-1 items-center gap-2 text-xs">
+                  {t.disconnectRequestedAt ? <Tag tone="warn" dot>Disconnecting</Tag>
+                    : env ? <><EnvDot env={env} /><span className="text-console-ink-2">{ENV_LABEL[env]}</span><span className="text-console-ink-3">· up to {formatLength(t.maxLeaseTtlSeconds)}</span></>
+                      : canManage ? <button type="button" onClick={() => setAssignFor(t)} className="font-medium text-brand-amber hover:underline">Assign an environment</button>
+                        : <span className="text-console-ink-3">Not assigned to an environment</span>}
+                </span>
+                {usable && (
+                  <Button size="sm" variant="secondary" className="h-7 text-xs" onPress={() => onIssue(t.id)}>
+                    <KeyRound className="h-3.5 w-3.5" aria-hidden />Issue lease
+                  </Button>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
       <RolesDialog target={rolesFor} onClose={() => setRolesFor(null)} />
       <AssignDialog target={assignFor} onClose={() => setAssignFor(null)} />
       <DrillDialog target={drillFor} onClose={() => setDrillFor(null)} />

@@ -7496,6 +7496,51 @@
           "issuedTo": {
             "type": "string",
             "maxLength": 120
+          },
+          "spendCapUsd": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Dollar cap. Each call reserves its worst-case cost before it is forwarded and is settled from the provider's token usage afterwards; settled spend plus calls in flight never pass the cap (429 SPEND_CAP_EXCEEDED)."
+          },
+          "costPerRequestUsd": {
+            "type": "number",
+            "minimum": 0,
+            "description": "A fixed price per request instead of token metering, for APIs that don't report usage."
+          },
+          "maxCostPerCallUsd": {
+            "type": "number",
+            "minimum": 0.0001,
+            "description": "The most one call may cost (default $1, or the cap if lower). Calls whose worst case is higher answer 429 PROXY_CALL_COST_LIMIT; calls without max_tokens or with an unpriced model reserve and pay this amount."
+          },
+          "modelPrices": {
+            "type": "array",
+            "maxItems": 50,
+            "description": "Add or replace model prices (USD per 1M tokens).",
+            "items": {
+              "type": "object",
+              "required": [
+                "model",
+                "inputPerMTokUsd",
+                "outputPerMTokUsd"
+              ],
+              "properties": {
+                "model": {
+                  "type": "string"
+                },
+                "inputPerMTokUsd": {
+                  "type": "number"
+                },
+                "outputPerMTokUsd": {
+                  "type": "number"
+                },
+                "cachedInputPerMTokUsd": {
+                  "type": "number"
+                },
+                "cacheWritePerMTokUsd": {
+                  "type": "number"
+                }
+              }
+            }
           }
         },
         "required": [

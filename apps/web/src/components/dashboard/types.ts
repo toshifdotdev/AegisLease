@@ -214,15 +214,21 @@ export interface AgentUsageReport {
     name: string;
     totalUsed: number;
     totalRemaining: number;
+    totalSpentUsd?: number;
     activeLeases: number;
     leases?: Array<{
       leaseId: string;
       usedRequests: number | null;
       remainingRequests: number | null;
       maxRequests: number | null;
-      /** Estimated: requests used × the price per request set at issue. */
+      /** Settled cost: the provider's token usage, or the fixed price per request. */
       spentUsd?: number | null;
+      /** Held for calls still in flight. */
+      reservedUsd?: number | null;
       spendCapUsd?: number | null;
+      meter?: "tokens" | "requests" | null;
+      inputTokens?: number | null;
+      outputTokens?: number | null;
       expiresAt: string;
     }>;
   }>;

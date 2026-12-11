@@ -1,0 +1,159 @@
+import http from "node:http";
+import crypto from "node:crypto";
+import request from "supertest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { createApp } from "../src/app";
+import { prisma } from "../src/config/prisma";
+import { redis } from "../src/config/redis";
+import { leaseReaperQueue } from "../src/modules/reaper/reaper.queue";
+import { approveFixtureHttpDestination } from "./fixtures/http-egress";
+
+const app = createApp();
+
+/**
+ * A stand-in LLM provider. The request body steers it: `x_usage` is echoed as
+ * token usage, `x_status` sets the status, `x_delay` delays the answer.
+ * /v1/messages with stream:true answers as an Anthropic stream.
+ */
+const seen: Array<Record<string, unknown>> = [];
+let upstreamCalls = 0;
+const upstream = http.createServer((req, res) => {
+  const chunks: Buffer[] = [];
+  req.on("data", (c: Buffer) => chunks.push(c));
+  req.on("end", () => {
+    upstreamCalls++;
+    const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown> : {};
+    seen.push(body);
+    const answer = () => {
+      if (req.url?.startsWith("/v1/messages") && body.stream) {
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        res.write(`event: message_start\ndata: ${JSON.stringify({ type: "message_start", message: { type: "message", model: body.model, usage: { input_tokens: 2000, output_tokens: 1 } } })}\n\n`);
+        res.write(`event: content_block_delta\ndata: {"type":"content_block_delta","delta":{"text":"hi"}}\n\n`);
+        res.write(`event: message_delta\ndata: ${JSON.stringify({ type: "message_delta", usage: { output_tokens: 800 } })}\n\n`);
+        res.end("event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n");
+        return;
+      }
+      res.writeHead(Number(body.x_status ?? 200), { "content-type": "application/json" });
+      res.end(JSON.stringify(body.x_usage ? { model: body.model, usage: body.x_usage } : { model: body.model, ok: true }));
+    };
+    setTimeout(answer, Number(body.x_delay ?? 0));
+  });
+});
+
+describe("Spend caps metered on real token usage", () => {
+  const s = crypto.randomBytes(4).toString("hex");
+  let token = "";
+  let orgId = "";
+  let projectId = "";
+  let upstreamUrl = "";
+
+  beforeAll(async () => {
+    await new Promise<void>((resolve) => upstream.listen(0, "127.0.0.1", () => resolve()));
+    upstreamUrl = `http://127.0.0.1:${(upstream.address() as { port: number }).port}`;
+    const reg = await request(app).post("/api/auth/register").send({
+      email: `spend-${s}@aegislease.dev`, password: "SpendOwnerPass77!", name: "Spend Owner", organizationName: `SpendOrg-${s}`,
+    }).expect(201);
+    token = reg.body.accessToken;
+    orgId = reg.body.organization.id;
+    await prisma.organization.update({ where: { id: orgId }, data: { planTier: "SHIELD" } });
+    projectId = (await request(app).post("/api/projects").set("Authorization", `Bearer ${token}`)
+      .send({ organizationId: orgId, name: `spend-${s}` }).expect(201)).body.id;
+    await request(app).post("/api/secrets").set("Authorization", `Bearer ${token}`)
+      .send({ projectId, environment: "dev", key: "LLM_KEY", value: "sk-test-spend" }).expect(201);
+    approveFixtureHttpDestination(projectId, upstreamUrl, { kind: "proxy", environment: "dev" });
+  });
+
+  afterAll(async () => {
+    vi.unstubAllEnvs();
+    await new Promise<void>((resolve) => upstream.close(() => resolve()));
+    await prisma.organization.deleteMany({ where: { id: orgId } }).catch(() => undefined);
+    await leaseReaperQueue.close();
+    await redis.quit();
+    await prisma.$disconnect();
+  });
+
+  const issue = async (extra: Record<string, unknown>) => {
+    const res = await request(app).post("/api/leases/scoped-proxy").set("Authorization", `Bearer ${token}`)
+      .send({ projectId, environment: "dev", secretKey: "LLM_KEY", upstreamBaseUrl: upstreamUrl, maxRequests: 100, ttlSeconds: 600, ...extra })
+      .expect(201);
+    return { proxyToken: res.body.proxy.proxyToken as string, leaseId: res.body.lease.id as string, spend: res.body.proxy.spend };
+  };
+  const call = (proxyToken: string, path: string, body: Record<string, unknown>) =>
+    request(app).post(`/api/proxy${path}`).set("X-Aegis-Proxy-Token", proxyToken).send(body);
+  const usage = async (leaseId: string) =>
+    (await request(app).get(`/api/leases/${leaseId}/usage`).set("Authorization", `Bearer ${token}`).expect(200)).body;
+
+  it("charges what the provider reports, priced by model", async () => {
+    const lease = await issue({ spendCapUsd: 5 });
+    expect(lease.spend).toMatchObject({ meter: "tokens", spendCapUsd: 5, maxCostPerCallUsd: 1 });
+    const res = await call(lease.proxyToken, "/v1/chat/completions", {
+      model: "gpt-4o-mini", max_tokens: 500, messages: [{ role: "user", content: "hi" }],
+      x_usage: { prompt_tokens: 1000, completion_tokens: 500 },
+    }).expect(200);
+    expect(Number(res.headers["x-aegis-spend-remaining-usd"])).toBeGreaterThan(4.99);
+    // 1000 × $0.15/M + 500 × $0.60/M = $0.00045
+    const u = await usage(lease.leaseId);
+    expect(u).toMatchObject({ meter: "tokens", inputTokens: 1000, outputTokens: 500, reservedUsd: 0, unmeteredCalls: 0 });
+    expect(u.spentUsd).toBeCloseTo(0.00045, 8);
+  });
+
+  it("can't be passed by calls running at the same time", async () => {
+    // Each call may cost about $0.0042 (400 output tokens of gpt-4o plus its bytes); the cap fits two.
+    const lease = await issue({ spendCapUsd: 0.01 });
+    const body = { model: "gpt-4o", max_tokens: 400, x_delay: 300, x_usage: { prompt_tokens: 10, completion_tokens: 10 } };
+    const results = await Promise.all(Array.from({ length: 5 }, () => call(lease.proxyToken, "/v1/chat/completions", body)));
+    const statuses = results.map((r) => r.status).sort();
+    expect(statuses).toEqual([200, 200, 429, 429, 429]);
+    expect(results.filter((r) => r.status === 429).every((r) => r.body.error === "SPEND_CAP_EXCEEDED")).toBe(true);
+    // Once settled, the real cost is tiny and the cap has room again.
+    const u = await usage(lease.leaseId);
+    expect(u.reservedUsd).toBe(0);
+    expect(u.spentUsd).toBeCloseTo(2 * (10 * 2.5 + 10 * 10) / 1_000_000, 8);
+    await call(lease.proxyToken, "/v1/chat/completions", { ...body, x_delay: 0 }).expect(200);
+  });
+
+  it("refuses a call that could cost more than the per-call limit, before it goes upstream", async () => {
+    const lease = await issue({ spendCapUsd: 50, maxCostPerCallUsd: 0.5 });
+    const before = upstreamCalls;
+    const res = await call(lease.proxyToken, "/v1/chat/completions", { model: "gpt-4o", max_tokens: 100_000 }).expect(429);
+    expect(res.body.error).toBe("PROXY_CALL_COST_LIMIT");
+    expect(res.body.message).toMatch(/up to \$1\.0\d.*per-call limit of \$0\.50/);
+    expect(upstreamCalls).toBe(before);
+  });
+
+  it("charges the per-call limit when the cost can't be read, and nothing for a refused call", async () => {
+    const lease = await issue({ spendCapUsd: 2, maxCostPerCallUsd: 0.25 });
+    await call(lease.proxyToken, "/v1/chat/completions", { model: "gpt-4o" }).expect(200);
+    let u = await usage(lease.leaseId);
+    expect(u.spentUsd).toBeCloseTo(0.25, 8);
+    expect(u.unmeteredCalls).toBe(1);
+
+    await call(lease.proxyToken, "/v1/chat/completions", { model: "gpt-4o", max_tokens: 10, x_status: 500 }).expect(500);
+    u = await usage(lease.leaseId);
+    expect(u.spentUsd).toBeCloseTo(0.25, 8);
+    expect(u.reservedUsd).toBe(0);
+  });
+
+  it("meters streams: Anthropic usage events, and OpenAI streams get their usage chunk", async () => {
+    const lease = await issue({ spendCapUsd: 5 });
+    const streamed = await call(lease.proxyToken, "/v1/messages", { model: "claude-sonnet-4-5", max_tokens: 1000, stream: true }).expect(200);
+    expect(streamed.text).toContain("message_stop");
+    const u = await usage(lease.leaseId);
+    // 2000 × $3/M + 800 × $15/M = $0.018
+    expect(u).toMatchObject({ inputTokens: 2000, outputTokens: 800, reservedUsd: 0 });
+    expect(u.spentUsd).toBeCloseTo(0.018, 8);
+
+    await call(lease.proxyToken, "/v1/chat/completions", { model: "gpt-4o", max_tokens: 10, stream: true, x_usage: { prompt_tokens: 1, completion_tokens: 1 } });
+    expect(seen[seen.length - 1]).toMatchObject({ stream: true, stream_options: { include_usage: true } });
+  });
+
+  it("keeps the fixed price per request for APIs without token usage", async () => {
+    const lease = await issue({ spendCapUsd: 0.025, costPerRequestUsd: 0.01 });
+    expect(lease.spend.meter).toBe("requests");
+    await call(lease.proxyToken, "/v1/search", { q: "a" }).expect(200);
+    await call(lease.proxyToken, "/v1/search", { q: "b" }).expect(200);
+    const blocked = await call(lease.proxyToken, "/v1/search", { q: "c" }).expect(429);
+    expect(blocked.body.error).toBe("SPEND_CAP_EXCEEDED");
+    expect((await usage(lease.leaseId)).spentUsd).toBeCloseTo(0.02, 8);
+  });
+});

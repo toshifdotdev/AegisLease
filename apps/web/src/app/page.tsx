@@ -40,7 +40,7 @@ const HERO_COMMANDS = [
     id: "proxy",
     label: "Agent API Proxy",
     cmd: "curl -H 'X-Aegis-Proxy-Token: lse_pxy_9k2m' https://api.aegislease.dev/api/proxy/v1/chat/completions",
-    note: "Enforces RPM, a total request quota and an optional estimated spend limit in one Redis Lua call, while real API keys stay in the vault.",
+    note: "Enforces RPM, a total request quota and a spend cap metered on real token usage in one Redis Lua call, while real API keys stay in the vault.",
   },
   {
     id: "burn",

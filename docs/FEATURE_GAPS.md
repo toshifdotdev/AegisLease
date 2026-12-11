@@ -31,12 +31,20 @@ December 2026. A working list to pick from, drawn from [MARKET_RESEARCH.md](MARK
 - Optional safeguard: pause new leases on that database while its last drill failed (409 `DRILL_FAILED`). Running leases aren't touched.
 - `AEGIS_REVOCATION_DRILLS=off` stops every scheduled drill on a server.
 
+## Spend caps on real token usage (I4 + G3), as built
+
+- Each proxy call reserves its worst case before it goes upstream (request bytes as input tokens plus `max_tokens`, at the model's price) in the same Lua script that checks revocation, method, path and rate. Afterwards it is settled from the provider's reported usage. Settled spend plus calls in flight can never pass the cap, even when many calls run at once.
+- Reads OpenAI Chat Completions and Responses and Anthropic Messages, buffered or streamed. OpenAI streams are asked for their usage chunk.
+- A per-call limit (default $1, or the cap if lower) refuses calls that could cost more. Calls whose cost can't be read pay their whole hold, so the cap stays a hard limit; refused calls pay nothing.
+- Built-in prices for common OpenAI and Anthropic models (dated December 2026); each lease can add or replace prices. A fixed price per request remains for APIs without token usage.
+- Known gap: a call that sets no `max_tokens` holds the per-call amount; if it costs more, that overshoot is recorded and the next call is refused.
+
 ## What competitors have that we don't
 
 | # | Feature | Who has it | Value | Size | Status |
 |---|---|---|---|---|---|
 | G1 | **Reach a database inside a private network.** A small connector inside the customer's network that dials out, so no database is exposed to the internet | Infisical, Teleport, Tailscale PAM, Akeyless, Hoop | High for hosted customers; most production databases sit in a VPC | L | ⏳ Needed before self-serve hosted sign-up |
-| G3 | **Spend caps from real token usage.** Read each LLM response's `usage` and charge its actual cost, instead of a fixed price per request | LiteLLM, Portkey | Medium–high while "spend cap" is in the marketing | M | ⏳ Pairs with I4 below |
+| G3 | **Spend caps from real token usage.** Read each LLM response's `usage` and charge its actual cost, instead of a fixed price per request | LiteLLM, Portkey | Medium–high while "spend cap" is in the marketing | M | ✅ Built with I4 |
 | G5 | **Approve from Slack or Teams**, with the same "for less time" option as the console | StrongDM, Tailscale PAM | Medium; reviewers live in chat | S for an approve link in a webhook, M for a real Slack app | ⏳ |
 | G6 | **Session recording**: what was run during a person's access | Infisical, StrongDM, Teleport, Hoop (paid tiers) | Medium for teams with audit duties | L (needs a wire proxy) | ✋ Use I3 instead for now |
 | G7 | **More databases**: MySQL, MongoDB, and a Neon branch per lease | Vault, Infisical, Akeyless | Driven by lost deals; demand so far is small | M per engine | ⏳ |
@@ -54,7 +62,7 @@ December 2026. A working list to pick from, drawn from [MARKET_RESEARCH.md](MARK
 |---|---|---|---|---|---|
 | I2 | **Revocation receipts.** A signed record per lease that the database confirmed the login and its sessions are gone, plus an alert when that can't be confirmed | Credentials expire but sessions keep working; failed revocations stay failed and nobody hears (Vault issues #10681, #8602, #21558) | High; it turns our one unique claim into something a customer can hand an auditor | S–M | ✅ Built (see below) |
 | I5 | **Scheduled revocation drill per database.** Issue a lease, connect, revoke, confirm the session ended, and record pass or fail on the database | Revocation fails on a specific database (a lost privilege, RDS without a true superuser) and people find out during an incident | High; catches broken revocation before it matters | S–M | ✅ Built (see below) |
-| I4 | **Spend caps that can't be exceeded.** Reserve the maximum before each LLM call, refund the difference after | LiteLLM has at least seven 2025–2026 reports of budgets recorded but not enforced | Medium–high for agent fleets | M | ⏳ |
+| I4 | **Spend caps that can't be exceeded.** Reserve the maximum before each LLM call, refund the difference after | LiteLLM has at least seven 2025–2026 reports of budgets recorded but not enforced | Medium–high for agent fleets | M | ✅ Built (see below) |
 | I7 | **Scrub the real key from proxy responses**, and block token-issuing paths per upstream | An upstream can echo the injected secret back, so the agent sees it anyway | Medium; closes a real hole in "the agent never sees the key" | S buffered, M streaming | ⏳ |
 | I3 | **Tie each SQL statement to a lease without a proxy** by turning on statement logging for the lease's role | Buyers want to know what was done, without deploying a gateway | Medium | S to set, M to pull logs | ⏳ Check what RDS, Neon and Supabase allow first |
 | — | **"Expiring soon" notice you can act on**, and a 24-hour access strip per database | People are cut off mid-task, and nobody can see who had access when | Medium | S–M | ⏳ Phase 5 of the console plan |
@@ -65,6 +73,6 @@ December 2026. A working list to pick from, drawn from [MARKET_RESEARCH.md](MARK
 
 1. ✅ **I2 revocation receipts.**
 2. ✅ **I5 revocation drill.**
-3. **I4 + G3 real spend caps**, or rename the feature everywhere if they wait.
+3. ✅ **I4 + G3 real spend caps.**
 4. **G1 private-network connector**, before opening hosted sign-up to companies with private databases.
 5. Small items in any order: named approvers, MCP read-only mode, proxy denial logging, I7.

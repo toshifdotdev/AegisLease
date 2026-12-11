@@ -1272,9 +1272,17 @@ export async function getLeaseUsage(principal: AuthenticatedPrincipal, leaseId: 
     usedRequests: usage?.usedRequests ?? null,
     remainingRequests: usage?.remainingRequests ?? null,
     maxRequests: usage?.maxRequests ?? null,
+    meter: usage?.meter ?? null,
     costPerRequestUsd: usage?.costPerRequestUsd ?? null,
     spendCapUsd: usage?.spendCapUsd ?? null,
+    maxCostPerCallUsd: usage?.maxCostPerCallUsd ?? null,
+    // Settled cost of finished calls, from the provider's token usage.
     spentUsd: usage?.spentUsd ?? null,
+    // Held for calls still in flight.
+    reservedUsd: usage?.reservedUsd ?? null,
+    inputTokens: usage?.inputTokens ?? null,
+    outputTokens: usage?.outputTokens ?? null,
+    unmeteredCalls: usage?.unmeteredCalls ?? null,
   };
 }
 
@@ -1315,15 +1323,20 @@ export async function getProjectAgentUsage(
       name: string;
       totalUsed: number;
       totalRemaining: number;
+      totalSpentUsd: number;
       activeLeases: number;
       leases: Array<{
         leaseId: string;
         usedRequests: number | null;
         remainingRequests: number | null;
         maxRequests: number | null;
-        /** Estimated: requests used × the price per request set at issue. */
+        /** Settled cost: provider token usage, or the fixed price per request. */
         spentUsd: number | null;
+        reservedUsd: number | null;
         spendCapUsd: number | null;
+        meter: "tokens" | "requests" | null;
+        inputTokens: number | null;
+        outputTokens: number | null;
         expiresAt: Date;
       }>;
     }
@@ -1342,6 +1355,7 @@ export async function getProjectAgentUsage(
       name: displayName,
       totalUsed: 0,
       totalRemaining: 0,
+      totalSpentUsd: 0,
       activeLeases: 0,
       leases: [],
     };
@@ -1351,19 +1365,24 @@ export async function getProjectAgentUsage(
       remainingRequests: usage?.remainingRequests ?? null,
       maxRequests: usage?.maxRequests ?? null,
       spentUsd: usage?.spentUsd ?? null,
+      reservedUsd: usage?.reservedUsd ?? null,
       spendCapUsd: usage?.spendCapUsd ?? null,
+      meter: usage?.meter ?? null,
+      inputTokens: usage?.inputTokens ?? null,
+      outputTokens: usage?.outputTokens ?? null,
       expiresAt: lease.expiresAt,
     });
     if (usage) {
       agent.totalUsed += usage.usedRequests;
       agent.totalRemaining += usage.remainingRequests;
+      agent.totalSpentUsd += usage.spentUsd;
     }
     agent.activeLeases += 1;
     agents.set(groupKey, agent);
   }
 
   return {
-    agents: [...agents.values()].sort((a, b) => b.totalUsed - a.totalUsed),
+    agents: [...agents.values()].sort((a, b) => b.totalSpentUsd - a.totalSpentUsd || b.totalUsed - a.totalUsed),
     generatedAt: new Date().toISOString(),
   };
 }

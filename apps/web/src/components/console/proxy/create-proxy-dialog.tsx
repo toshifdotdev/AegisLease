@@ -31,8 +31,10 @@ export function CreateProxyDialog({ open, onClose, agents }: { open: boolean; on
   const [rpm, setRpm] = useState("60");
   const [length, setLength] = useState(3600);
   const [agentId, setAgentId] = useState("");
+  const [meter, setMeter] = useState<"tokens" | "requests">("tokens");
   const [price, setPrice] = useState("");
   const [cap, setCap] = useState("");
+  const [perCall, setPerCall] = useState("");
   const [heartbeat, setHeartbeat] = useState(false);
   const [busy, setBusy] = useState(false);
   const [issued, setIssued] = useState<ShownCredential | null>(null);
@@ -69,7 +71,8 @@ export function CreateProxyDialog({ open, onClose, agents }: { open: boolean; on
           ...(Number(rpm) > 0 && { maxRequestsPerMinute: Number(rpm) }),
           ttlSeconds: Math.min(length, maxLength),
           ...(agentId && { agentId }),
-          ...(Number(price) > 0 && { costPerRequestUsd: Number(price) }),
+          ...(meter === "requests" && Number(price) > 0 && { costPerRequestUsd: Number(price) }),
+          ...(meter === "tokens" && Number(perCall) > 0 && { maxCostPerCallUsd: Number(perCall) }),
           ...(Number(cap) > 0 && { spendCapUsd: Number(cap) }),
           ...(heartbeat && { heartbeatIntervalSeconds: 60 }),
         }),
@@ -164,13 +167,22 @@ export function CreateProxyDialog({ open, onClose, agents }: { open: boolean; on
                   </div>
 
                   <details className="group rounded-lg border border-console-line-strong px-3 py-2">
-                    <summary className="cursor-pointer select-none text-console-ink-2">Estimated spend limit and heartbeat</summary>
+                    <summary className="cursor-pointer select-none text-console-ink-2">Spend cap and heartbeat</summary>
                     <div className="mt-3 space-y-3">
+                      <Segmented label="Count spend by" size="sm" value={meter} onChange={setMeter} options={[
+                        { id: "tokens", label: "Tokens used" }, { id: "requests", label: "Fixed price per request" },
+                      ]} />
                       <div className="grid gap-4 sm:grid-cols-2">
-                        <label className="block">Price per request ($)<input inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="0.02" className={`mt-1.5 ${fieldClass} tabular-nums`} /></label>
                         <label className="block">Stop at ($)<input inputMode="decimal" value={cap} onChange={(e) => setCap(e.target.value)} placeholder="5.00" className={`mt-1.5 ${fieldClass} tabular-nums`} /></label>
+                        {meter === "tokens"
+                          ? <label className="block">Most one call may cost ($)<input inputMode="decimal" value={perCall} onChange={(e) => setPerCall(e.target.value)} placeholder="1.00" className={`mt-1.5 ${fieldClass} tabular-nums`} /></label>
+                          : <label className="block">Price per request ($)<input inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="0.02" className={`mt-1.5 ${fieldClass} tabular-nums`} /></label>}
                       </div>
-                      <p className="text-xs text-console-ink-3">An estimate: requests so far × your price. AegisLease doesn't read token usage from the API's answers, so a long completion and a short one count the same.</p>
+                      <p className="text-xs leading-relaxed text-console-ink-3">
+                        {meter === "tokens"
+                          ? "Each call holds the most it could cost (its prompt plus max_tokens) before it's sent, then pays what OpenAI or Anthropic report it used. Calls running at once can't pass the cap together. A call that sets no max_tokens, or uses a model AegisLease has no price for, holds and pays the per-call amount."
+                          : "Every request counts the same price, for APIs that don't report token usage."}
+                      </p>
                       <label className="flex cursor-pointer items-start gap-3">
                         <input type="checkbox" checked={heartbeat} onChange={(e) => setHeartbeat(e.target.checked)} className="mt-0.5 h-4 w-4 accent-[var(--al-accent)]" />
                         <span><span className="block text-console-ink">End early if the agent goes quiet</span><span className="block text-xs text-console-ink-3">The agent sends a heartbeat every minute; three missed beats revoke the token. The AegisLease MCP server does this for you.</span></span>

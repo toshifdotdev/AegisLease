@@ -119,7 +119,7 @@ export function LeasesPage() {
           </div>
         </section>
       ) : (
-        <section role="tabpanel" aria-label="Databases" className="overflow-hidden console-card">
+        <section role="tabpanel" aria-label="Databases">
           <DatabasesTable targets={targets} leases={all} onIssue={(id) => setIssueFor(id)} />
         </section>
       )}

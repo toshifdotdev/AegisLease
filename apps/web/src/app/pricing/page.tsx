@@ -196,7 +196,7 @@ const FAQS = [
   },
   {
     q: "How do AI proxy limits work without inspecting prompt contents?",
-    a: "Each scoped proxy lease carries a request quota, an optional per-minute rate and an optional estimated spend limit (requests × the price per call you set). One Redis Lua script checks all of them atomically before forwarding a call and answers 429 once a limit is reached, which stops runaway agent loops. The spend figure is an estimate, not billed token usage.",
+    a: "Each scoped proxy lease carries a request quota, an optional per-minute rate and an optional spend cap in dollars. Before a call is forwarded, one Redis Lua script checks them all and holds the most the call could cost; afterwards the call pays what the provider's token usage says it cost. Calls running at the same time can't pass the cap together, which stops runaway agent loops. AegisLease reads only the usage numbers, never the prompt or the answer.",
   },
 ];
 

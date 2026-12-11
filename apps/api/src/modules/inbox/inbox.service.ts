@@ -128,7 +128,7 @@ export async function getProjectInbox(principal: AuthenticatedPrincipal, project
   for (const { l, u } of usages) {
     if (!u) continue;
     const requestRatio = u.maxRequests ? 1 - u.remainingRequests / u.maxRequests : 0;
-    const spendRatio = u.spendCapUsd > 0 ? u.spentUsd / u.spendCapUsd : 0;
+    const spendRatio = u.spendCapUsd > 0 ? (u.spentUsd + u.reservedUsd) / u.spendCapUsd : 0;
     if (requestRatio < PROXY_WARN_RATIO && spendRatio < PROXY_WARN_RATIO) continue;
     items.push({ id: `proxy:${l.id}`, kind: "proxy_limit", severity: "warning", at: null,
       lease: { id: l.id, issuedTo: l.agentIdentity ? `agent:${l.agentIdentity.name}` : l.issuedTo, expiresAt: iso(l.expiresAt) },

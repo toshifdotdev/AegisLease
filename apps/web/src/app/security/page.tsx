@@ -42,7 +42,7 @@ DROP ROLE IF EXISTS lease_8f2a91c04d12;`,
   {
     icon: Cpu,
     title: "3. Atomic Single-Threaded Redis Lua AI Firewall",
-    body: "Autonomous agents and contractors receive short-lived lse_pxy_ handles rather than raw upstream API keys. Every inbound proxy call executes a single atomic Redis Lua script that validates Kill-Switch revocation, millisecond TTL, HTTP verb allowlists, URL path prefixes, sliding-window RPM, the total request quota and an optional estimated spend limit in 0.38ms before streaming SSE tokens.",
+    body: "Autonomous agents and contractors receive short-lived lse_pxy_ handles rather than raw upstream API keys. Every inbound proxy call executes a single atomic Redis Lua script that validates Kill-Switch revocation, millisecond TTL, HTTP verb allowlists, URL path prefixes, sliding-window RPM, the total request quota and a spend cap that holds each call's worst-case cost in 0.38ms before streaming SSE tokens.",
     code: `-- Excerpt of the atomic Redis Lua gate (proxy.service.ts)
 if redis.call("EXISTS", revokedPrefix .. leaseId) == 1 then return { -2, "LEASE_REVOKED" } end
 if (usedSoFar + 1) * costMicro > capMicro then return { -8, "SPEND_CAP_EXCEEDED" } end

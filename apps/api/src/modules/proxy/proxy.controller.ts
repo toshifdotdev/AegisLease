@@ -70,14 +70,20 @@ export async function handleProxyForward(req: Request, res: Response) {
   if (forwarded.bodyStream) {
     res.status(forwarded.status);
     const reader = forwarded.bodyStream.getReader();
+    let finished = false;
+    // A client that disconnects mid-stream cancels the upstream read, which settles its spend.
+    res.on("close", () => { if (!finished) void reader.cancel().catch(() => undefined); });
     try {
       for (;;) {
         const { done, value } = await reader.read();
         if (done) break;
         res.write(value);
       }
+      finished = true;
       res.end();
     } catch {
+      finished = true;
+      await reader.cancel().catch(() => undefined);
       res.end();
     }
     return;

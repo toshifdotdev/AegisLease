@@ -612,10 +612,25 @@ export const CreateScopedProxyLeaseSchema = z.object({
   // Dead-Man's Switch for agents: the lease (and its proxy token) is reaped
   // when no heartbeat arrives for 3 consecutive intervals.
   heartbeatIntervalSeconds: z.number().int().min(5).max(3600).optional(),
-  // Currency spend cap: once estimatedSpendUsd exceeds spendCapUsd the
-  // firewall answers 429 SPEND_CAP_EXCEEDED.
-  costPerRequestUsd: z.number().min(0).max(1000).optional(),
+  // Spend cap in USD. Each call reserves the most it can cost before it goes
+  // upstream and is settled from the provider's token usage afterwards, so
+  // concurrent calls can't jointly pass the cap. 429 SPEND_CAP_EXCEEDED.
   spendCapUsd: z.number().min(0).max(1000000).optional(),
+  // A fixed price per request instead of token metering, for APIs that don't
+  // report token usage (search, embeddings billed per call, and so on).
+  costPerRequestUsd: z.number().min(0).max(1000).optional(),
+  // The most one call may cost. Calls whose worst case is higher are refused
+  // (429 PROXY_CALL_COST_LIMIT); calls without an output limit or with an
+  // unpriced model reserve this amount. Defaults to $1, or the cap if lower.
+  maxCostPerCallUsd: z.number().min(0.0001).max(10000).optional(),
+  // Prices for models the built-in table doesn't list, or to replace its price.
+  modelPrices: z.array(z.object({
+    model: z.string().trim().min(1).max(120),
+    inputPerMTokUsd: z.number().min(0).max(10000),
+    outputPerMTokUsd: z.number().min(0).max(10000),
+    cachedInputPerMTokUsd: z.number().min(0).max(10000).optional(),
+    cacheWritePerMTokUsd: z.number().min(0).max(10000).optional(),
+  })).max(50).optional(),
   // Register the lease against a named agent identity (agent registry).
   agentId: z.string().uuid().optional(),
 });

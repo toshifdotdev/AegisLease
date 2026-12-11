@@ -113,6 +113,27 @@ function Meter({ used, max, label }: { used: number; max: number; label: string 
   );
 }
 
+const tokensText = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
+
+/** Settled spend, plus what calls in flight are holding, against the cap. */
+function SpendMeter({ u, cap }: { u: LeaseUsage; cap: number }) {
+  const spent = u.spentUsd ?? 0;
+  const held = u.reservedUsd ?? 0;
+  const ratio = Math.min(1, (spent + held) / cap);
+  const hot = ratio >= 0.9;
+  const tokens = (u.inputTokens ?? 0) + (u.outputTokens ?? 0);
+  return (
+    <div className="min-w-[140px]" title={u.meter === "requests" ? "Fixed price per request" : `Metered from the provider's token usage${held ? `; $${held.toFixed(4)} held for calls in flight` : ""}`}>
+      <div className={`tabular-nums ${hot ? "text-brand-amber" : "text-console-ink"}`}>${spent.toFixed(2)} of ${cap.toFixed(2)}</div>
+      <div className="relative mt-1.5 h-1 overflow-hidden rounded-full bg-white/[0.06]" aria-hidden>
+        <div className="absolute inset-y-0 left-0 rounded-full bg-white/15 transition-[width] duration-500" style={{ width: `${ratio * 100}%` }} />
+        <div className={`console-grow-x absolute inset-y-0 left-0 rounded-full ${hot ? "bg-brand-amber" : "bg-[linear-gradient(90deg,var(--al-teal),var(--al-blue))]"}`} style={{ width: `${Math.max((spent / cap) * 100, 1.5)}%` }} />
+      </div>
+      <div className="mt-1 text-[11px] tabular-nums text-console-ink-3">{u.meter === "requests" ? "per request" : tokens ? `${tokensText(tokens)} tokens` : "tokens metered"}</div>
+    </div>
+  );
+}
+
 function TokenTable({ tokens, usage, now }: { tokens: LeaseRecord[]; usage: Map<string, LeaseUsage>; now: number }) {
   const { notify, activeProject } = useConsole();
   const queryClient = useQueryClient();
@@ -136,7 +157,7 @@ function TokenTable({ tokens, usage, now }: { tokens: LeaseRecord[]; usage: Map<
           <tr className="border-b border-console-line">
             <th scope="col" className={th}>Held by</th>
             <th scope="col" className={th}>Requests</th>
-            <th scope="col" className={`${th} hidden md:table-cell`}>Estimated spend</th>
+            <th scope="col" className={`${th} hidden md:table-cell`}>Spend</th>
             <th scope="col" className={th}>Time left</th>
             <th scope="col" className={`${th} w-px`}><span className="sr-only">Actions</span></th>
           </tr>
@@ -151,8 +172,8 @@ function TokenTable({ tokens, usage, now }: { tokens: LeaseRecord[]; usage: Map<
                   {u?.maxRequests ? <Meter used={u.usedRequests ?? 0} max={u.maxRequests} label={`${u.usedRequests ?? 0} of ${u.maxRequests}`} /> : <span className="text-console-ink-3">—</span>}
                 </td>
                 <td className={`${td} hidden md:table-cell`}>
-                  {u?.spendCapUsd ? <Meter used={u.spentUsd ?? 0} max={u.spendCapUsd} label={`$${(u.spentUsd ?? 0).toFixed(2)} of $${u.spendCapUsd.toFixed(2)}`} />
-                    : <span className="text-console-ink-3">No limit set</span>}
+                  {u?.spendCapUsd ? <SpendMeter u={u} cap={u.spendCapUsd} />
+                    : <span className="text-console-ink-3">{u?.spentUsd ? `$${u.spentUsd.toFixed(2)} · no cap` : "No cap set"}</span>}
                 </td>
                 <td className={`${td} tabular-nums text-console-ink-2`}>{formatDuration(secondsLeft(l, now))}</td>
                 <td className={`${td} whitespace-nowrap text-right`}>

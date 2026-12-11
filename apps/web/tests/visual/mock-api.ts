@@ -102,7 +102,7 @@ const agentUsage = {
   generatedAt: NOW.toISOString(),
   agents: [{
     agentId: "agt_support", name: "support-triage", totalUsed: 186, totalRemaining: 14, activeLeases: 1,
-    leases: [{ leaseId: "lse_pxy771", usedRequests: 186, remainingRequests: 14, maxRequests: 200, spentUsd: 3.72, spendCapUsd: 5, expiresAt: at(2140) }],
+    leases: [{ leaseId: "lse_pxy771", usedRequests: 186, remainingRequests: 14, maxRequests: 200, spentUsd: 3.72, reservedUsd: 0.04, spendCapUsd: 5, meter: "tokens", inputTokens: 412000, outputTokens: 96000, expiresAt: at(2140) }],
   }],
 };
 
