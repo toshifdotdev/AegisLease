@@ -58,6 +58,8 @@ I7 review follow-up. The reviewer confirmed [CI run 48789061769](https://github.
 - **Review.** The CI-only cases in `apps/api/test/emergency-approvers.test.ts` cover authorization, two distinct approvals, exclusion of the requester, no lease on the first vote, audit, denial, the shorter duration, other environments, and simultaneous reviews.
 - **Local verification.** The shared build, Prisma client generation, workspace typechecks, 30 service-free tests and production console build passed. The schema diff from `b780a54` matched the migration. All 51 mocked browser regression checks and both temporary viewport checks passed. The settings dialog, request table and Inbox previews are in `design-previews/two-approvers/` at 1440×900 and 390×844. Screenshot baselines are unchanged.
 
+- **Review follow-up.** A first approval now counts only while its reviewer is still an active admin or owner and, when people are named, still on the list. Otherwise `jit.service.ts` clears it and the current approval becomes the first one; the audit entry carries `replacedFirstApproverId`. Saving the policy returns 400 `TOO_FEW_EMERGENCY_APPROVERS` when two approvals are on but fewer than two people could give them (one named approver, or an empty list in a workspace with a single admin or owner), because production requests could never be approved. The dialog shows the same rule before saving.
+
 ## Batch A feature 7 — Access request review links
 
 The reviewer reported feature 6 green in [CI run 48818826430](https://github.com/toshifdotdev/AegisLease/actions/runs/48818826430). Follow-up `0e5734e` revalidates first voters and rejects configurations with fewer than two eligible people.
@@ -84,4 +86,9 @@ The reviewer reported feature 6 green in [CI run 48818826430](https://github.com
 
 - Capped tokens display an estimated UTC cap time from recent settled spend samples in the existing usage polling. It starts after a sufficient observation window and clears on stale data, a counter reset, insufficient spend, or a projected cap after the token expires. Samples are local to the open console. The proxy's enforced budget is independent of the estimate.
 - The forecast appears by Spend on desktop and below the token holder on phones. No API changes. Preview folder `design-previews/spend-forecast/`.
-- **Review follow-up.** A first approval now counts only while its reviewer is still an active admin or owner and, when people are named, still on the list. Otherwise `jit.service.ts` clears it and the current approval becomes the first one; the audit entry carries `replacedFirstApproverId`. Saving the policy returns 400 `TOO_FEW_EMERGENCY_APPROVERS` when two approvals are on but fewer than two people could give them (one named approver, or an empty list in a workspace with a single admin or owner), because production requests could never be approved. The dialog shows the same rule before saving.
+- Local verification passed workspace typecheck, 52 API unit tests, 4 console unit tests and 58 mocked Playwright checks.
+
+## Phase 5 — Revoke and kill-switch impact
+
+- PostgreSQL and bundle lease revocation and scoped proxy token revocation show the specific grant, holder, environment and consequence before confirmation. Agent revocation identifies the agent and shows the live token count from the current usage report when available. CLI and service tokens already display an impact confirmation.
+- The project kill switch uses the existing dry run for counts and holders and requires a loaded authorized preview before confirmation. A failed preview has a retry control. Copy describes that PostgreSQL cleanup can remain pending. No API changes. Preview folder `design-previews/blast-radius/`.

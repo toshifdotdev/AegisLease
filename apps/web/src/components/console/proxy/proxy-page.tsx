@@ -9,7 +9,9 @@ import { API_BASE_URL, apiFetch } from "@/lib/api";
 import { useServerNow } from "@/lib/server-clock";
 import type { AgentIdentityRecord, AgentUsageReport, LeaseRecord } from "@/components/dashboard/types";
 import { useConsole } from "../console-context";
+import { FormModal } from "../form-modal";
 import { formatDuration, isLive, secondsLeft, timeAgo } from "../leases/lease-model";
+import { RevokeGrantPreview } from "../leases/revoke-grant-preview";
 import { PageHeader } from "../section-page";
 import { sectionHref } from "../sections";
 import { EnvDot, fieldClass, Holder, Segmented, Tag } from "../ui";
@@ -169,6 +171,7 @@ function TokenTable({ tokens, usage, samples, now }: {
   const { notify, activeProject } = useConsole();
   const queryClient = useQueryClient();
   const [confirming, setConfirming] = useState<string | null>(null);
+  const selectedToken = tokens.find((token) => token.id === confirming);
   const revoke = async (l: LeaseRecord) => {
     setConfirming(null);
     try {
@@ -229,20 +232,14 @@ function TokenTable({ tokens, usage, samples, now }: {
                 </td>
                 <td className={`${td} tabular-nums text-console-ink-2`}>{formatDuration(secondsLeft(l, now))}</td>
                 <td className={`${td} whitespace-nowrap text-right`}>
-                  {confirming === l.id ? (
-                    <span className="inline-flex gap-1">
-                      <button type="button" onClick={() => void revoke(l)} className="h-7 rounded-md bg-[var(--al-red)] px-2.5 text-xs font-medium text-white">Confirm revoke</button>
-                      <button type="button" onClick={() => setConfirming(null)} className="h-7 rounded-md px-2 text-xs text-console-ink-3 hover:text-console-ink">Cancel</button>
-                    </span>
-                  ) : (
-                    <button type="button" onClick={() => setConfirming(l.id)} className="h-7 rounded-md px-2.5 text-xs font-medium text-[var(--al-red)] hover:bg-[var(--al-red)]/10">Revoke</button>
-                  )}
+                  <button type="button" onClick={() => setConfirming(l.id)} className="h-7 rounded-md px-2.5 text-xs font-medium text-[var(--al-red)] hover:bg-[var(--al-red)]/10">Revoke</button>
                 </td>
               </tr>
             );
           })}
         </tbody>
       </table>
+      {selectedToken && <RevokeGrantPreview lease={selectedToken} busy={false} onClose={() => setConfirming(null)} onConfirm={() => void revoke(selectedToken)} />}
     </div>
   );
 }
@@ -253,6 +250,9 @@ function AgentsTable({ agents, usage, loading, now }: { agents: AgentIdentityRec
   const [confirming, setConfirming] = useState<string | null>(null);
   const byAgent = new Map((usage?.agents ?? []).filter((a) => a.agentId).map((a) => [a.agentId!, a]));
   const live = agents.filter((a) => !a.revokedAt);
+  const selectedAgent = live.find((agent) => agent.id === confirming);
+  const tokenCount = selectedAgent ? byAgent.get(selectedAgent.id)?.activeLeases : undefined;
+  const countLabel = tokenCount === 1 ? "1 token" : `${tokenCount} tokens`;
 
   const revoke = async (a: AgentIdentityRecord) => {
     setConfirming(null);
@@ -296,16 +296,7 @@ function AgentsTable({ agents, usage, loading, now }: { agents: AgentIdentityRec
                     <td className={`${td} text-right tabular-nums text-console-ink-2`}>{u?.totalUsed ?? 0}</td>
                     <td className={`${td} hidden text-console-ink-3 md:table-cell`}>{timeAgo(a.createdAt, now)}</td>
                     <td className={`${td} whitespace-nowrap text-right`}>
-                      {canManage && (confirming === a.id ? (
-                        <span className="inline-flex items-center gap-1">
-                          <button type="button" onClick={() => void revoke(a)} className="h-7 rounded-md bg-[var(--al-red)] px-2.5 text-xs font-medium text-white">
-                            {u?.activeLeases ? `Revoke agent and ${u.activeLeases} token${u.activeLeases === 1 ? "" : "s"}` : "Confirm revoke"}
-                          </button>
-                          <button type="button" onClick={() => setConfirming(null)} className="h-7 rounded-md px-2 text-xs text-console-ink-3 hover:text-console-ink">Cancel</button>
-                        </span>
-                      ) : (
-                        <button type="button" onClick={() => setConfirming(a.id)} className="h-7 rounded-md px-2.5 text-xs font-medium text-[var(--al-red)] hover:bg-[var(--al-red)]/10">Revoke</button>
-                      ))}
+                      {canManage && <button type="button" onClick={() => setConfirming(a.id)} className="h-7 rounded-md px-2.5 text-xs font-medium text-[var(--al-red)] hover:bg-[var(--al-red)]/10">Revoke</button>}
                     </td>
                   </tr>
                 );
@@ -314,6 +305,17 @@ function AgentsTable({ agents, usage, loading, now }: { agents: AgentIdentityRec
           </table>
         </div>
       )}
+      {selectedAgent && canManage && <FormModal open danger busy={false}
+        title={`Revoke ${selectedAgent.name}?`}
+        description="The agent identity and its active proxy tokens will be revoked. Future requests with those tokens will be refused."
+        submitLabel={tokenCount ? `Revoke agent and ${countLabel}` : "Confirm revoke"}
+        onClose={() => setConfirming(null)} onSubmit={() => void revoke(selectedAgent)}>
+        <div className="rounded-lg border border-console-line p-3">
+          <Holder issuedTo={`agent:${selectedAgent.name}`} />
+          <p className="mt-2 text-xs text-console-ink-3">{tokenCount === undefined
+            ? "Live token count unavailable from the usage report." : `${countLabel} shown as active in the usage report.`}</p>
+        </div>
+      </FormModal>}
     </section>
   );
 }

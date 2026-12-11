@@ -174,13 +174,13 @@ const JIT_LEASE = lease("lse_jit001", "tgt_prod_primary", "READ_WRITE", "jit:cla
 
 const killPreview = {
   projectId: project.id, total: 8, holderCount: 7, canRun: true,
-  byEnvironment: { prod: { database: 5, bundle: 0, proxy: 0 }, staging: { database: 1, bundle: 0, proxy: 0 }, dev: { database: 2, bundle: 0, proxy: 0 } },
+  byEnvironment: { prod: { database: 4, bundle: 0, proxy: 1 }, staging: { database: 1, bundle: 0, proxy: 0 }, dev: { database: 1, bundle: 1, proxy: 0 } },
   holders: [
-    { holder: "agent:support-triage", database: 1, bundle: 0, proxy: 0, total: 1 },
+    { holder: "agent:support-triage", database: 1, bundle: 0, proxy: 1, total: 2 },
     { holder: "agent:revenue-analyst", database: 1, bundle: 0, proxy: 0, total: 1 },
     { holder: "clara@kestrel.systems", database: 1, bundle: 0, proxy: 0, total: 1 },
     { holder: "marcus.lee@kestrel.systems", database: 1, bundle: 0, proxy: 0, total: 1 },
-    { holder: "ci:deploy-api", database: 1, bundle: 0, proxy: 0, total: 1 },
+    { holder: "ci:deploy-api", database: 0, bundle: 1, proxy: 0, total: 1 },
     { holder: "amara.osei@kestrel.systems", database: 1, bundle: 0, proxy: 0, total: 1 },
     { holder: "agent:schema-review", database: 1, bundle: 0, proxy: 0, total: 1 },
   ],
@@ -440,9 +440,10 @@ const routes: Array<[string, RegExp, unknown]> = [
 export interface ApiCall { method: string; path: string; body: unknown }
 
 /** Mocks the API. Returns the list of non-GET calls so tests can assert on them. */
-export async function mockApi(page: Page, { signedIn, probing = false, readyToClaim = false, twoFactor = true, plan = "subscribed", emergencyApprovers = false, productionReview, reviewLink, expiring = false, history = false, forecast = false }: {
+export async function mockApi(page: Page, { signedIn, probing = false, readyToClaim = false, twoFactor = true, plan = "subscribed", emergencyApprovers = false, productionReview, reviewLink, expiring = false, history = false, forecast = false, retryKillPreview = false }: {
   signedIn: boolean; probing?: boolean; readyToClaim?: boolean; twoFactor?: boolean; plan?: "subscribed" | "free";
-  emergencyApprovers?: boolean; productionReview?: "waiting" | "partial"; reviewLink?: "pending" | "approved"; expiring?: boolean; history?: boolean; forecast?: boolean;
+  emergencyApprovers?: boolean; productionReview?: "waiting" | "partial"; reviewLink?: "pending" | "approved"; expiring?: boolean; history?: boolean;
+  forecast?: boolean; retryKillPreview?: boolean;
 }) {
   // Checkout and the billing portal live on the payment provider; answer them here so tests stay offline.
   await page.route("https://billing.example.test/**", (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<title>Payment provider</title>" }));
@@ -451,6 +452,7 @@ export async function mockApi(page: Page, { signedIn, probing = false, readyToCl
     lease: { id: "lse_pxy771", issuedTo: "agent:support-triage" } }];
   const calls: ApiCall[] = [];
   let usageReads = 0;
+  let killPreviewReads = 0;
   let authenticated = signedIn;
   let linkedStatus = reviewLink === "approved" ? "APPROVED" : "PENDING";
   let approverIds = emergencyApprovers ? [amara.id] : [];
@@ -500,6 +502,9 @@ export async function mockApi(page: Page, { signedIn, probing = false, readyToCl
       return route.fulfill({ status: 200, headers: cors, json: { ...profile, twoFactorEnabled: false, recoveryCodesLeft: null } });
     }
     if (method !== "GET") calls.push({ method, path: pathname, body: req.postDataJSON() });
+    if (retryKillPreview && method === "GET" && pathname.endsWith("/kill-switch/preview") && killPreviewReads++ === 0) {
+      return route.fulfill({ status: 503, headers: cors, json: { message: "Preview temporarily unavailable" } });
+    }
     if (forecast && method === "GET" && /^\/api\/projects\/[^/]+\/agent-usage$/.test(pathname)) {
       const first = usageReads++ === 0;
       const agents = agentUsage.agents.map((agent) => ({

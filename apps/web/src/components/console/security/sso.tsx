@@ -99,7 +99,7 @@ export function SsoCard({ now }: { now: number }) {
       )}
 
       <FormModal open={confirm !== null} onClose={() => setConfirm(null)} onSubmit={() => void submit()} busy={busy} busyLabel="Removing…" danger
-        title={confirm?.kind === "saml" ? "Remove the SAML setup?" : "Revoke this SCIM token?"} submitLabel={confirm?.kind === "saml" ? "Remove" : "Revoke"}
+        title={confirm?.kind === "saml" ? "Remove the SAML setup?" : `Revoke SCIM token ${confirm?.token.tokenPrefix ?? ""}?`} submitLabel={confirm?.kind === "saml" ? "Remove" : "Revoke"}
         description={confirm?.kind === "saml"
           ? "The identity provider details are deleted. You'd enter them again once SAML sign-in is back."
           : "Your directory can no longer use it to add or remove people."} />

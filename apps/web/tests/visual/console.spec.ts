@@ -169,7 +169,9 @@ test("overview shows who has access to each database and ends access from there"
   const primary = page.getByRole("table", { name: "Live leases on payments-prod-primary" });
   const row = primary.getByRole("row").filter({ hasText: "clara@kestrel.systems" });
   await row.getByRole("button", { name: "Revoke" }).click();
-  await row.getByRole("button", { name: "Confirm revoke" }).click();
+  const impact = page.getByRole("dialog", { name: "Revoke this PostgreSQL lease?" });
+  await expect(impact.getByText("1 affected grant")).toBeVisible();
+  await impact.getByRole("button", { name: "Confirm revoke" }).click();
   await expect.poll(() => calls.some((c) => c.path === "/api/leases/lse_b91e04/revoke")).toBe(true);
   await expect(page.getByText(/database confirmed the login/)).toBeVisible();
 
@@ -354,7 +356,9 @@ test("AI proxy page shows token usage, creates a token and revokes an agent with
   await page.getByRole("tab", { name: /Agents/ }).click();
   const agent = page.getByRole("table", { name: "Agents" }).getByRole("row").filter({ hasText: "support-triage" });
   await agent.getByRole("button", { name: "Revoke" }).click();
-  await agent.getByRole("button", { name: "Revoke agent and 1 token" }).click();
+  const impact = page.getByRole("dialog", { name: "Revoke support-triage?" });
+  await expect(impact.getByText("1 token shown as active in the usage report.")).toBeVisible();
+  await impact.getByRole("button", { name: "Revoke agent and 1 token" }).click();
   await expect.poll(() => calls.some((c) => c.method === "DELETE" && c.path.endsWith("/agents/agt_support"))).toBe(true);
   await expect(page.getByText("Revoked support-triage and its 1 live token.")).toBeVisible();
 
@@ -716,7 +720,7 @@ test("sign-in page warns about few recovery codes, manages sessions and shows SS
 
   await expect(page.getByText(/SAML sign-in and SCIM user provisioning are paused/)).toBeVisible();
   await page.getByRole("button", { name: "Revoke SCIM token agl_scim_7d21c0" }).click();
-  await page.getByRole("dialog", { name: "Revoke this SCIM token?" }).getByRole("button", { name: "Revoke" }).click();
+  await page.getByRole("dialog", { name: "Revoke SCIM token agl_scim_7d21c0?" }).getByRole("button", { name: "Revoke" }).click();
   await expect.poll(() => calls.some((c) => c.method === "DELETE" && c.path.endsWith("/scim/tokens/scim_okta"))).toBe(true);
 
   await page.getByRole("button", { name: "Turn off" }).click();

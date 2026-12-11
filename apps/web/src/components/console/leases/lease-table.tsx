@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Button, Tooltip } from "@heroui/react";
 import { CircleCheck, Clock3, FileCheck2, HeartPulse, Plus, RotateCw } from "lucide-react";
 import type { LeaseRecord } from "@/components/dashboard/types";
@@ -9,6 +9,7 @@ import {
   accessLabel, endedSummary, formatDuration, isEndingSoon, reasonLabel, secondsLeft, timeAgo,
 } from "./lease-model";
 import { ReceiptDialog } from "./receipt-dialog";
+import { RevokeGrantPreview } from "./revoke-grant-preview";
 import { useLeaseActions } from "./use-lease-actions";
 
 export interface Horizon {
@@ -183,11 +184,6 @@ function Ended({ lease }: { lease: LeaseRecord }) {
 function LiveActions({ lease, actions }: { lease: LeaseRecord; actions: ReturnType<typeof useLeaseActions> }) {
   const [confirming, setConfirming] = useState(false);
   const busy = actions.busy[lease.id];
-  useEffect(() => {
-    if (!confirming) return;
-    const t = setTimeout(() => setConfirming(false), 5000);
-    return () => clearTimeout(t);
-  }, [confirming]);
   if (lease.status !== "ACTIVE") return null;
 
   const icon = "h-7 w-7 min-w-7 text-console-ink-3 hover:text-console-ink";
@@ -207,17 +203,12 @@ function LiveActions({ lease, actions }: { lease: LeaseRecord; actions: ReturnTy
         </Button>
         <Tooltip.Content>Extend by 30 minutes</Tooltip.Content>
       </Tooltip>
-      {confirming ? (
-        <button type="button" disabled={!!busy} onClick={() => { setConfirming(false); void actions.revoke(lease); }}
-          className="h-7 rounded-md bg-[var(--al-red)] px-2.5 text-xs font-medium text-white hover:brightness-110 disabled:opacity-50">
-          Confirm revoke
-        </button>
-      ) : (
-        <button type="button" disabled={!!busy} onClick={() => setConfirming(true)}
-          className="h-7 rounded-md px-2.5 text-xs font-medium text-[var(--al-red)] transition-colors hover:bg-[var(--al-red)]/10 disabled:opacity-50">
-          {busy === "revoke" ? "Revoking…" : "Revoke"}
-        </button>
-      )}
+      <button type="button" disabled={!!busy} onClick={() => setConfirming(true)}
+        className="h-7 rounded-md px-2.5 text-xs font-medium text-[var(--al-red)] transition-colors hover:bg-[var(--al-red)]/10 disabled:opacity-50">
+        {busy === "revoke" ? "Revoking…" : "Revoke"}
+      </button>
+      {confirming && <RevokeGrantPreview lease={lease} busy={!!busy} onClose={() => setConfirming(false)}
+        onConfirm={() => { setConfirming(false); void actions.revoke(lease); }} />}
     </span>
   );
 }
