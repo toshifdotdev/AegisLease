@@ -14,7 +14,7 @@ async function bootstrap() {
     { env },
     { prisma },
     { redis },
-    { reapOrRevokeLease },
+    { reapOrRevokeLease, alertStalledRevocations },
     { performWebhookDelivery },
     { leaseReaperQueue, startLeaseReaperRuntime, startWebhookDeliveryRuntime },
   ] = await Promise.all([
@@ -28,7 +28,7 @@ async function bootstrap() {
   ]);
 
   const app = createApp();
-  const reaper = startLeaseReaperRuntime(reapOrRevokeLease);
+  const reaper = startLeaseReaperRuntime(reapOrRevokeLease, undefined, () => alertStalledRevocations());
   const webhookRunner = startWebhookDeliveryRuntime(performWebhookDelivery);
 
   const server = app.listen(env.API_PORT, () => {

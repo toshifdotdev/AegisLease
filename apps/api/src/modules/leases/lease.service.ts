@@ -42,6 +42,16 @@ import {
 import { dispatchProjectWebhooks } from "../webhooks/webhook.service";
 import { getScopedProxyUsage } from "../proxy/proxy.service";
 import {
+  publicKeys,
+  RECEIPT_SCOPE_NOTE,
+  RECEIPT_VERSION,
+  receiptDocument,
+  receiptSha256,
+  signReceipt,
+  verifyReceiptDocument,
+  type ReceiptBody,
+} from "./revocation-receipt";
+import {
   IDENTIFIER_REGEX,
   quoteIdent,
   quoteLiteral,
@@ -618,7 +628,17 @@ async function finishPostgresLease(
     data: { status: requested === "EXPIRED" ? "EXPIRING" : "REVOKING", cleanupActor: actor, revocationReason: reason,
       cleanupRequestedAt: now, cleanupTargetId: initial.databaseTargetId },
   });
-  const lease = await prisma.lease.findUniqueOrThrow({ where: { id: initial.id }, include: { databaseTarget: true } });
+  const lease = await prisma.lease.findUniqueOrThrow({
+    where: { id: initial.id },
+    include: {
+      databaseTarget: true,
+      // Names for the revocation receipt.
+      environment: { select: { name: true } },
+      project: { select: { name: true } },
+      organization: { select: { name: true } },
+      agentIdentity: { select: { name: true } },
+    },
+  });
   if (lease.status === "ACTIVE" || lease.status === "PROVISIONING") return { id: lease.id, stillActive: true };
   if (lease.status !== "REVOKING" && lease.status !== "EXPIRING") return { id: lease.id, alreadyInactive: true };
   const target = lease.databaseTarget;
@@ -626,20 +646,64 @@ async function finishPostgresLease(
   await prisma.lease.updateMany({ where: { id: lease.id, status: lease.status },
     data: { cleanupAttemptedAt: new Date() } });
   const adminUrl = await databaseTargetUrl(target, lease.organizationId);
-  const outcome = await revokeDynamicPostgresRole({
+  const { server, loginDisabledFirst, ...outcome } = await revokeDynamicPostgresRole({
     adminUrl, sandbox: target.isSandbox, roleName: lease.pgRoleName, defaultSchema: target.defaultSchema, ownershipMarker: lease.pgOwnershipMarker,
   });
   const verifiedAt = new Date();
   const status = lease.status === "EXPIRING" ? "EXPIRED" : "REVOKED";
   const savedReason = lease.revocationReason ?? reason;
+  const requestedBy = lease.cleanupActor ?? actor;
+  const requestedAt = lease.cleanupRequestedAt ?? now;
+
+  // The database confirmed it: sign a receipt that says exactly what was checked.
+  const receiptBody: ReceiptBody = {
+    type: "aegislease.revocation-receipt",
+    version: RECEIPT_VERSION,
+    receiptId: `rcpt_${crypto.randomUUID()}`,
+    issuedAt: verifiedAt.toISOString(),
+    organization: { id: lease.organizationId, name: lease.organization.name },
+    project: { id: lease.projectId, name: lease.project.name },
+    environment: lease.environment.name,
+    lease: {
+      id: lease.id, holder: lease.issuedTo, agent: lease.agentIdentity?.name ?? null, access: lease.scope,
+      grantedRole: lease.grantedRole ?? null, roleName: lease.pgRoleName,
+      issuedAt: lease.createdAt.toISOString(), scheduledEnd: lease.expiresAt.toISOString(),
+    },
+    database: { targetId: target.id, name: target.name, ...server },
+    revocation: {
+      outcome: status === "EXPIRED" ? "expired" : "revoked", reason: savedReason, requestedBy,
+      requestedAt: requestedAt.toISOString(), confirmedAt: verifiedAt.toISOString(),
+      secondsToConfirm: Math.max(0, Math.round((verifiedAt.getTime() - requestedAt.getTime()) / 1000)),
+      loginDisabledFirst, sessionsEnded: outcome.terminatedSessions, sessionsRemaining: 0,
+      roleRemoved: outcome.dropped, roleAbsentAtCheck: true, objectsKeptAndReassigned: outcome.keptObjects,
+    },
+    scope: RECEIPT_SCOPE_NOTE,
+  };
+  const signed = signReceipt(receiptBody);
+
   const changed = await prisma.$transaction(async (tx) => {
     const updated = await tx.lease.updateMany({ where: { id: lease.id, status: lease.status },
       data: { status, revokedAt: new Date(), cleanupVerifiedAt: verifiedAt, cleanupTargetId: target.id } });
-    if (updated.count) await recordAuditEvent({
-      organizationId: lease.organizationId, projectId: lease.projectId, actor: lease.cleanupActor ?? actor,
-      action: status === "EXPIRED" ? "LEASE_EXPIRED" : "LEASE_REVOKED", targetId: lease.id,
-      metadata: { pgRoleName: lease.pgRoleName, reason: savedReason, databaseTargetId: target.id, verifiedAt: verifiedAt.toISOString(), ...outcome },
-    }, tx);
+    if (updated.count) {
+      await recordAuditEvent({
+        organizationId: lease.organizationId, projectId: lease.projectId, actor: requestedBy,
+        action: status === "EXPIRED" ? "LEASE_EXPIRED" : "LEASE_REVOKED", targetId: lease.id,
+        metadata: { pgRoleName: lease.pgRoleName, reason: savedReason, databaseTargetId: target.id, verifiedAt: verifiedAt.toISOString(), ...outcome },
+      }, tx);
+      await tx.revocationReceipt.create({
+        data: {
+          id: receiptBody.receiptId, leaseId: lease.id, organizationId: lease.organizationId, projectId: lease.projectId,
+          body: receiptBody as unknown as Prisma.InputJsonValue, bodySha256: signed.bodySha256, signature: signed.signature, keyId: signed.keyId,
+        },
+      });
+      // Chaining the receipt's hash means it can't be swapped or dropped later without breaking the audit log.
+      await recordAuditEvent({
+        organizationId: lease.organizationId, projectId: lease.projectId, actor: "system:revocation-receipts",
+        action: "REVOCATION_RECEIPT_ISSUED", targetId: lease.id,
+        metadata: { receiptId: receiptBody.receiptId, sha256: signed.bodySha256, keyId: signed.keyId, pgRoleName: lease.pgRoleName,
+          sessionsEnded: outcome.terminatedSessions, secondsToConfirm: receiptBody.revocation.secondsToConfirm },
+      }, tx);
+    }
     return updated.count;
   });
   if (changed && status === "REVOKED") {
@@ -647,8 +711,14 @@ async function finishPostgresLease(
       leaseId: lease.id, pgRoleName: lease.pgRoleName, reason: savedReason,
     }).catch(() => undefined);
   }
+  if (changed) {
+    dispatchProjectWebhooks(lease.projectId, "REVOCATION_RECEIPT_ISSUED", {
+      leaseId: lease.id, receiptId: receiptBody.receiptId, url: `/api/leases/${lease.id}/revocation-receipt`,
+      ...receiptDocument({ body: receiptBody, ...signed }),
+    }).catch(() => undefined);
+  }
   if (redis.status === "ready") await markLeaseRevokedInRedis(lease.id);
-  return { id: lease.id, status, ...outcome };
+  return { id: lease.id, status, ...outcome, receiptId: changed ? receiptBody.receiptId : undefined };
 }
 
 export async function reapOrRevokeLease(
@@ -863,7 +933,95 @@ function leaseVerification(lease: Lease) {
   return {
     state, targetId: lease.cleanupTargetId ?? lease.databaseTargetId,
     requestedAt: lease.cleanupRequestedAt, lastAttemptAt: lease.cleanupAttemptedAt, verifiedAt: lease.cleanupVerifiedAt,
+    // Admins were told this revocation is taking too long.
+    alertedAt: lease.cleanupAlertedAt,
   };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Revocation receipts and stalled revocations.
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** The signed receipt for one lease, as the downloadable document. */
+export async function getLeaseRevocationReceipt(principal: AuthenticatedPrincipal, leaseId: string) {
+  const lease = await prisma.lease.findUnique({ where: { id: leaseId }, include: { receipt: true } });
+  if (!lease) throw new HttpError(404, "Lease not found", "NOT_FOUND");
+  assertServiceTokenScope(principal, lease.projectId);
+  await assertOrgRole(principal, lease.organizationId, "READER");
+  if (!lease.receipt) {
+    const pending = lease.status === "REVOKING" || lease.status === "EXPIRING";
+    throw new HttpError(404, pending
+      ? "The database hasn't confirmed this revocation yet, so there is no receipt. It keeps retrying."
+      : "This lease has no revocation receipt. Receipts are issued for database leases ended after receipts were introduced.",
+      pending ? "RECEIPT_PENDING" : "NOT_FOUND");
+  }
+  const audit = await prisma.auditLog.findFirst({
+    where: { organizationId: lease.organizationId, action: "REVOCATION_RECEIPT_ISSUED", targetId: lease.id },
+    select: { sequence: true, entryHash: true },
+  });
+  return { ...receiptDocument(lease.receipt), auditEntry: audit ?? null };
+}
+
+export const listReceiptPublicKeys = () => ({ keys: publicKeys() });
+
+/**
+ * Checks a receipt someone pasted or uploaded: is the signature valid for one
+ * of this deployment's keys, and does it match the receipt on record for a
+ * workspace the caller belongs to?
+ */
+export async function checkRevocationReceipt(principal: AuthenticatedPrincipal, document: unknown) {
+  const result = verifyReceiptDocument(document);
+  let onRecord: boolean | null = null;
+  if (result.receiptId) {
+    const row = await prisma.revocationReceipt.findUnique({ where: { id: result.receiptId }, select: { organizationId: true, bodySha256: true } });
+    const member = row && await prisma.orgMember.findFirst({ where: { organizationId: row.organizationId, userId: principal.userId }, select: { id: true } });
+    const doc = document as { receipt?: unknown };
+    onRecord = row && member ? row.bodySha256 === receiptSha256(doc.receipt) : null;
+  }
+  return { ...result, onRecord };
+}
+
+const positiveMinutes = (raw: string | undefined, fallback: number) => {
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
+};
+
+/**
+ * Tells admins (email, Inbox, audit log and the LEASE_REVOCATION_STALLED
+ * webhook) about database leases whose revocation still isn't confirmed a
+ * while after it was asked for: until then the login may still work. Each
+ * lease is reported once. Runs after every reaper sweep.
+ */
+export async function alertStalledRevocations(now = new Date()): Promise<number> {
+  const minutes = positiveMinutes(process.env.AEGIS_REVOCATION_ALERT_MINUTES, 10);
+  const stalled = await prisma.lease.findMany({
+    where: {
+      type: "POSTGRES_DYNAMIC", status: { in: ["REVOKING", "EXPIRING"] }, cleanupAlertedAt: null,
+      cleanupRequestedAt: { lte: new Date(now.getTime() - minutes * 60_000) },
+    },
+    take: 100,
+    include: { environment: { select: { name: true } }, databaseTarget: { select: { id: true, name: true } } },
+  });
+  let alerted = 0;
+  for (const lease of stalled) {
+    // Claim the alert first, so two API instances never both send it.
+    const claimed = await prisma.lease.updateMany({ where: { id: lease.id, cleanupAlertedAt: null }, data: { cleanupAlertedAt: now } });
+    if (!claimed.count) continue;
+    const minutesPending = Math.round((now.getTime() - (lease.cleanupRequestedAt ?? now).getTime()) / 60_000);
+    const details = {
+      pgRoleName: lease.pgRoleName, holder: lease.issuedTo, environment: lease.environment.name,
+      database: lease.databaseTarget?.name ?? null, reason: lease.revocationReason,
+      requestedAt: lease.cleanupRequestedAt?.toISOString() ?? null, lastAttemptAt: lease.cleanupAttemptedAt?.toISOString() ?? null,
+      minutesPending,
+    };
+    await recordAuditEvent({
+      organizationId: lease.organizationId, projectId: lease.projectId, actor: "system:revocation-watch",
+      action: "LEASE_REVOCATION_STALLED", targetId: lease.id, metadata: details,
+    });
+    dispatchProjectWebhooks(lease.projectId, "LEASE_REVOCATION_STALLED", { leaseId: lease.id, ...details }).catch(() => undefined);
+    alerted++;
+  }
+  return alerted;
 }
 
 export async function listProjectLeases(
@@ -892,6 +1050,7 @@ export async function listProjectLeases(
       include: {
         environment: { select: { name: true } },
         databaseTarget: { select: { id: true, name: true } },
+        receipt: { select: { id: true, createdAt: true } },
       },
     }),
     prisma.lease.count({ where }),

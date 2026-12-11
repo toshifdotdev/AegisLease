@@ -124,6 +124,8 @@ enum AuditAction {
   ORG_UPDATED
   ORG_LOGO_UPDATED
   ORG_LOGO_REMOVED
+  REVOCATION_RECEIPT_ISSUED
+  LEASE_REVOCATION_STALLED
 }
 
 model User {
@@ -216,6 +218,7 @@ model Organization {
   webhooks       ProjectWebhook[]
   canaries       CanaryToken[]
   auditLogs      AuditLog[]
+  revocationReceipts RevocationReceipt[]
 }
 
 model OrgMember {
@@ -453,6 +456,8 @@ model Lease {
   cleanupTargetId          String?
   pgOwnershipMarker        String?
   cleanupActor             String?
+  /// When admins were told the database hasn't confirmed this revocation.
+  cleanupAlertedAt         DateTime?
   pgRoleName               String?     @unique
   /// Existing target role granted to the lease role, when one was requested.
   grantedRole              String?
@@ -472,6 +477,7 @@ model Lease {
   databaseTarget DatabaseTarget? @relation(fields: [databaseTargetId], references: [id], onDelete: SetNull)
   agentIdentity  AgentIdentity?  @relation(fields: [agentIdentityId], references: [id], onDelete: SetNull)
   createdBy      User?           @relation("LeaseCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  receipt        RevocationReceipt?
 
   @@index([status, expiresAt])
   @@index([projectId, status])
@@ -639,4 +645,21 @@ model BillingWebhookEvent {
   webhookId   String   @unique
   eventType   String
   processedAt DateTime @default(now())
+}
+
+/// Signed proof that the database confirmed a lease's login and sessions are gone.
+/// `body` is stored exactly as signed; the signature covers its canonical JSON.
+model RevocationReceipt {
+  id             String   @id
+  leaseId        String   @unique
+  organizationId String
+  projectId      String
+  body           Json
+  bodySha256     String
+  signature      String
+  keyId          String
+  createdAt      DateTime @default(now())
+  lease        Lease        @relation(fields: [leaseId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  @@index([organizationId, createdAt])
 }

@@ -85,6 +85,10 @@ Each one swaps the old components for HeroUI plus our tokens and deletes the old
 
 ## Phase 5: Features competitors don't have
 
+The full list of gaps and opportunities, with status, is in [FEATURE_GAPS.md](FEATURE_GAPS.md).
+
+- ✅ **Revocation receipts** (18 Dec 2026): ended database leases get a Receipt button. The dialog checks the signature, shows what the database confirmed (sessions ended, nothing left, which server), the audit entry it is chained to, a download, and a Node.js snippet to check it offline. Revocations still unconfirmed after 10 minutes turn critical in the Inbox and email admins.
+
 - **Lease horizon** on every database (built in Phase 2), plus an "expiring soon" notification you can act on.
 - **Blast-radius preview** before any destructive action, not only the kill switch.
 - **Access history per database:** a compact 24-hour strip of who had access, and when.
@@ -102,6 +106,7 @@ Each one swaps the old components for HeroUI plus our tokens and deletes the old
   - **Motion:** sliding highlights in the sidebar and every segmented control, popover entrance, shimmering skeletons, a softer page entrance; all off with reduced motion.
   - **Workspace page** (`/dashboard/workspace`): rename, logo, and the workspace ID and slug to copy. Logos and profile pictures go through a crop editor (react-easy-crop: drag, zoom, rotate; logos can zoom out so a wordmark sits on a transparent square). Profile pictures are on the Sign-in page and in the members list. **API:** `GET`/`PATCH /api/orgs/:orgId`, `GET`/`PUT`/`DELETE /api/orgs/:orgId/logo`, `GET /api/users/:userId/avatar`, `PUT`/`DELETE /api/auth/me/avatar`; images are stored privately in S3 (`AEGIS_S3_*`, R2 and MinIO work too) and re-encoded with sharp. Google, GitHub and Microsoft sign-ins copy the provider's picture into our storage in the background, so the console never loads images from them. See `apps/api/src/modules/media/images.ts` for the upload defences.
   - Fixed on the way: the lease timeline labels overlapped on phones.
+  - Follow-up (18 Dec): on the collapsed rail, counts became a small dot on the icon's corner (the tooltip gives the number); number badges are centred; segmented switches got a recessed track, a lit sliding pill and aligned environment dots; the empty corner of the Billing plan table now holds the period switch and the yearly saving; usage bars and prices animate in.
 - Accessibility audit (axe plus a keyboard-only pass) and a color-contrast check on the new palette.
 - Responsive layout: the sidebar becomes a drawer on tablets and phones.
 - Light theme, using the same tokens.

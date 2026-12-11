@@ -20,12 +20,14 @@ import { identity, initials } from "./leases/lease-model";
 export const fieldClass =
   "h-9 w-full rounded-lg border border-console-line-strong bg-console-field px-3 text-console-ink outline-none transition-[border-color,box-shadow] placeholder:text-console-ink-3 hover:border-[#363a44] focus:border-[var(--al-accent)] focus:shadow-[0_0_0_3px_rgba(74,163,247,0.14)] disabled:opacity-50";
 
+/** An environment's colour as a small dot with a soft halo, so it reads at 6 px. */
 export function EnvDot({ env, className = "" }: { env: EnvironmentName | null | undefined; className?: string }) {
+  const color = env ? `var(--al-env-${env})` : "var(--al-ink-3)";
   return (
     <i
       aria-hidden
       className={`inline-block h-1.5 w-1.5 shrink-0 rounded-full ${className}`}
-      style={{ background: env ? `var(--al-env-${env})` : "var(--al-ink-3)" }}
+      style={{ background: color, boxShadow: `0 0 0 2px color-mix(in srgb, ${color} 18%, transparent)` }}
     />
   );
 }
@@ -111,7 +113,7 @@ export function Segmented<T extends string>({ label, value, onChange, options, s
 }) {
   const pill = useId();
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex items-center rounded-lg border border-console-line bg-black/25 p-0.5">
+    <div role="radiogroup" aria-label={label} className={SEGMENT_TRACK}>
       {options.map((o) => {
         const on = o.id === value;
         return (
@@ -122,20 +124,28 @@ export function Segmented<T extends string>({ label, value, onChange, options, s
             aria-checked={on}
             disabled={o.disabled}
             onClick={() => onChange(o.id)}
-            className={`relative flex items-center gap-1.5 rounded-md font-medium transition-colors disabled:opacity-40 ${size === "sm" ? "h-6 px-2.5 text-xs" : "h-7 px-3"} ${
-              on ? "text-console-ink" : "text-console-ink-3 hover:text-console-ink-2"
-            }`}
+            className={`${SEGMENT_ITEM} ${size === "sm" ? "h-[22px] px-2.5 text-xs" : "h-7 px-3 text-[13px]"} ${on ? "text-console-ink" : "text-console-ink-3 hover:bg-white/[0.03] hover:text-console-ink-2"}`}
           >
-            {on && <motion.span layoutId={pill} transition={{ type: "spring", stiffness: 500, damping: 40 }} aria-hidden
-              className="absolute inset-0 rounded-md bg-console-raised shadow-[inset_0_0_0_1px_var(--al-line-strong),0_1px_2px_rgba(0,0,0,0.4)]" />}
-            <span className="relative">{o.label}</span>
-            {o.count !== undefined && <span className={`relative tabular-nums ${on ? "text-console-ink-2" : "text-console-ink-3"}`}>{o.count}</span>}
+            {on && <motion.span layoutId={pill} transition={SEGMENT_SPRING} aria-hidden className={SEGMENT_PILL} />}
+            {/* One flex row, so a leading dot or icon lines up with the text. */}
+            <span className="relative inline-flex items-center gap-1.5 whitespace-nowrap">{o.label}</span>
+            {o.count !== undefined && (
+              <span className={`relative rounded-[5px] px-1 text-[11px] leading-4 tabular-nums transition-colors ${on ? "bg-white/[0.08] text-console-ink-2" : "bg-white/[0.04] text-console-ink-3"}`}>{o.count}</span>
+            )}
           </button>
         );
       })}
     </div>
   );
 }
+
+/** Shared by Segmented and the top bar's environment switch. */
+/** Without a display class, so callers can hide or stretch it. */
+export const SEGMENT_TRACK_BASE = "items-center gap-0.5 rounded-[10px] border border-console-line bg-[#08090b] p-[3px] shadow-[inset_0_1px_2px_rgba(0,0,0,0.5)]";
+export const SEGMENT_TRACK = `inline-flex ${SEGMENT_TRACK_BASE}`;
+export const SEGMENT_ITEM = "relative flex items-center justify-center gap-1.5 rounded-[7px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[var(--al-accent)] disabled:opacity-40";
+export const SEGMENT_PILL = "absolute inset-0 rounded-[7px] bg-[linear-gradient(180deg,#25272e,#1b1d22)] shadow-[0_1px_2px_rgba(0,0,0,0.55),inset_0_0_0_1px_rgba(255,255,255,0.08),inset_0_1px_0_rgba(255,255,255,0.07)]";
+export const SEGMENT_SPRING = { type: "spring", stiffness: 520, damping: 40, mass: 0.8 } as const;
 
 export type TagTone = "neutral" | "ok" | "warn" | "danger" | "accent";
 const TAG_TONE: Record<TagTone, string> = {

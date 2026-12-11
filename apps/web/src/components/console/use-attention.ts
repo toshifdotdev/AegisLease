@@ -37,7 +37,7 @@ export type InboxApiItem = { id: string; severity: "critical" | "review" | "warn
   | { kind: "canary_trip"; canary: { id: string; keyName: string; environment: EnvironmentName; triggeredCount: number; lastAttackerIp: string | null; autoKillSwitch: boolean } }
   | { kind: "access_request"; reviewable: boolean; mine: boolean; request: RequestSummary }
   | { kind: "ready_to_claim"; request: RequestSummary }
-  | { kind: "unconfirmed_revocation"; lease: { id: string; pgRoleName: string | null; issuedTo: string; environment: EnvironmentName; databaseTarget: { id: string; name: string } | null } }
+  | { kind: "unconfirmed_revocation"; stalled?: boolean; requestedAt?: string | null; lease: { id: string; pgRoleName: string | null; issuedTo: string; environment: EnvironmentName; databaseTarget: { id: string; name: string } | null } }
   | { kind: "webhook_failing"; webhook: { id: string; url: string }; failedDeliveries: number; retrying: number; lastStatusCode: number | null; lastError: string | null }
   | { kind: "proxy_limit"; lease: { id: string; issuedTo: string; expiresAt: string | null }; usedRequests: number; maxRequests: number; spentUsd: number; spendCapUsd: number }
   | { kind: "secret_drift"; driftCount: number; missing: Record<EnvironmentName, number> }
@@ -96,8 +96,10 @@ function describe(i: InboxApiItem, isAdmin: boolean): AttentionItem {
         detail: `${accessText(r)} in ${r.environment} · ${minutes(r.approvedTtlSeconds ?? r.requestedTtlSeconds)}${shorter}${r.reviewedBy ? ` · by ${r.reviewedBy.name}` : ""}` };
     }
     case "unconfirmed_revocation":
-      return { ...base, section: "leases", leaseId: i.lease.id, title: "Revocation not confirmed yet",
-        detail: `${i.lease.pgRoleName ?? i.lease.id} on ${i.lease.databaseTarget?.name ?? i.lease.environment} · the database hasn't confirmed the login is gone` };
+      return { ...base, section: "leases", leaseId: i.lease.id,
+        title: i.stalled ? "Revocation still not confirmed" : "Revocation not confirmed yet",
+        detail: `${i.lease.pgRoleName ?? i.lease.id} on ${i.lease.databaseTarget?.name ?? i.lease.environment} · ` +
+          (i.stalled ? "the login may still work, and admins were emailed" : "the database hasn't confirmed the login is gone") };
     case "webhook_failing":
       return { ...base, section: "webhooks", title: "Webhook deliveries are failing",
         detail: `${host(i.webhook.url)} · ${i.failedDeliveries} gave up in the last day${i.lastStatusCode ? ` (HTTP ${i.lastStatusCode})` : ""}` };

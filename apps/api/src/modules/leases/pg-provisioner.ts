@@ -307,13 +307,34 @@ async function readLeaseRole(client: Client, roleName: string, expectedMarker?: 
   return role;
 }
 
+/** Which database server confirmed a revocation, for the receipt. Each part is null when the connector can't read it. */
+export interface TargetServerIdentity { databaseName: string | null; serverVersion: string | null; systemIdentifier: string | null }
+
+async function readServerIdentity(client: Client): Promise<TargetServerIdentity> {
+  const basics = await client.query<{ db: string; version: string }>("SELECT current_database() AS db, current_setting('server_version') AS version")
+    .then((r) => r.rows[0]).catch(() => undefined);
+  // pg_control_system() is restricted on some managed services; the receipt then says so by leaving it null.
+  const sysid = await client.query<{ id: string }>("SELECT system_identifier::text AS id FROM pg_control_system()")
+    .then((r) => r.rows[0]?.id ?? null).catch(() => null);
+  return { databaseName: basics?.db ?? null, serverVersion: basics?.version ?? null, systemIdentifier: sysid };
+}
+
+export interface RevokePgRoleOutcome {
+  dropped: boolean;
+  terminatedSessions: number;
+  keptObjects: number;
+  /** NOLOGIN was set before sessions were ended (false when the role was already gone). */
+  loginDisabledFirst: boolean;
+  server: TargetServerIdentity;
+}
+
 /**
  * Idempotently terminates all active PostgreSQL TCP sessions for the leased role,
  * strips all object privileges, and drops the role cleanly.
  */
 export async function revokeDynamicPostgresRole(
   params: RevokePgRoleParams
-): Promise<{ dropped: boolean; terminatedSessions: number; keptObjects: number }> {
+): Promise<RevokePgRoleOutcome> {
   if (!ROLE_NAME_REGEX.test(params.roleName)) {
     throw new Error(`Invalid dynamic lease role name: ${params.roleName}`);
   }
@@ -345,7 +366,7 @@ export async function revokeDynamicPostgresRole(
     }
     if (!role) {
       await verifyAbsent();
-      return { dropped: false, terminatedSessions: 0, keptObjects: 0 };
+      return { dropped: false, terminatedSessions: 0, keptObjects: 0, loginDisabledFirst: false, server: await readServerIdentity(client) };
     }
 
     // Commit NOLOGIN before draining connections so reconnects cannot race cleanup.
@@ -396,7 +417,7 @@ export async function revokeDynamicPostgresRole(
     await client.query(`DROP ROLE IF EXISTS ${quotedRole};`);
 
     await verifyAbsent();
-    return { dropped: true, terminatedSessions, keptObjects };
+    return { dropped: true, terminatedSessions, keptObjects, loginDisabledFirst: true, server: await readServerIdentity(client) };
   } finally {
     await client
       .query("SELECT pg_advisory_unlock($1);", [DDL_ADVISORY_LOCK_KEY])

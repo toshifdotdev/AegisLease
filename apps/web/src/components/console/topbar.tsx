@@ -8,6 +8,7 @@ import type { EnvironmentName } from "@aegislease/shared";
 import { KillSwitchMark } from "@/components/brand/kill-switch-mark";
 import { useConsole } from "./console-context";
 import { SECTIONS, sectionFromPath } from "./sections";
+import { EnvDot, SEGMENT_ITEM, SEGMENT_PILL, SEGMENT_SPRING, SEGMENT_TRACK_BASE } from "./ui";
 import { useAttention } from "./use-attention";
 
 const ENVS: Array<[EnvironmentName, string, string]> = [["prod", "Production", "Prod"], ["staging", "Staging", "Staging"], ["dev", "Development", "Dev"]];
@@ -57,7 +58,7 @@ export function Topbar({ onOpenMobileNav, onToggleSidebar, collapsed }: { onOpen
           className="relative ml-1 grid h-8 w-8 place-items-center rounded-lg text-console-ink-2 transition-colors hover:bg-white/5 hover:text-console-ink">
           <Inbox className="h-4 w-4" strokeWidth={1.8} aria-hidden />
           {items.length > 0 && (
-            <span key={items.length} className="console-badge-in absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-[var(--al-accent-fill)] px-1 text-[10px] font-semibold tabular-nums leading-none text-white shadow-[0_0_0_2px_var(--al-surface)]">
+            <span key={items.length} className="console-badge-in console-count is-small absolute -right-1 -top-1 bg-[var(--al-accent-fill)] text-white shadow-[0_0_0_2px_var(--al-surface)]">
               {items.length}
             </span>
           )}
@@ -140,16 +141,18 @@ function ProjectSwitcher() {
 function EnvironmentSwitch({ className = "", pill = "env-pill" }: { className?: string; pill?: string }) {
   const { env, setEnv } = useConsole();
   return (
-    <div role="radiogroup" aria-label="Environment" className={`items-center rounded-lg border border-console-line bg-black/25 p-0.5 ${className}`}>
+    <div role="radiogroup" aria-label="Environment" className={`${SEGMENT_TRACK_BASE} ${className}`}>
       {ENVS.map(([e, label, short]) => {
         const on = env === e;
         return (
           <button key={e} type="button" role="radio" aria-checked={on} onClick={() => setEnv(e)}
-            className={`relative flex h-6 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors ${on ? "text-console-ink" : "text-console-ink-3 hover:text-console-ink-2"}`}>
-            {on && <motion.span layoutId={pill} transition={{ type: "spring", stiffness: 500, damping: 38 }} className="absolute inset-0 rounded-md bg-console-raised shadow-[inset_0_0_0_1px_var(--al-line-strong),0_1px_2px_rgba(0,0,0,0.4)]" />}
-            <i className="relative inline-block h-1.5 w-1.5 rounded-full" style={{ background: `var(--al-env-${e})`, boxShadow: on ? `0 0 8px var(--al-env-${e})` : undefined }} aria-hidden />
-            <span className="relative hidden xl:inline">{label}</span>
-            <span className="relative xl:hidden">{short}</span>
+            className={`${SEGMENT_ITEM} h-[24px] px-2.5 text-xs ${on ? "text-console-ink" : "text-console-ink-3 hover:bg-white/[0.03] hover:text-console-ink-2"}`}>
+            {on && <motion.span layoutId={pill} transition={SEGMENT_SPRING} aria-hidden className={SEGMENT_PILL} />}
+            <span className="relative inline-flex items-center gap-1.5">
+              <EnvDot env={e} className={on ? "" : "opacity-70"} />
+              <span className="hidden xl:inline">{label}</span>
+              <span className="xl:hidden">{short}</span>
+            </span>
           </button>
         );
       })}

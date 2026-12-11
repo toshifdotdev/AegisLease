@@ -459,7 +459,7 @@ test("webhooks page tests, retries a delivery that gave up, pauses, re-keys and 
   await add.getByLabel(/Lease revoked/).uncheck();
   await add.getByRole("button", { name: "Add webhook" }).click();
   await expect.poll(() => calls.find((c) => c.method === "POST" && c.path === "/api/projects/prj_payments/webhooks")?.body).toEqual({
-    url: "https://ops.kestrel.systems/hooks/aegis", events: ["CANARY_TRIGGERED", "KILL_SWITCH_TRIGGERED", "SECRET_DELETED"],
+    url: "https://ops.kestrel.systems/hooks/aegis", events: ["CANARY_TRIGGERED", "KILL_SWITCH_TRIGGERED", "LEASE_REVOCATION_STALLED", "SECRET_DELETED"],
   });
   await expect(page.getByRole("dialog", { name: "Webhook added" }).getByText("whsec_test_only_0000").first()).toBeVisible();
 });
@@ -684,4 +684,20 @@ test("sign-in page uploads a round profile picture", async ({ page }) => {
   await dialog.getByRole("button", { name: "Save" }).click();
   await expect(dialog).toHaveCount(0);
   expect(calls.find((c) => c.method === "PUT")?.path).toBe("/api/auth/me/avatar");
+});
+
+test("an ended lease opens its signed revocation receipt, checks it and downloads it", async ({ page }) => {
+  await openConsole(page, "/dashboard/leases");
+  await page.getByRole("radiogroup", { name: "Lease status" }).getByRole("radio", { name: /Ended/ }).click();
+  await page.getByRole("button", { name: "Revocation receipt for lease_a1c9e5" }).click();
+  const dialog = page.getByRole("dialog", { name: "Revocation receipt" });
+  await expect(dialog.getByText("Signature valid")).toBeVisible();
+  await expect(dialog).toContainText("The database confirmed lease_a1c9e5 and its sessions are gone");
+  await expect(dialog).toContainText("payments-prod-replica · payments · PostgreSQL 16.4");
+  await expect(dialog).toContainText("entry #1827");
+  await dialog.getByRole("button", { name: "Check it yourself" }).click();
+  await expect(dialog.getByText(/api\/revocation-receipts\/keys/).first()).toBeVisible();
+  const download = page.waitForEvent("download");
+  await dialog.getByRole("button", { name: "Download JSON" }).click();
+  expect((await download).suggestedFilename()).toBe("revocation-receipt-lse_a1c9e5.json");
 });

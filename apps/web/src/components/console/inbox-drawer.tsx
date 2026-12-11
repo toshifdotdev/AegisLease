@@ -108,7 +108,7 @@ function RetryCleanup({ leaseId }: { leaseId: string }) {
     try {
       const res = await apiFetch<{ verification?: { state: string } }>(`/api/leases/${leaseId}/revoke`, { method: "POST", body: JSON.stringify({ reason: "console_retry_cleanup" }) });
       notify(res.verification?.state === "CONFIRMED" ? "ok" : "err",
-        res.verification?.state === "CONFIRMED" ? "Confirmed: the login and its sessions are gone." : "Still not confirmed. It keeps retrying in the background.");
+        res.verification?.state === "CONFIRMED" ? "Confirmed: the login and its sessions are gone. The signed receipt is on the lease." : "Still not confirmed. It keeps retrying in the background.");
       await refresh();
     } catch (err) {
       notify("err", (err as Error).message);

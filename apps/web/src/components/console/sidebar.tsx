@@ -31,9 +31,10 @@ export function Sidebar({ layout, mobileOpen, onCloseMobile }: { layout: Sidebar
   const current = sectionFromPath(pathname);
   const { collapsed } = layout;
   const { pendingReviews, recentTrips } = useAttention();
-  const badges: Partial<Record<ConsoleSection, React.ReactNode>> = {
-    jit: pendingReviews ? <Count n={pendingReviews} /> : null,
-    canaries: recentTrips ? <Dot /> : null,
+  // A count for things waiting on you, a red dot for something that went wrong.
+  const badges: Partial<Record<ConsoleSection, Badge>> = {
+    jit: pendingReviews ? { count: pendingReviews } : undefined,
+    canaries: recentTrips ? { alert: true } : undefined,
   };
 
   return (
@@ -76,29 +77,38 @@ export function Sidebar({ layout, mobileOpen, onCloseMobile }: { layout: Sidebar
   );
 }
 
+interface Badge { count?: number; alert?: boolean }
+
 function NavLink({ id, active, collapsed, badge, onNavigate }: {
-  id: ConsoleSection; active: boolean; collapsed: boolean; badge?: React.ReactNode; onNavigate: () => void;
+  id: ConsoleSection; active: boolean; collapsed: boolean; badge?: Badge; onNavigate: () => void;
 }) {
   const { label, icon: Icon } = SECTIONS[id];
+  const tip = badge?.count ? ` ·  waiting` : badge?.alert ? ` · needs attention` : label;
   return (
     <Link
       href={sectionHref(id)}
       onClick={onNavigate}
       aria-current={active ? "page" : undefined}
-      aria-label={collapsed ? label : undefined}
-      data-tip={collapsed ? label : undefined}
+      aria-label={collapsed ? tip : undefined}
+      data-tip={collapsed ? tip : undefined}
       className={`console-nav-item ${active ? "is-active" : ""}`}
     >
       {active && <motion.span layoutId="console-nav-pill" className="console-nav-pill" transition={{ type: "spring", stiffness: 520, damping: 42, mass: 0.8 }} aria-hidden />}
       <Icon className="h-4 w-4 shrink-0" strokeWidth={1.8} aria-hidden />
       <span className="console-label flex-1 truncate">{label}</span>
-      {badge && <span className={collapsed ? "absolute right-1.5 top-1.5" : "console-label"}>{badge}</span>}
+      {/* On the rail a small dot sits on the corner, clear of the icon; the tooltip carries the count. */}
+      {badge && (collapsed
+        ? <RailDot alert={badge.alert} />
+        : <span className="console-label">{badge.count ? <Count n={badge.count} /> : <Dot />}</span>)}
     </Link>
   );
 }
 
 const Count = ({ n }: { n: number }) => (
-  <span className="console-badge-in grid h-[18px] min-w-[18px] place-items-center rounded-full bg-[var(--al-accent)]/15 px-1.5 text-[11px] font-semibold tabular-nums text-[var(--al-accent)] ring-1 ring-inset ring-[var(--al-accent)]/25" aria-label={`${n} waiting`}>{n}</span>
+  <span className="console-badge-in console-count bg-[var(--al-accent)]/15 text-[var(--al-accent)] ring-1 ring-inset ring-[var(--al-accent)]/25" aria-label={`${n} waiting`}>{n}</span>
+);
+const RailDot = ({ alert }: { alert?: boolean }) => (
+  <span aria-hidden className={`console-badge-in absolute right-[3px] top-[3px] h-2 w-2 rounded-full shadow-[0_0_0_2px_var(--al-sidebar)] ${alert ? "bg-[var(--al-red)]" : "bg-[var(--al-accent)]"}`} />
 );
 const Dot = () => (
   <span className="relative block h-2 w-2" aria-label="Needs attention">

@@ -1,0 +1,62 @@
+# Feature gaps and opportunities
+
+December 2026. A working list to pick from, drawn from [MARKET_RESEARCH.md](MARKET_RESEARCH.md) (evidence, sources and design notes for every item) and [COMPETITOR_REVIEW.md](COMPETITOR_REVIEW.md). The codes (G1, I2…) match the sections there.
+
+- **Value:** who it helps and how much, judged from the evidence in the research.
+- **Size:** S is days, M is one to two weeks, L is a month or more.
+- **Status:** ✅ built · 🔨 in progress · ⏳ open · ✋ decided against for now.
+
+## Already built on `web/console-redesign`
+
+| Item | What shipped |
+|---|---|
+| I1 Read-only query tool | `aegis_query` runs one statement through a short read-only lease; the agent never sees a password |
+| I6 Lease ends with the agent session | The MCP server revokes the leases it issued when the session closes |
+| G2 Grant an existing role | Leases can grant approved roles such as `analytics_ro` |
+| C1–C3, C5, C6 | Honest comparison table, password tool opt-in, "estimated" spend, revocation keeps the lease's objects, proxy token in a header |
+| G1 decision | How hosted AegisLease reaches private databases is decided in [decision 0001](decisions/0001-private-network-connector.md); the connector itself is still open |
+
+## Revocation receipts (I2), as built
+
+- When the database confirms a lease's login and sessions are gone, the API signs a receipt (Ed25519) listing who held the lease, which database server confirmed it (name, database, PostgreSQL version, server ID), when it was asked for and confirmed, whether login was disabled first, how many sessions were ended, and that nothing was left. Its SHA-256 goes into the audit chain as `REVOCATION_RECEIPT_ISSUED`.
+- The receipt says what it can't see: read replicas and connection poolers such as PgBouncer.
+- Anyone can check a downloaded receipt offline with the public keys at `GET /api/revocation-receipts/keys`. The console checks it too, and shows it from the ended lease.
+- If a revocation is still unconfirmed 10 minutes after it was asked for (`AEGIS_REVOCATION_ALERT_MINUTES`), admins are emailed once, the Inbox item turns critical, the audit log records `LEASE_REVOCATION_STALLED`, and the webhook of the same name fires. `REVOCATION_RECEIPT_ISSUED` is a webhook too and carries the signed receipt.
+
+## What competitors have that we don't
+
+| # | Feature | Who has it | Value | Size | Status |
+|---|---|---|---|---|---|
+| G1 | **Reach a database inside a private network.** A small connector inside the customer's network that dials out, so no database is exposed to the internet | Infisical, Teleport, Tailscale PAM, Akeyless, Hoop | High for hosted customers; most production databases sit in a VPC | L | ⏳ Needed before self-serve hosted sign-up |
+| G3 | **Spend caps from real token usage.** Read each LLM response's `usage` and charge its actual cost, instead of a fixed price per request | LiteLLM, Portkey | Medium–high while "spend cap" is in the marketing | M | ⏳ Pairs with I4 below |
+| G5 | **Approve from Slack or Teams**, with the same "for less time" option as the console | StrongDM, Tailscale PAM | Medium; reviewers live in chat | S for an approve link in a webhook, M for a real Slack app | ⏳ |
+| G6 | **Session recording**: what was run during a person's access | Infisical, StrongDM, Teleport, Hoop (paid tiers) | Medium for teams with audit duties | L (needs a wire proxy) | ✋ Use I3 instead for now |
+| G7 | **More databases**: MySQL, MongoDB, and a Neon branch per lease | Vault, Infisical, Akeyless | Driven by lost deals; demand so far is small | M per engine | ⏳ |
+| G4 | **MCP over HTTP with OAuth** so hosted AI clients can connect without a local process | Aembit, Keycard, StrongDM | Low today; coding agents use stdio | M | ⏳ |
+| G8 | **More than three environments**, or one per pull request | Doppler (4 free, 15 on Team) | Low; three fixed environments keep labels simple | M–L | ✋ Until a pilot is blocked |
+| — | **Named emergency approvers**, and telling every skipped approver | Infisical | Medium for on-call teams | S | ⏳ |
+| — | **Two approvers for production** | Teleport | Medium for regulated teams | S–M | ⏳ |
+| — | **Read-only mode for the MCP server** that hides write tools | Doppler | Low–medium; cheap safety | S | ⏳ |
+| — | **Log proxy denials** (wrong method, cap reached) with the lease, so owners see an agent probing | Keycard | Medium | S | ⏳ |
+| — | **Labels on proxy tokens** (which run, which ticket) | Infisical | Low | S | ⏳ |
+
+## What nobody does well that customers need
+
+| # | Opportunity | The problem it solves | Value | Size | Status |
+|---|---|---|---|---|---|
+| I2 | **Revocation receipts.** A signed record per lease that the database confirmed the login and its sessions are gone, plus an alert when that can't be confirmed | Credentials expire but sessions keep working; failed revocations stay failed and nobody hears (Vault issues #10681, #8602, #21558) | High; it turns our one unique claim into something a customer can hand an auditor | S–M | ✅ Built (see below) |
+| I5 | **Scheduled revocation drill per database.** Issue a lease, connect, revoke, confirm the session ended, and record pass or fail on the database | Revocation fails on a specific database (a lost privilege, RDS without a true superuser) and people find out during an incident | High; catches broken revocation before it matters | S–M | ⏳ Natural next step after I2 |
+| I4 | **Spend caps that can't be exceeded.** Reserve the maximum before each LLM call, refund the difference after | LiteLLM has at least seven 2025–2026 reports of budgets recorded but not enforced | Medium–high for agent fleets | M | ⏳ |
+| I7 | **Scrub the real key from proxy responses**, and block token-issuing paths per upstream | An upstream can echo the injected secret back, so the agent sees it anyway | Medium; closes a real hole in "the agent never sees the key" | S buffered, M streaming | ⏳ |
+| I3 | **Tie each SQL statement to a lease without a proxy** by turning on statement logging for the lease's role | Buyers want to know what was done, without deploying a gateway | Medium | S to set, M to pull logs | ⏳ Check what RDS, Neon and Supabase allow first |
+| — | **"Expiring soon" notice you can act on**, and a 24-hour access strip per database | People are cut off mid-task, and nobody can see who had access when | Medium | S–M | ⏳ Phase 5 of the console plan |
+| — | **Spend forecast for agents**: "reaches its cap around 14:20 at this rate" | Agents run out of budget without warning | Low–medium | S | ⏳ Phase 5 |
+| — | **Blast-radius preview before every destructive action**, not only the kill switch | Deletes and rotations surprise people | Medium | S each | ⏳ Phase 5 |
+
+## Suggested order
+
+1. ✅ **I2 revocation receipts.**
+2. **I5 revocation drill**, which reuses the same confirmation and makes receipts trustworthy per database.
+3. **I4 + G3 real spend caps**, or rename the feature everywhere if they wait.
+4. **G1 private-network connector**, before opening hosted sign-up to companies with private databases.
+5. Small items in any order: named approvers, MCP read-only mode, proxy denial logging, I7.

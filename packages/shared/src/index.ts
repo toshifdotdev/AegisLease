@@ -233,6 +233,8 @@ export const AuditActionSchema = z.enum([
   "ORG_UPDATED",
   "ORG_LOGO_UPDATED",
   "ORG_LOGO_REMOVED",
+  "REVOCATION_RECEIPT_ISSUED",
+  "LEASE_REVOCATION_STALLED",
 ]);
 export type AuditAction = z.infer<typeof AuditActionSchema>;
 
@@ -667,6 +669,8 @@ export const WEBHOOK_EVENTS = [
   "SECRET_ROTATED",
   "SECRET_DELETED",
   "DB_TARGET_ROTATED",
+  "REVOCATION_RECEIPT_ISSUED",
+  "LEASE_REVOCATION_STALLED",
 ] as const;
 export const WebhookEventSchema = z.enum(WEBHOOK_EVENTS);
 export type WebhookEvent = z.infer<typeof WebhookEventSchema>;

@@ -154,7 +154,9 @@ export async function reconcileExpiredLeases(
 
 export function startLeaseReaperRuntime(
   reapFn: LeaseReaperHandler,
-  reconcileIntervalMs = 30_000
+  reconcileIntervalMs = 30_000,
+  /** Runs after each sweep, e.g. to report revocations that stay unconfirmed. */
+  afterSweep?: () => Promise<unknown>
 ): {
   worker: Worker<LeaseExpiryJobData>;
   stop: () => Promise<void>;
@@ -181,6 +183,8 @@ export function startLeaseReaperRuntime(
   const startSweep = () => {
     if (!sweep) sweep = reconcileExpiredLeases(reapFn)
       .catch(() => console.error("Lease reconciliation failed; will retry"))
+      .then(() => afterSweep?.())
+      .catch(() => console.error("Stalled revocation check failed; will retry"))
       .finally(() => { sweep = undefined; });
   };
   startSweep();

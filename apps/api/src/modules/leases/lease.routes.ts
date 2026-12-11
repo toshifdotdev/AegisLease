@@ -73,3 +73,8 @@ leaseRouter.get(
   requireAuth,
   asyncHandler(leaseController.handleAgentUsage)
 );
+
+// Signed revocation receipts. The key list is public so receipts can be checked offline.
+leaseRouter.get("/leases/:leaseId/revocation-receipt", requireAuthOrServiceToken, asyncHandler(leaseController.handleGetRevocationReceipt));
+leaseRouter.get("/revocation-receipts/keys", asyncHandler(leaseController.handleListReceiptKeys));
+leaseRouter.post("/revocation-receipts/verify", requireAuth, asyncHandler(leaseController.handleVerifyRevocationReceipt));

@@ -171,3 +171,23 @@ export async function handleAgentUsage(req: Request, res: Response) {
   );
   res.json(result);
 }
+
+export async function handleGetRevocationReceipt(req: Request, res: Response) {
+  const leaseId = z.string().uuid().parse(req.params.leaseId);
+  const document = await leaseService.getLeaseRevocationReceipt(getRequiredPrincipal(req), leaseId);
+  if (req.query.download === "1") {
+    res.setHeader("Content-Disposition", `attachment; filename="revocation-receipt-${leaseId}.json"`);
+  }
+  res.json(document);
+}
+
+/** Public keys only; safe to serve without a session so auditors can verify offline. */
+export async function handleListReceiptKeys(_req: Request, res: Response) {
+  res.setHeader("Cache-Control", "public, max-age=300");
+  res.json(leaseService.listReceiptPublicKeys());
+}
+
+export async function handleVerifyRevocationReceipt(req: Request, res: Response) {
+  const body = z.object({ document: z.record(z.unknown()) }).parse(req.body ?? {});
+  res.json(await leaseService.checkRevocationReceipt(getRequiredPrincipal(req), body.document));
+}

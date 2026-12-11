@@ -55,6 +55,21 @@
     background: linear-gradient(180deg, rgba(255, 255, 255, 0.075), rgba(255, 255, 255, 0.05));
     box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05), 0 1px 2px rgba(0, 0, 0, 0.5);
   }
+  /* Number badges. Flex centring with line-height 1 keeps a single digit in the middle of the circle. */
+  .console-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 18px;
+    min-width: 18px;
+    padding: 0 5px;
+    border-radius: 9999px;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+  }
+  .console-count.is-small { height: 16px; min-width: 16px; padding: 0 4px; font-size: 10px; }
   .console-nav-heading {
     display: flex;
     align-items: flex-end;
@@ -163,6 +178,7 @@
   .console-page-in { animation: console-page 0.28s var(--al-ease); }
   .console-badge-in { animation: console-badge 0.22s var(--al-ease); }
   .console-rise-in { animation: console-rise 0.32s var(--al-ease) both; }
+  .console-grow-x { transform-origin: left center; animation: console-grow-x 0.7s var(--al-ease) both; }
 }
 
 /* Loading placeholders: a soft sweep instead of Tailwind's blink. Unlayered so
@@ -199,10 +215,11 @@ body.console-resizing { cursor: col-resize; user-select: none; }
 @keyframes console-page { from { opacity: 0; transform: translateY(8px); } }
 @keyframes console-rise { from { opacity: 0; transform: translateY(6px); } }
 @keyframes console-badge { from { transform: scale(0.5); opacity: 0; } }
+@keyframes console-grow-x { from { transform: scaleX(0); } }
 @keyframes console-shimmer { from { background-position: 150% 0; } to { background-position: -50% 0; } }
 
 @media (prefers-reduced-motion: reduce) {
-  .console-fade-in, .console-pop-in, .console-page-in, .console-badge-in, .console-rise-in { animation: none; }
+  .console-fade-in, .console-pop-in, .console-page-in, .console-badge-in, .console-rise-in, .console-grow-x { animation: none; }
   .console-root .animate-pulse { animation: none; background-image: none; }
   .console-root[data-animate], .console-root[data-animate] .console-sidebar { transition: none; }
 }

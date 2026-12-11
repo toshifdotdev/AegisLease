@@ -46,7 +46,7 @@ export async function getProjectInbox(principal: AuthenticatedPrincipal, project
     })),
     safe(prisma.lease.findMany({
       where: { projectId, type: "POSTGRES_DYNAMIC", status: { in: ["REVOKING", "EXPIRING"] } },
-      select: { id: true, pgRoleName: true, issuedTo: true, cleanupRequestedAt: true, cleanupAttemptedAt: true,
+      select: { id: true, pgRoleName: true, issuedTo: true, cleanupRequestedAt: true, cleanupAttemptedAt: true, cleanupAlertedAt: true,
         environment: { select: { name: true } }, databaseTarget: { select: { id: true, name: true } } },
     })),
     safe(prisma.webhookDelivery.findMany({
@@ -95,7 +95,9 @@ export async function getProjectInbox(principal: AuthenticatedPrincipal, project
         reviewNote: r.reviewNote, expiresAt: iso(lease.expiresAt) } });
   }
   for (const l of cleanups ?? []) {
-    items.push({ id: `cleanup:${l.id}`, kind: "unconfirmed_revocation", severity: "warning", at: iso(l.cleanupAttemptedAt ?? l.cleanupRequestedAt),
+    // Once it has gone unconfirmed long enough for admins to be alerted, it is critical: the login may still work.
+    items.push({ id: `cleanup:${l.id}`, kind: "unconfirmed_revocation", severity: l.cleanupAlertedAt ? "critical" : "warning", at: iso(l.cleanupAttemptedAt ?? l.cleanupRequestedAt),
+      requestedAt: iso(l.cleanupRequestedAt), stalled: Boolean(l.cleanupAlertedAt),
       lease: { id: l.id, pgRoleName: l.pgRoleName, issuedTo: l.issuedTo, environment: l.environment.name, databaseTarget: l.databaseTarget } });
   }
 

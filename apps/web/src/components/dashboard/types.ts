@@ -147,7 +147,11 @@ export interface LeaseRecord {
     requestedAt: string | null;
     lastAttemptAt: string | null;
     verifiedAt: string | null;
+    /** Admins were alerted that the database hasn't confirmed this revocation. */
+    alertedAt?: string | null;
   } | null;
+  /** The signed revocation receipt, once the database confirmed the lease is gone. */
+  receipt?: { id: string; createdAt: string } | null;
   pgRoleName: string | null;
   /** Existing role the lease was granted instead of a built-in scope. */
   grantedRole?: string | null;

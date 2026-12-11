@@ -6,6 +6,7 @@ import { redis } from "../../config/redis";
 import { buildPagination } from "../../utils/pagination";
 import { sendCriticalAlertEmail } from "../email/email.service";
 import { HttpError } from "../../utils/http-error";
+import { canonicalJsonStringify } from "../../utils/canonical-json";
 import type { UpdateAuditRetentionPolicyInput } from "@aegislease/shared";
 import {
   assertOrgRole,
@@ -29,20 +30,7 @@ export interface RecordAuditParams {
  * Deterministically serializes JSON objects with sorted keys so PostgreSQL JSONB
  * round-trips always produce the exact same canonical string during verification.
  */
-export function canonicalJsonStringify(value: unknown): string {
-  if (value === null || typeof value !== "object") {
-    return JSON.stringify(value);
-  }
-  if (Array.isArray(value)) {
-    return `[${value.map((item) => canonicalJsonStringify(item)).join(",")}]`;
-  }
-  const record = value as Record<string, unknown>;
-  const sortedKeys = Object.keys(record).sort();
-  const entries = sortedKeys
-    .filter((k) => record[k] !== undefined)
-    .map((k) => `${JSON.stringify(k)}:${canonicalJsonStringify(record[k])}`);
-  return `{${entries.join(",")}}`;
-}
+export { canonicalJsonStringify };
 
 function computeChainLockId(organizationId: string | null): number {
   const key = `aegis:audit:lock:${organizationId ?? "global"}`;
@@ -134,6 +122,8 @@ const CRITICAL_ALERT_ACTIONS = new Set([
   "CANARY_TRIGGERED",
   "KILL_SWITCH_TRIGGERED",
   "REFRESH_TOKEN_REUSE",
+  // A login the database hasn't confirmed gone may still work.
+  "LEASE_REVOCATION_STALLED",
 ]);
 const CRITICAL_ALERT_SUPPRESSION_SECONDS = 300;
 

@@ -47,7 +47,24 @@ const lease = (id: string, targetId: string, scope: string, issuedTo: string, tt
 const ended = (state: "PENDING" | "CONFIRMED", ago: number, reason: string) => ({
   status: state === "PENDING" ? "REVOKING" : "REVOKED", revokedAt: at(-ago), revocationReason: reason,
   verification: { state, requestedAt: at(-ago), lastAttemptAt: at(state === "PENDING" ? -60 : -ago), verifiedAt: state === "CONFIRMED" ? at(-ago) : null },
+  receipt: state === "CONFIRMED" ? { id: `rcpt_${reason}`, createdAt: at(-ago) } : null,
 });
+
+/** The signed receipt for the support-triage lease that ended with its agent session. */
+const RECEIPT = {
+  receipt: {
+    type: "aegislease.revocation-receipt", version: 1, receiptId: "rcpt_mcp_session_ended", issuedAt: at(-7298), environment: "prod",
+    organization: { id: "org_kestrel", name: "Kestrel Systems" }, project: { id: "prj_payments", name: PROJECT_NAME },
+    lease: { id: "lse_a1c9e5", holder: "agent:support-triage", agent: "support-triage", access: "READ_ONLY", grantedRole: null, roleName: "lease_a1c9e5", issuedAt: at(-7600), scheduledEnd: at(-7300) },
+    database: { targetId: "tgt_prod_replica", name: "payments-prod-replica", databaseName: "payments", serverVersion: "16.4", systemIdentifier: "7312650983451209817" },
+    revocation: { outcome: "revoked", reason: "mcp_session_ended", requestedBy: "agent:support-triage", requestedAt: at(-7300), confirmedAt: at(-7298), secondsToConfirm: 2,
+      loginDisabledFirst: true, sessionsEnded: 2, sessionsRemaining: 0, roleRemoved: true, roleAbsentAtCheck: true, objectsKeptAndReassigned: 0 },
+    scope: "This confirms what the connector role could see on the database server named here: the lease's role is gone from pg_roles and no session for it is left in pg_stat_activity. Read replicas, and connection poolers such as PgBouncer that keep their own server connections, are outside this check.",
+  },
+  signature: { alg: "Ed25519", keyId: "9f3c2a71d4e8b605", value: "c2lnbmF0dXJlLXRlc3Qtb25seQ==" },
+  sha256: "4b1e0d3a9c27f6e58d1a0b2c3d4e5f60718293a4b5c6d7e8f9a0b1c2d3e4f5a6",
+  auditEntry: { sequence: 1827, entryHash: "8d2f61c04b9e3a7f5c1d0e2b4a6f8c9d1e3f5a7b9c0d2e4f6a8b0c1d3e5f7a9b" },
+};
 
 const leases = [
   lease("lse_c2d8f1", "tgt_prod_replica", "READ_ONLY", "agent:support-triage", 300, 125),
@@ -394,6 +411,8 @@ const routes: Array<[string, RegExp, unknown]> = [
     credentials: { connectionUrl: "postgresql://lease_new001:Zx9-test-only@db.kestrel.internal:5432/payments", username: "lease_new001", ttlSeconds: 1800, cappedByPolicy: false },
   }],
   ["POST", /^\/api\/leases\/[^/]+\/revoke$/, { verification: { state: "CONFIRMED" } }],
+  ["GET", /^\/api\/leases\/lse_a1c9e5\/revocation-receipt$/, RECEIPT],
+  ["POST", /^\/api\/revocation-receipts\/verify$/, { valid: true, keyId: "9f3c2a71d4e8b605", receiptId: "rcpt_mcp_session_ended", onRecord: true }],
   ["POST", /^\/api\/leases\/[^/]+\/renew$/, { remainingSeconds: 1800 }],
   ["PUT", /^\/api\/projects\/[^/]+\/db-targets\/[^/]+\/roles$/, { roles: [] }],
   ["POST", /^\/api\/projects\/[^/]+\/kill-switch$/, { revokedCount: 5 }],

@@ -2,12 +2,13 @@
 
 import { useEffect, useState } from "react";
 import { Button, Tooltip } from "@heroui/react";
-import { CircleCheck, Clock3, HeartPulse, Plus, RotateCw } from "lucide-react";
+import { CircleCheck, Clock3, FileCheck2, HeartPulse, Plus, RotateCw } from "lucide-react";
 import type { LeaseRecord } from "@/components/dashboard/types";
 import { EnvDot, Holder } from "../ui";
 import {
   accessLabel, endedSummary, formatDuration, isEndingSoon, reasonLabel, secondsLeft, timeAgo,
 } from "./lease-model";
+import { ReceiptDialog } from "./receipt-dialog";
 import { useLeaseActions } from "./use-lease-actions";
 
 export interface Horizon {
@@ -41,6 +42,7 @@ export function LeaseTable({ leases, now, mode, showDatabase = true, horizon, em
   label: string;
 }) {
   const actions = useLeaseActions();
+  const [receiptFor, setReceiptFor] = useState<string | null>(null);
   if (!leases.length) {
     return <div className="px-4 py-12 text-center text-console-ink-3">{emptyText}</div>;
   }
@@ -95,10 +97,15 @@ export function LeaseTable({ leases, now, mode, showDatabase = true, horizon, em
               <td className={`${td} whitespace-nowrap text-right`}>
                 {mode === "live"
                   ? <LiveActions lease={l} actions={actions} />
-                  : endedSummary(l).tone === "warn" && (
+                  : endedSummary(l).tone === "warn" ? (
                     <button type="button" disabled={!!actions.busy[l.id]} onClick={() => void actions.revoke(l)}
                       className="inline-flex h-7 items-center gap-1.5 rounded-md border border-console-line-strong px-2.5 text-xs text-console-ink-2 hover:text-console-ink disabled:opacity-50">
                       <RotateCw className={`h-3 w-3 ${actions.busy[l.id] ? "animate-spin" : ""}`} aria-hidden />Retry cleanup
+                    </button>
+                  ) : l.receipt && (
+                    <button type="button" onClick={() => setReceiptFor(l.id)} aria-label={`Revocation receipt for ${l.pgRoleName ?? l.id}`}
+                      className="inline-flex h-7 items-center gap-1.5 rounded-md border border-console-line-strong px-2.5 text-xs text-console-ink-2 transition-colors hover:border-[var(--al-green)]/40 hover:text-console-ink">
+                      <FileCheck2 className="h-3.5 w-3.5 text-[var(--al-green)]" aria-hidden />Receipt
                     </button>
                   )}
               </td>
@@ -106,6 +113,7 @@ export function LeaseTable({ leases, now, mode, showDatabase = true, horizon, em
           ))}
         </tbody>
       </table>
+      <ReceiptDialog leaseId={receiptFor} onClose={() => setReceiptFor(null)} />
     </div>
   );
 }

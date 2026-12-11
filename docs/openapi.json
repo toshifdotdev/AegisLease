@@ -6344,6 +6344,87 @@
           }
         }
       }
+    },
+    "/api/leases/{leaseId}/revocation-receipt": {
+      "get": {
+        "tags": [
+          "Leases"
+        ],
+        "summary": "Signed revocation receipt for a database lease",
+        "description": "Issued when the target database confirms the lease's role is gone from pg_roles and none of its sessions remain in pg_stat_activity. `receipt` is signed with Ed25519 over its canonical JSON (keys sorted, no whitespace); check it with the keys from /api/revocation-receipts/keys. The receipt's SHA-256 is chained into the audit log as REVOCATION_RECEIPT_ISSUED (`auditEntry`). Add `?download=1` for a file download.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/LeaseId"
+          },
+          {
+            "name": "download",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ receipt, signature: { alg, keyId, value }, sha256, howToVerify, auditEntry }`"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "RECEIPT_PENDING while the database hasn't confirmed the revocation; NOT_FOUND when the lease has no receipt"
+          }
+        }
+      }
+    },
+    "/api/revocation-receipts/keys": {
+      "get": {
+        "tags": [
+          "Leases"
+        ],
+        "summary": "Public keys that sign revocation receipts (no session needed)",
+        "description": "The current key and any earlier ones listed in AEGIS_RECEIPT_PREVIOUS_PUBLIC_KEYS, as raw base64 and PEM.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "`{ keys: [{ keyId, alg: \"Ed25519\", publicKey, pem, current }] }`"
+          }
+        }
+      }
+    },
+    "/api/revocation-receipts/verify": {
+      "post": {
+        "tags": [
+          "Leases"
+        ],
+        "summary": "Check a receipt's signature and compare it with the one on record",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "document": {
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "document"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`{ valid, reason?: MALFORMED | UNKNOWN_KEY | BAD_SIGNATURE, keyId, receiptId, onRecord }`. `onRecord` is null when the receipt belongs to a workspace you aren't in."
+          }
+        }
+      }
     }
   },
   "components": {

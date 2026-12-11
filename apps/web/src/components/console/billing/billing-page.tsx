@@ -91,12 +91,10 @@ export function BillingPage() {
           <section aria-labelledby="plans" className="mt-10">
             <div className="mb-3 flex flex-wrap items-center gap-3">
               <h2 id="plans" className="text-[13px] font-semibold">Plans</h2>
-              <Segmented label="Billing period" size="sm" value={interval} onChange={setInterval} options={[
-                { id: "monthly", label: "Monthly" }, { id: "annual", label: "Yearly" },
-              ]} />
-              <span className="ml-auto text-xs text-console-ink-3">Prices are per workspace, in US dollars.</span>
+              {/* On phones the table's first column is too narrow for the period switch, so it sits here. */}
+              <div className="sm:hidden"><PeriodSwitch interval={interval} onChange={setInterval} /></div>
             </div>
-            <PlanTable summary={s} interval={interval} suggested={suggested} subscribed={subscribed} canManage={canManage} busy={busy} onChoose={(t) => void go(t)} />
+            <PlanTable summary={s} interval={interval} onInterval={setInterval} suggested={suggested} subscribed={subscribed} canManage={canManage} busy={busy} onChoose={(t) => void go(t)} />
             <p className="mt-3 text-xs text-console-ink-3">
               {!canManage ? "Admins and owners change the plan."
                 : !s.dodoConfigured ? "Payments aren't set up on this server, so plans can't be bought here. Whoever runs it can add a Dodo Payments key."
@@ -174,7 +172,7 @@ function Usage({ summary: s }: { summary: BillingSummary }) {
               </div>
               {!unlimited && (
                 <div className="mt-2 h-1 overflow-hidden rounded-full bg-white/[0.06]" aria-hidden>
-                  <div className={`h-full rounded-full ${over ? "bg-[var(--al-red)]" : full ? "bg-brand-amber" : "bg-[linear-gradient(90deg,var(--al-teal),var(--al-blue))]"}`} style={{ width: `${Math.max(ratio * 100, 2)}%` }} />
+                  <div className={`console-grow-x h-full rounded-full ${over ? "bg-[var(--al-red)]" : full ? "bg-brand-amber" : "bg-[linear-gradient(90deg,var(--al-teal),var(--al-blue))]"}`} style={{ width: `${Math.max(ratio * 100, 2)}%` }} />
                 </div>
               )}
               <p className="mt-1.5 text-xs text-console-ink-3">{over ? "Over this plan's limit: nothing new can be added until you remove some or upgrade." : full ? "At the limit." : r.hint}</p>
@@ -187,32 +185,55 @@ function Usage({ summary: s }: { summary: BillingSummary }) {
   );
 }
 
-function PlanTable({ summary: s, interval, suggested, subscribed, canManage, busy, onChoose }: {
-  summary: BillingSummary; interval: BillingInterval; suggested: PlanTier | null; subscribed: boolean; canManage: boolean; busy: string | null; onChoose: (t: PaidPlanTier) => void;
+function PeriodSwitch({ interval, onChange }: { interval: BillingInterval; onChange: (i: BillingInterval) => void }) {
+  return (
+    <Segmented label="Billing period" size="sm" value={interval} onChange={onChange} options={[
+      { id: "monthly", label: "Monthly" }, { id: "annual", label: "Yearly" },
+    ]} />
+  );
+}
+
+function PlanTable({ summary: s, interval, onInterval, suggested, subscribed, canManage, busy, onChoose }: {
+  summary: BillingSummary; interval: BillingInterval; onInterval: (i: BillingInterval) => void; suggested: PlanTier | null;
+  subscribed: boolean; canManage: boolean; busy: string | null; onChoose: (t: PaidPlanTier) => void;
 }) {
   const cell = "px-4 py-2.5 text-left align-top";
   // The feature names stay in view while the plans scroll sideways on a phone.
   const pin = "sticky left-0 z-10 bg-console-panel";
+  // The best yearly saving across the paid plans, rounded down so it's never overstated.
+  const bestSaving = Math.max(0, ...TIERS.map((t) => s.pricing[t]).filter((p) => p.monthlyUsd > 0)
+    .map((p) => Math.floor(((p.monthlyUsd * 12 - p.annualTotalUsd) / (p.monthlyUsd * 12)) * 100)));
   return (
     <div className="relative overflow-x-auto console-card">
       <table className="w-full min-w-[640px] border-collapse text-[13px]" aria-label="Plans">
         <thead>
           <tr className="border-b border-console-line">
-            <th scope="col" className={`${cell} sticky left-0 z-10 w-32 bg-[color-mix(in_srgb,var(--al-panel)_82%,black)] sm:w-44`}><span className="sr-only">Feature</span></th>
+            <th scope="col" className={`${cell} sticky left-0 z-10 w-32 bg-[color-mix(in_srgb,var(--al-panel)_82%,black)] font-normal sm:w-48`}>
+              <span className="sr-only">Feature</span>
+              {/* The corner explains the prices beside it and switches the period. */}
+              <span aria-hidden className="hidden text-[13px] font-semibold text-console-ink sm:block">Compare plans</span>
+              <span className="mt-2 hidden sm:block"><PeriodSwitch interval={interval} onChange={onInterval} /></span>
+              {bestSaving > 0 && (
+                <span key={interval} className={`console-fade-in mt-2 hidden text-xs sm:block ${interval === "annual" ? "text-[var(--al-green)]" : "text-console-ink-3"}`}>
+                  {interval === "annual" ? `Saving up to ${bestSaving}% with yearly billing` : `Yearly billing saves up to ${bestSaving}%`}
+                </span>
+              )}
+              <span className="mt-1 hidden text-xs leading-snug text-console-ink-3 sm:block">Per workspace, in US dollars</span>
+            </th>
             {TIERS.map((t) => {
               const p = s.pricing[t];
               const price = interval === "annual" ? p.annualMonthlyEquivalentUsd : p.monthlyUsd;
               const current = s.planTier === t;
               const highlight = suggested === t;
               return (
-                <th key={t} scope="col" className={`${cell} font-normal ${highlight ? "bg-[var(--al-accent)]/[0.06]" : ""}`}>
+                <th key={t} scope="col" className={`${cell} font-normal transition-colors ${highlight ? "bg-[var(--al-accent)]/[0.06]" : ""}`}>
                   <span className="flex items-center gap-2 font-semibold text-console-ink">
                     {NAME[t]}
                     {current && <Tag tone="accent">Your plan</Tag>}
                   </span>
-                  <span className="mt-1 block tabular-nums text-console-ink">{price ? <>${price}<span className="text-xs text-console-ink-3"> / month</span></> : "Free"}</span>
+                  <span key={`${t}-${interval}`} className="console-rise-in mt-1 block tabular-nums text-console-ink">{price ? <><span className="text-[17px] font-semibold tracking-[-0.01em]">${price}</span><span className="text-xs text-console-ink-3"> / month</span></> : <span className="text-[17px] font-semibold">Free</span>}</span>
                   {price > 0 && interval === "annual" && (
-                    <span className="block text-xs tabular-nums text-console-ink-3">${p.annualTotalUsd.toLocaleString("en-US")} a year, saves ${(p.monthlyUsd * 12 - p.annualTotalUsd).toLocaleString("en-US")}</span>
+                    <span className="console-fade-in block text-xs tabular-nums text-console-ink-3">${p.annualTotalUsd.toLocaleString("en-US")} a year, saves ${(p.monthlyUsd * 12 - p.annualTotalUsd).toLocaleString("en-US")}</span>
                   )}
                   <span className="mt-1 block text-xs leading-snug text-console-ink-3">{p.tagline}</span>
                 </th>
