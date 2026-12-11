@@ -79,6 +79,7 @@ enum AuditAction {
   WEBHOOK_ENDPOINT_CREATED
   ACCESS_REQUEST_CREATED
   ACCESS_REQUEST_APPROVED
+  EMERGENCY_APPROVERS_UPDATED
   ACCESS_REQUEST_DENIED
   CANARY_CREATED
   CANARY_TRIGGERED
@@ -305,6 +306,8 @@ model Project {
   organizationId String
   name           String
   description    String?
+  /// Workspace admin and owner user IDs allowed to approve break-glass requests.
+  emergencyApproverIds String[] @default([])
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
@@ -519,6 +522,8 @@ model AccessRequest {
   reviewedAt           DateTime?
   /// Set when the reviewer approved for less time than requested.
   approvedTtlSeconds   Int?
+  /// The reviewer was named in the project policy when the approval was committed.
+  approvedByNamedApprover Boolean @default(false)
   issuedLeaseId        String?
   /// When the requester collected the one-time credential.
   claimedAt            DateTime?

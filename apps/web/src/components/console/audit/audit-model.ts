@@ -19,7 +19,7 @@ export const CATEGORY: Record<AuditAction, AuditCategory> = {
   PROXY_REQUEST_DENIED: "security",
   PROXY_SECRET_ECHO: "security",
   LEASE_QUERY_EXECUTED: "access", SANDBOX_QUERY_EXECUTED: "access", KILL_SWITCH_TRIGGERED: "access",
-  ACCESS_REQUEST_CREATED: "access", ACCESS_REQUEST_APPROVED: "access", ACCESS_REQUEST_DENIED: "access",
+  ACCESS_REQUEST_CREATED: "access", ACCESS_REQUEST_APPROVED: "access", ACCESS_REQUEST_DENIED: "access", EMERGENCY_APPROVERS_UPDATED: "access",
   DB_TARGET_REGISTERED: "access", DB_TARGET_ROTATED: "access", DB_TARGET_DISCONNECTING: "access", DB_TARGET_DISCONNECTED: "access",
   DB_TARGET_ENVIRONMENT_ASSIGNED: "access", DB_TARGET_ROLES_UPDATED: "access",
   AGENT_IDENTITY_CREATED: "access", AGENT_IDENTITY_REVOKED: "access", BURN_LINK_CREATED: "access", BURN_LINK_CONSUMED: "access",
@@ -86,7 +86,8 @@ export function describe(e: Pick<AuditEntry, "action" | "metadata" | "targetId">
     case "SANDBOX_QUERY_EXECUTED": return "Ran a query in the sandbox";
     case "KILL_SWITCH_TRIGGERED": return `Ran the kill switch: ${n("revokedLeaseCount") ?? 0} leases ended${str(m.reason) ? ` (${String(m.reason).replace(/_/g, " ")})` : ""}`;
     case "ACCESS_REQUEST_CREATED": return `Requested ${scope(m) ? `${scope(m)} ` : ""}access${env(m)}${length(m)}`;
-    case "ACCESS_REQUEST_APPROVED": return `Approved ${str(m.requestedBy) ? `${m.requestedBy}'s` : "an"} access request${env(m)}${length(m)}`;
+    case "ACCESS_REQUEST_APPROVED": return `Approved ${str(m.requestedBy) ? `${m.requestedBy}'s` : "an"} access request${env(m)}${length(m)}${m.namedApprover === true ? " as a named emergency approver" : ""}`;
+    case "EMERGENCY_APPROVERS_UPDATED": return "Changed the project's emergency approvers";
     case "ACCESS_REQUEST_DENIED": return "Denied an access request";
     case "DB_TARGET_REGISTERED": return `Registered the database ${str(m.name) ?? str(m.targetName) ?? ""}`.trim();
     case "DB_TARGET_ROTATED": return `Rotated the admin password of ${str(m.targetName) ?? "a database"}`;

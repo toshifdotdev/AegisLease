@@ -35,7 +35,7 @@ interface RequestSummary {
 /** One entry from GET /api/projects/:projectId/inbox. */
 export type InboxApiItem = { id: string; severity: "critical" | "review" | "warning" | "info"; at: string | null } & (
   | { kind: "canary_trip"; canary: { id: string; keyName: string; environment: EnvironmentName; triggeredCount: number; lastAttackerIp: string | null; autoKillSwitch: boolean } }
-  | { kind: "access_request"; reviewable: boolean; mine: boolean; request: RequestSummary }
+  | { kind: "access_request"; reviewable: boolean; canApprove?: boolean; canDeny?: boolean; mine: boolean; request: RequestSummary }
   | { kind: "ready_to_claim"; request: RequestSummary }
   | { kind: "unconfirmed_revocation"; stalled?: boolean; requestedAt?: string | null; lease: { id: string; pgRoleName: string | null; issuedTo: string; environment: EnvironmentName; databaseTarget: { id: string; name: string } | null } }
   | { kind: "webhook_failing"; webhook: { id: string; url: string }; failedDeliveries: number; retrying: number; lastStatusCode: number | null; lastError: string | null }
@@ -65,7 +65,7 @@ export interface AttentionItem {
   /** Where to look closer. */
   section?: ConsoleSection;
   /** Present when the viewer can approve or deny. */
-  request?: RequestSummary;
+  request?: RequestSummary & { canApprove: boolean; canDeny: boolean };
   /** Present when the viewer can collect an approved credential. */
   claim?: RequestSummary;
   /** Present for an unconfirmed revocation the viewer can retry. */
@@ -87,7 +87,9 @@ function describe(i: InboxApiItem, isAdmin: boolean): AttentionItem {
         detail: `${i.canary.keyName}${i.canary.lastAttackerIp ? ` from ${i.canary.lastAttackerIp}` : ""}${i.canary.autoKillSwitch ? " · kill switch ran" : ""}` };
     case "access_request": {
       const r = i.request;
-      return { ...base, section: "jit", request: i.reviewable ? r : undefined,
+      const canApprove = !i.mine && (i.canApprove ?? i.reviewable);
+      const canDeny = i.canDeny ?? i.reviewable;
+      return { ...base, section: "jit", request: canApprove || canDeny ? { ...r, canApprove, canDeny } : undefined,
         title: i.mine ? "Your access request is waiting for review" : `${r.requestedBy?.name ?? "Someone"} is requesting access`,
         detail: `${accessText(r)} in ${r.environment} · ${minutes(r.requestedTtlSeconds)}` };
     }

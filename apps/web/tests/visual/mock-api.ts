@@ -440,8 +440,8 @@ const routes: Array<[string, RegExp, unknown]> = [
 export interface ApiCall { method: string; path: string; body: unknown }
 
 /** Mocks the API. Returns the list of non-GET calls so tests can assert on them. */
-export async function mockApi(page: Page, { signedIn, probing = false, readyToClaim = false, twoFactor = true, plan = "subscribed" }: {
-  signedIn: boolean; probing?: boolean; readyToClaim?: boolean; twoFactor?: boolean; plan?: "subscribed" | "free";
+export async function mockApi(page: Page, { signedIn, probing = false, readyToClaim = false, twoFactor = true, plan = "subscribed", emergencyApprovers = false }: {
+  signedIn: boolean; probing?: boolean; readyToClaim?: boolean; twoFactor?: boolean; plan?: "subscribed" | "free"; emergencyApprovers?: boolean;
 }) {
   // Checkout and the billing portal live on the payment provider; answer them here so tests stay offline.
   await page.route("https://billing.example.test/**", (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<title>Payment provider</title>" }));
@@ -449,6 +449,13 @@ export async function mockApi(page: Page, { signedIn, probing = false, readyToCl
   if (probing) inbox.items = [...inbox.items, { id: "probing:lse_pxy771", kind: "proxy_probing", severity: "warning", at: null,
     lease: { id: "lse_pxy771", issuedTo: "agent:support-triage" } }];
   const calls: ApiCall[] = [];
+  let approverIds = emergencyApprovers ? [amara.id] : [];
+  const candidates = [
+    { role: "ADMIN", user: amara },
+    { role: "OWNER", user: { id: profile.id, email: profile.email, name: profile.name } },
+    { role: "ADMIN", user: { id: "usr_jo", email: "jo@kestrel.systems", name: "Jo Rivera" } },
+  ];
+  const canApprove = () => approverIds.length === 0 || approverIds.includes(profile.id);
   const projectLeases = readyToClaim ? [...leases, JIT_LEASE] : [...leases];
   await page.clock.setFixedTime(NOW);
   if (signedIn) {
@@ -486,7 +493,18 @@ export async function mockApi(page: Page, { signedIn, probing = false, readyToCl
         lease, proxy: { proxyToken: "lse_pxy_test0000only", proxyUrlPath: "/api/proxy", tokenHeader: "X-Aegis-Proxy-Token" },
       } });
     }
-    if (method === "GET" && /^\/api\/projects\/[^/]+\/inbox$/.test(pathname)) return route.fulfill({ status: 200, headers: cors, json: inbox });
+    if (/^\/api\/projects\/[^/]+\/emergency-approvers$/.test(pathname)) {
+      if (method === "PUT") {
+        approverIds = req.postDataJSON().approverIds;
+        return route.fulfill({ status: 200, headers: cors, json: { approverIds } });
+      }
+      if (method === "GET") return route.fulfill({ status: 200, headers: cors, json: { approverIds, candidates } });
+    }
+    if (method === "GET" && /^\/api\/projects\/[^/]+\/inbox$/.test(pathname)) {
+      const items = emergencyApprovers ? inbox.items.map((item) => item.kind === "access_request"
+        ? { ...item, reviewable: canApprove(), canApprove: canApprove(), canDeny: true } : item) : inbox.items;
+      return route.fulfill({ status: 200, headers: cors, json: { ...inbox, items } });
+    }
     if (method === "GET" && /^\/api\/orgs\/[^/]+\/audit$/.test(pathname) && new URL(req.url()).searchParams.has("beforeSequence")) {
       const before = Number(new URL(req.url()).searchParams.get("beforeSequence"));
       const older = [auditEntry(before - 1, 86400 * 7, "clara@kestrel.systems", "PROJECT_CREATED", { name: PROJECT_NAME })];
@@ -511,6 +529,11 @@ export async function mockApi(page: Page, { signedIn, probing = false, readyToCl
       return route.fulfill({ status: 200, headers: cors, json: { id: s.id, key: s.key, version, value: SECRET_VALUES[`${s.id}@${version}`] ?? `${s.key.toLowerCase()}-v${version}-test-only` } });
     }
     // With readyToClaim, Clara also has an approved request whose lease is still running.
+    if (emergencyApprovers && method === "GET" && /^\/api\/projects\/[^/]+\/access-requests$/.test(pathname)) {
+      const requests = accessRequests.map((entry) => ({ ...entry, canApprove: canApprove(), canDeny: true,
+        approvedByNamedApprover: entry.id === "req_old0091" }));
+      return route.fulfill({ status: 200, headers: cors, json: { requests, namedApproversRequired: approverIds.length > 0 } });
+    }
     if (readyToClaim && method === "GET" && /^\/api\/projects\/[^/]+\/access-requests$/.test(pathname)) {
       return route.fulfill({ status: 200, headers: cors, json: { requests: [CLAIMABLE_REQUEST, ...accessRequests] } });
     }

@@ -2,10 +2,12 @@ import type { Request, Response } from "express";
 import {
   CreateAccessRequestSchema,
   ReviewAccessRequestSchema,
+  UpdateEmergencyApproversSchema,
 } from "@aegislease/shared";
 import { z } from "zod";
-import { parseListPagination, buildPagination } from "../../utils/pagination";
+import { parseListPagination } from "../../utils/pagination";
 import { getRequiredPrincipal } from "../auth/auth.middleware";
+import { getEmergencyApprovers, updateEmergencyApprovers } from "./emergency-approvers.service";
 import * as jitService from "./jit.service";
 
 export async function handleCreateAccessRequest(req: Request, res: Response) {
@@ -51,4 +53,15 @@ export async function handleClaimAccessRequestCredentials(
     requestId
   );
   res.json(claimed);
+}
+
+export async function handleGetEmergencyApprovers(req: Request, res: Response) {
+  const projectId = z.string().uuid().parse(req.params.projectId);
+  res.json(await getEmergencyApprovers(getRequiredPrincipal(req), projectId));
+}
+
+export async function handleUpdateEmergencyApprovers(req: Request, res: Response) {
+  const projectId = z.string().uuid().parse(req.params.projectId);
+  const { approverIds } = UpdateEmergencyApproversSchema.parse(req.body);
+  res.json(await updateEmergencyApprovers(getRequiredPrincipal(req), projectId, approverIds));
 }

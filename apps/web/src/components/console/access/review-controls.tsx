@@ -22,8 +22,8 @@ export function useAccessRefresh() {
 }
 
 /** Approve (for the requested time or less) or deny one access request. */
-export function ReviewControls({ requestId, requestedTtlSeconds, layout = "stacked" }: {
-  requestId: string; requestedTtlSeconds: number; layout?: "stacked" | "inline";
+export function ReviewControls({ requestId, requestedTtlSeconds, layout = "stacked", canApprove = true, canDeny = true }: {
+  requestId: string; requestedTtlSeconds: number; layout?: "stacked" | "inline"; canApprove?: boolean; canDeny?: boolean;
 }) {
   const { notify } = useConsole();
   const refresh = useAccessRefresh();
@@ -51,21 +51,21 @@ export function ReviewControls({ requestId, requestedTtlSeconds, layout = "stack
     }
   };
 
-  const select = (
+  const select = canApprove && (
     <ConsoleSelect label="Approve for" hideLabel={layout === "inline"} value={ttl} onChange={setTtl}
       className={layout === "inline" ? "w-48" : "[&_label]:text-xs"}
       options={options.map((s, i) => ({ id: String(s), textValue: minutes(s), label: i === 0 ? `${minutes(s)} (as asked)` : minutes(s) }))} />
   );
   const buttons = (
     <>
-      <Button size="sm" variant="secondary" isDisabled={busy !== null} onPress={() => review("DENIED")}>{busy === "DENIED" ? "Denying…" : "Deny"}</Button>
-      <Button size="sm" variant="primary" isDisabled={busy !== null} onPress={() => review("APPROVED")}>{busy === "APPROVED" ? "Approving…" : "Approve"}</Button>
+      {canDeny && <Button size="sm" variant="secondary" isDisabled={busy !== null} onPress={() => review("DENIED")}>{busy === "DENIED" ? "Denying…" : "Deny"}</Button>}
+      {canApprove && <Button size="sm" variant="primary" isDisabled={busy !== null} onPress={() => review("APPROVED")}>{busy === "APPROVED" ? "Approving…" : "Approve"}</Button>}
     </>
   );
   return layout === "inline" ? (
     <div className="flex items-center justify-end gap-2">{select}{buttons}</div>
   ) : (
-    <div className="mt-3 space-y-2">{select}<div className="grid grid-cols-2 gap-2">{buttons}</div></div>
+    <div className="mt-3 space-y-2">{select}<div className={canApprove && canDeny ? "grid grid-cols-2 gap-2" : "grid"}>{buttons}</div></div>
   );
 }
 

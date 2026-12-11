@@ -1,4 +1,5 @@
 import type { NextFunction, Request, Response } from "express";
+import type { Prisma } from "@prisma/client";
 import { consumePrincipalRateLimit } from "../../middlewares/rate-limiter";
 import {
   hasMinimumOrgRole,
@@ -277,7 +278,8 @@ export function assertServiceTokenScope(
 export async function assertOrgRole(
   principal: AuthenticatedPrincipal,
   organizationId: string,
-  minimumRole: OrgRole
+  minimumRole: OrgRole,
+  db: Pick<Prisma.TransactionClient, "orgMember" | "organization"> = prisma
 ) {
   if ((principal.authType !== "JWT" || principal.scopedOrgId) && principal.scopedOrgId !== organizationId) {
     throw new HttpError(
@@ -292,7 +294,7 @@ export async function assertOrgRole(
     if (principal.scopedOrgId !== organizationId || !hasMinimumOrgRole("READER", minimumRole)) {
       throw new HttpError(403, "This operation exceeds the service token's authority", "FORBIDDEN_SERVICE_TOKEN_SCOPE");
     }
-    const organization = await prisma.organization.findUnique({
+    const organization = await db.organization.findUnique({
       where: { id: organizationId },
     });
     if (!organization) {
@@ -310,7 +312,7 @@ export async function assertOrgRole(
     };
   }
 
-  const membership = await prisma.orgMember.findUnique({
+  const membership = await db.orgMember.findUnique({
     where: {
       organizationId_userId: {
         organizationId,

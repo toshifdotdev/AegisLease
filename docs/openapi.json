@@ -3495,15 +3495,20 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "accessRequests": {
+                    "requests": {
                       "type": "array",
                       "items": {
                         "$ref": "#/components/schemas/AccessRequest"
                       }
+                    },
+                    "namedApproversRequired": {
+                      "type": "boolean",
+                      "description": "The project uses a named approver list."
                     }
                   },
                   "required": [
-                    "accessRequests"
+                    "requests",
+                    "namedApproversRequired"
                   ]
                 }
               }
@@ -3577,7 +3582,7 @@
             "$ref": "#/components/responses/NotFound"
           }
         },
-        "description": "Only one review can run at a time; a concurrent second review answers 409 ALREADY_REVIEWED."
+        "description": "The decision transaction locks the current project policy and request. Approval requires a named approver when the list is nonempty. Self-approval returns 403 SELF_APPROVAL_FORBIDDEN. An approver missing from a nonempty list receives 403 EMERGENCY_APPROVER_REQUIRED. Denial permissions are independent of the list. A second completed review returns 409 ALREADY_REVIEWED."
       }
     },
     "/api/access-requests/{requestId}/claim": {
@@ -5958,6 +5963,18 @@
                               "null"
                             ],
                             "format": "date-time"
+                          },
+                          "canApprove": {
+                            "type": "boolean",
+                            "description": "The caller may approve a pending request."
+                          },
+                          "canDeny": {
+                            "type": "boolean",
+                            "description": "The caller may deny a pending request."
+                          },
+                          "reviewable": {
+                            "type": "boolean",
+                            "description": "Approval eligibility for a pending request."
                           }
                         },
                         "additionalProperties": true
@@ -6818,6 +6835,165 @@
           },
           "401": {
             "description": "Invalid or missing authentication"
+          }
+        }
+      }
+    },
+    "/api/projects/{projectId}/emergency-approvers": {
+      "parameters": [
+        {
+          "name": "projectId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "tags": [
+          "JIT"
+        ],
+        "summary": "Read the project's emergency approver policy",
+        "description": "Workspace ADMIN or OWNER. Candidates are active admins and owners in this workspace.",
+        "responses": {
+          "200": {
+            "description": "Saved approvers and eligible candidates",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "approverIds",
+                    "candidates"
+                  ],
+                  "properties": {
+                    "approverIds": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "maxItems": 50,
+                      "uniqueItems": true
+                    },
+                    "candidates": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "role",
+                          "user"
+                        ],
+                        "properties": {
+                          "role": {
+                            "type": "string",
+                            "enum": [
+                              "ADMIN",
+                              "OWNER"
+                            ]
+                          },
+                          "user": {
+                            "type": "object",
+                            "required": [
+                              "id",
+                              "name",
+                              "email"
+                            ],
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "email": {
+                                "type": "string",
+                                "format": "email"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "JIT"
+        ],
+        "summary": "Replace the project's emergency approver policy",
+        "description": "Workspace ADMIN or OWNER. Only active workspace admins and owners may be named. An empty array allows any eligible workspace admin or owner to approve someone else's request. Self-approval is forbidden regardless of the list. Changes are audited.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "approverIds"
+                ],
+                "properties": {
+                  "approverIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "maxItems": 50,
+                    "uniqueItems": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved approvers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "approverIds"
+                  ],
+                  "properties": {
+                    "approverIds": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "maxItems": 50,
+                      "uniqueItems": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid, duplicate or ineligible approvers"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
           }
         }
       }
@@ -7989,6 +8165,18 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "canApprove": {
+            "type": "boolean",
+            "description": "The caller may approve a pending request."
+          },
+          "canDeny": {
+            "type": "boolean",
+            "description": "The caller may deny a pending request."
+          },
+          "approvedByNamedApprover": {
+            "type": "boolean",
+            "description": "Approval was committed by a reviewer named in the project policy."
           }
         },
         "required": [

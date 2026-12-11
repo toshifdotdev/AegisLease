@@ -50,7 +50,7 @@ December 2026. A working list to pick from, drawn from [MARKET_RESEARCH.md](MARK
 | G7 | **More databases**: MySQL, MongoDB, and a Neon branch per lease | Vault, Infisical, Akeyless | Driven by lost deals; demand so far is small | M per engine | ⏳ |
 | G4 | **MCP over HTTP with OAuth** so hosted AI clients can connect without a local process | Aembit, Keycard, StrongDM | Low today; coding agents use stdio | M | ⏳ |
 | G8 | **More than three environments**, or one per pull request | Doppler (4 free, 15 on Team) | Low; three fixed environments keep labels simple | M–L | ✋ Until a pilot is blocked |
-| — | **Named emergency approvers**, and telling every skipped approver | Infisical | Medium for on-call teams | S | ⏳ |
+| — | **Named emergency approvers** for break-glass requests | Infisical | Medium for on-call teams | S | ✅ |
 | — | **Two approvers for production** | Teleport | Medium for regulated teams | S–M | ⏳ |
 | — | **Read-only mode for the MCP server** that hides write tools | Doppler | Low–medium; cheap safety | S | ✅ |
 | — | **Log proxy denials** (wrong method, cap reached) with the lease, so owners see an agent probing | Keycard | Medium | S | ✅ |
@@ -92,3 +92,7 @@ Add up to 20 distinct `key=value` labels when creating a token. The token table 
 ## MCP read-only mode, as built
 
 Set `--read-only` or `AEGIS_MCP_READ_ONLY=1` on the local MCP server. For hosted MCP, send `X-Aegis-MCP-Read-Only: 1` on every request. Either mode allows the read-only SQL tool and four metadata reads. Hidden tools also fail when called by name. The hosted header selects the tool set per request and leaves the underlying token permissions in effect.
+
+## Named emergency approvers, as built
+
+Admins and owners may configure a list of eligible reviewers per project. A nonempty list limits approval of that project's break-glass requests to its named admins and owners. With an empty list, any admin or owner can approve someone else's request. Everyone, including owners, needs another person to approve their own request. The audit records list changes and approvals made under the named policy.

@@ -194,6 +194,7 @@ export const AuditActionSchema = z.enum([
   "WEBHOOK_ENDPOINT_CREATED",
   "ACCESS_REQUEST_CREATED",
   "ACCESS_REQUEST_APPROVED",
+  "EMERGENCY_APPROVERS_UPDATED",
   "ACCESS_REQUEST_DENIED",
   "CANARY_CREATED",
   "CANARY_TRIGGERED",
@@ -707,6 +708,11 @@ export const ReviewAccessRequestSchema = z.object({
 export type ReviewAccessRequestInput = z.infer<
   typeof ReviewAccessRequestSchema
 >;
+
+export const UpdateEmergencyApproversSchema = z.object({
+  approverIds: z.array(z.string().uuid().transform((id) => id.toLowerCase())).max(50)
+    .refine((ids) => new Set(ids).size === ids.length, "Select each approver only once"),
+});
 
 /**
  * The events AegisLease actually sends to webhooks. Subscribing to any other

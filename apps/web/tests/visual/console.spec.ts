@@ -245,6 +245,30 @@ test("access requests page reviews inline and hands over an approved credential"
   await expect(table.getByRole("row").filter({ hasText: "migration lock" })).toContainText("Use the runbook job instead");
 });
 
+test("an admin can manage named emergency approvers and sees approval eligibility on requests and in the Inbox", async ({ page }) => {
+  const calls = await mockApi(page, { signedIn: true, emergencyApprovers: true });
+  await page.goto("/dashboard/access-requests");
+  const table = page.getByRole("table", { name: "Access requests" });
+  await expect(page.getByText("Only named emergency approvers can approve.")).toBeVisible();
+  await expect(table.getByRole("button", { name: "Deny", exact: true })).toBeVisible();
+  await expect(table.getByRole("button", { name: "Approve", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: /^Inbox,/ }).click();
+  const inbox = page.getByRole("dialog", { name: "Inbox" });
+  await expect(inbox.getByRole("button", { name: "Deny", exact: true })).toBeVisible();
+  await expect(inbox.getByRole("button", { name: "Approve", exact: true })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Emergency approvers" }).click();
+  const dialog = page.getByRole("dialog", { name: "Emergency approvers" });
+  await expect(dialog.getByRole("checkbox", { name: /Amara Osei/ })).toBeChecked();
+  await dialog.getByRole("checkbox", { name: /Clara Okafor/ }).check();
+  await dialog.getByRole("button", { name: "Save approvers" }).click();
+  await expect.poll(() => calls.find((call) => call.method === "PUT" && call.path.endsWith("/emergency-approvers"))?.body)
+    .toEqual({ approverIds: ["usr_amara", "usr_clara"] });
+  await expect(table.getByRole("button", { name: "Approve", exact: true })).toBeVisible();
+  await page.getByRole("radio", { name: /Approved/ }).click();
+  await expect(table.getByText("Named approver", { exact: true })).toBeVisible();
+});
+
 test("a refused token shows the last rule and its probing warning opens the token page", async ({ page }) => {
   await mockApi(page, { signedIn: true, probing: true });
   await page.goto("/dashboard/ai-proxy");

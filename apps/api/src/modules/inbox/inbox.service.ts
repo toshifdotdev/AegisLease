@@ -3,6 +3,7 @@ import { prisma } from "../../config/prisma";
 import { HttpError } from "../../utils/http-error";
 import { assertOrgRole, assertServiceTokenScope, type AuthenticatedPrincipal } from "../auth/auth.middleware";
 import { isCanaryTripOpen } from "../canary/canary.service";
+import { accessReviewPermissions } from "../jit/review-policy";
 import { getScopedProxyUsage } from "../proxy/proxy.service";
 import { compareProjectEnvironments } from "../vault/vault.service";
 
@@ -90,9 +91,9 @@ export async function getProjectInbox(principal: AuthenticatedPrincipal, project
   }
   for (const r of pending ?? []) {
     const mine = r.requestedByUserId === principal.userId;
+    const permissions = accessReviewPermissions(membership.role, principal.userId, r.requestedByUserId, project.emergencyApproverIds);
     items.push({ id: `request:${r.id}`, kind: "access_request", severity: "review", at: iso(r.createdAt),
-      // Owners may approve their own requests; other admins may not.
-      reviewable: canReview && (!mine || membership.role === "OWNER"), mine,
+      reviewable: permissions.canApprove, ...permissions, mine,
       request: { id: r.id, environment: r.environmentName, leaseType: r.leaseType, scope: r.scope,
         requestedTtlSeconds: r.requestedTtlSeconds, databaseTargetId: r.databaseTargetId, reason: r.reason, requestedBy: r.requestedBy } });
   }

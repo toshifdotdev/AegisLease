@@ -258,6 +258,11 @@ export interface AccessRequestRecord {
   reviewedAt: string | null;
   /** Set when the reviewer approved for less time than requested. */
   approvedTtlSeconds?: number | null;
+  /** The approval was made by someone named in the project's policy. */
+  approvedByNamedApprover?: boolean;
+  /** Approval and denial eligibility for the current viewer. */
+  canApprove?: boolean;
+  canDeny?: boolean;
   issuedLeaseId: string | null;
   /** When the requester collected the one-time credential. */
   claimedAt?: string | null;

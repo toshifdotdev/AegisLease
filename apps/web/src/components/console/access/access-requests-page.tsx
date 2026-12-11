@@ -11,8 +11,9 @@ import { useConsole } from "../console-context";
 import { CredentialDialog, type ShownCredential } from "../credential-dialog";
 import { isLive, timeAgo } from "../leases/lease-model";
 import { PageHeader } from "../section-page";
-import { EnvDot, Holder, Segmented } from "../ui";
+import { EnvDot, Holder, Segmented, Tag } from "../ui";
 import { useProjectLeases } from "../use-attention";
+import { EmergencyApproversDialog } from "./emergency-approvers-dialog";
 import { ClaimButton, minutes, ReviewControls } from "./review-controls";
 
 type Filter = "PENDING" | "APPROVED" | "DENIED" | "ALL";
@@ -31,13 +32,14 @@ export function AccessRequestsPage() {
     queryKey: ["access-requests", activeProject?.id],
     enabled: Boolean(activeProject),
     refetchInterval: 30_000,
-    queryFn: () => apiFetch<{ requests: AccessRequestRecord[] }>(`/api/projects/${activeProject!.id}/access-requests?limit=200`).then((r) => r.requests ?? []),
+    queryFn: () => apiFetch<{ requests: AccessRequestRecord[]; namedApproversRequired?: boolean }>(`/api/projects/${activeProject!.id}/access-requests?limit=200`),
   });
   const [filter, setFilter] = useState<Filter>("PENDING");
   const [mineOnly, setMineOnly] = useState(false);
   const [credential, setCredential] = useState<ShownCredential | null>(null);
+  const [approversOpen, setApproversOpen] = useState(false);
 
-  const all = requests.data ?? [];
+  const all = requests.data?.requests ?? [];
   const count = (s: Filter) => all.filter((r) => s === "ALL" || r.status === s).length;
   const shown = all.filter((r) => (filter === "ALL" || r.status === filter) && (!mineOnly || r.requestedBy.id === profile.id));
   // Approved credentials can be collected only while their lease is still running.
@@ -56,7 +58,10 @@ export function AccessRequestsPage() {
 
   return (
     <>
-      <PageHeader id="jit" actions={<Button size="sm" variant="primary" onPress={() => openRequestAccess()}><Send className="h-3.5 w-3.5" />Request access</Button>} />
+      <PageHeader id="jit" actions={<div className="flex flex-wrap items-center gap-2">
+        {canManage && <Button size="sm" variant="secondary" onPress={() => setApproversOpen(true)}>Emergency approvers</Button>}
+        <Button size="sm" variant="primary" onPress={() => openRequestAccess()}><Send className="h-3.5 w-3.5" />Request access</Button>
+      </div>} />
 
       <div className="mb-3 flex flex-wrap items-center gap-3">
         <Segmented label="Request status" value={filter} onChange={setFilter} options={[
@@ -69,7 +74,8 @@ export function AccessRequestsPage() {
           <input type="checkbox" checked={mineOnly} onChange={(e) => setMineOnly(e.target.checked)} className="h-4 w-4 accent-[var(--al-accent)]" />
           Only my requests
         </label>
-        {!canManage && <span className="ml-auto text-xs text-console-ink-3">Workspace admins review requests.</span>}
+        {requests.data?.namedApproversRequired ? <span className="text-xs text-console-ink-3">Only named emergency approvers can approve.</span>
+          : !canManage && <span className="ml-auto text-xs text-console-ink-3">Workspace admins review requests.</span>}
       </div>
 
       <div className="overflow-hidden console-card">
@@ -96,7 +102,8 @@ export function AccessRequestsPage() {
               <tbody>
                 {shown.map((r) => {
                   const mine = r.requestedBy.id === profile.id;
-                  const reviewable = r.status === "PENDING" && canManage && (!mine || owner);
+                  const canApprove = r.status === "PENDING" && !mine && (r.canApprove ?? canManage);
+                  const canDeny = r.status === "PENDING" && (r.canDeny ?? (canManage && (!mine || owner)));
                   const claimable = r.status === "APPROVED" && mine && !r.claimedAt && !!r.issuedLeaseId && liveLeases.has(r.issuedLeaseId);
                   const granted = r.approvedTtlSeconds ?? r.requestedTtlSeconds;
                   return (
@@ -119,9 +126,9 @@ export function AccessRequestsPage() {
                       <td className={`${td} hidden max-w-[22rem] text-console-ink-2 lg:table-cell`}><span className="line-clamp-2" title={r.reason}>{r.reason}</span></td>
                       <td className={td}><Status request={r} now={now} live={!!r.issuedLeaseId && liveLeases.has(r.issuedLeaseId)} /></td>
                       <td className={`${td} whitespace-nowrap text-right`}>
-                        {reviewable && <ReviewControls layout="inline" requestId={r.id} requestedTtlSeconds={r.requestedTtlSeconds} />}
+                        {(canApprove || canDeny) && <ReviewControls layout="inline" requestId={r.id} requestedTtlSeconds={r.requestedTtlSeconds} canApprove={canApprove} canDeny={canDeny} />}
                         {claimable && <ClaimButton requestId={r.id} onClaimed={setCredential} />}
-                        {r.status === "PENDING" && mine && !reviewable && <span className="text-xs text-console-ink-3">Waiting for an admin</span>}
+                        {r.status === "PENDING" && mine && <span className="text-xs text-console-ink-3">Someone else must approve</span>}
                       </td>
                     </tr>
                   );
@@ -132,6 +139,7 @@ export function AccessRequestsPage() {
         )}
       </div>
       <CredentialDialog credential={credential} onClose={() => setCredential(null)} />
+      {canManage && approversOpen && <EmergencyApproversDialog key={activeProject.id} projectId={activeProject.id} onClose={() => setApproversOpen(false)} />}
     </>
   );
 }
@@ -154,6 +162,7 @@ function Status({ request: r, now, live }: { request: AccessRequestRecord; now: 
     return (
       <span className="block">
         <span className="flex items-center gap-1.5 text-console-ink-2"><CircleCheck className="h-3.5 w-3.5 text-[var(--al-green)]" aria-hidden />Approved{by}</span>
+        {r.approvedByNamedApprover && <Tag className="mt-1">Named approver</Tag>}
         <span className="mt-0.5 block text-xs text-console-ink-3">{after}{r.reviewedAt ? ` · ${timeAgo(r.reviewedAt, now)}` : ""}</span>
       </span>
     );

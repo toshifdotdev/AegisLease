@@ -6,6 +6,7 @@ import type {
 import { prisma } from "../../config/prisma";
 import { redis } from "../../config/redis";
 import { HttpError } from "../../utils/http-error";
+import { log } from "../../utils/logger";
 import { parseListPagination, buildPagination, type ListPagination } from "../../utils/pagination";
 import { recordAuditEvent } from "../audit/audit.service";
 import {
@@ -15,12 +16,12 @@ import {
 import { decryptSecret, encryptSecret } from "../crypto/envelope";
 import { getOrgKek, resolveEnvelopeKek } from "../crypto/org-kek";
 import { keyring } from "../crypto/keyring";
-import { issueDynamicPostgresLease } from "../leases/lease.service";
+import { issueDynamicPostgresLease, reapOrRevokeLease } from "../leases/lease.service";
 import { findDatabaseTargetForEnvironment } from "../leases/target-environment";
 import { issueStaticEnvBundleLease } from "../vault/vault.service";
+import { accessReviewPermissions } from "./review-policy";
 
 const JIT_CLAIM_REDIS_PREFIX = "aegis:jit:claim:";
-const JIT_REVIEW_LOCK_PREFIX = "aegis:jit:review-lock:";
 
 export async function createAccessRequest(
   principal: AuthenticatedPrincipal,
@@ -91,7 +92,7 @@ export async function listProjectAccessRequests(
   if (!project) {
     throw new HttpError(404, "Project not found", "NOT_FOUND");
   }
-  await assertOrgRole(principal, project.organizationId, "READER");
+  const { membership } = await assertOrgRole(principal, project.organizationId, "READER");
 
   const where = { projectId };
   const { offset, limit } = pagination ?? { offset: 0, limit: 50 };
@@ -109,14 +110,21 @@ export async function listProjectAccessRequests(
     prisma.accessRequest.count({ where }),
   ]);
 
-  return { requests, pagination: buildPagination(total, offset, limit) };
+  return {
+    requests: requests.map((request) => ({
+      ...request,
+      ...accessReviewPermissions(membership.role, principal.userId, request.requestedByUserId, project.emergencyApproverIds),
+    })),
+    namedApproversRequired: project.emergencyApproverIds.length > 0,
+    pagination: buildPagination(total, offset, limit),
+  };
 }
 
 /**
  * Approves or denies a JIT Break-Glass Access Request.
  * When APPROVED:
  *  - Automatically provisions the ephemeral Postgres role or env bundle
- *  - Stores the encrypted credentials in Redis (`aegis:jit:claim:<id>`) so ONLY
+ *  - Stores the encrypted credentials in Redis under the request and lease so ONLY
  *    the requester can retrieve them once via atomic `GETDEL`!
  */
 export async function reviewAccessRequest(
@@ -137,47 +145,68 @@ export async function reviewAccessRequest(
   if (!accessReq) {
     throw new HttpError(404, "Access request not found", "NOT_FOUND");
   }
-  const { membership } = await assertOrgRole(principal, accessReq.organizationId, "ADMIN");
-  if (accessReq.status !== "PENDING") {
-    throw new HttpError(
-      409,
-      `Access request has already been ${accessReq.status.toLowerCase()}`,
-      "ALREADY_REVIEWED"
-    );
-  }
-
-  if (
-    accessReq.requestedByUserId === principal.userId &&
-    membership.role !== "OWNER"
-  ) {
-    throw new HttpError(
-      403,
-      "Non-owner admins cannot self-approve their own break-glass request",
-      "SELF_APPROVAL_FORBIDDEN"
-    );
-  }
-
-  const approvedTtlSeconds = input.decision === "APPROVED" ? input.approvedTtlSeconds : undefined;
-  if (approvedTtlSeconds !== undefined && approvedTtlSeconds > accessReq.requestedTtlSeconds) {
-    throw new HttpError(400, "An approval can shorten the requested time, not extend it", "APPROVAL_LONGER_THAN_REQUEST");
-  }
-
-  if (input.decision === "APPROVED") {
-    if (accessReq.requestedBy.deactivatedAt !== null) {
-      throw new HttpError(403, "The requester account is deactivated", "FORBIDDEN");
-    }
-    await assertOrgRole(principalFor(accessReq), accessReq.organizationId, "READER");
-  }
-
-  // One reviewer at a time: a second concurrent review must not mint a second lease.
-  const lockKey = `${JIT_REVIEW_LOCK_PREFIX}${accessReq.id}`;
-  if ((await redis.set(lockKey, principal.userId ?? principal.email, "EX", 60, "NX")) !== "OK") {
-    throw new HttpError(409, "Another reviewer is deciding this request right now", "ALREADY_REVIEWED");
-  }
+  await assertOrgRole(principal, accessReq.organizationId, "ADMIN");
+  let issuedLeaseId: string | undefined;
   try {
-    return await decideAccessRequest(principal, accessReq, input, approvedTtlSeconds);
-  } finally {
-    await redis.del(lockKey).catch(() => undefined);
+    return await prisma.$transaction(async (tx) => {
+      // A policy update waits for in-flight approvals. These locks are
+      // compatible with the foreign-key checks performed during issuance.
+      const [policy] = await tx.$queryRaw<Array<{ emergencyApproverIds: string[] }>>`
+        SELECT "emergencyApproverIds" FROM "Project" WHERE id = ${accessReq.projectId} FOR SHARE
+      `;
+      const [current] = await tx.$queryRaw<Array<{ status: string }>>`
+        SELECT status::text FROM "AccessRequest" WHERE id = ${requestId} FOR NO KEY UPDATE
+      `;
+      if (!policy || current?.status !== "PENDING") {
+        throw new HttpError(409, "This access request is no longer pending", "ALREADY_REVIEWED");
+      }
+      await tx.$queryRaw`
+        SELECT id FROM "OrgMember" WHERE "organizationId" = ${accessReq.organizationId}
+        AND "userId" IN (${principal.userId}, ${accessReq.requestedByUserId}) ORDER BY id FOR SHARE
+      `;
+      const { membership } = await assertOrgRole(principal, accessReq.organizationId, "ADMIN", tx);
+      const approving = input.decision === "APPROVED";
+      const permissions = accessReviewPermissions(membership.role, principal.userId, accessReq.requestedByUserId, policy.emergencyApproverIds);
+      if (approving && !permissions.canApprove) {
+        if (principal.userId === accessReq.requestedByUserId) {
+          throw new HttpError(403, "You cannot approve your own access request", "SELF_APPROVAL_FORBIDDEN");
+        }
+        throw new HttpError(403, "Only a named emergency approver can approve this request", "EMERGENCY_APPROVER_REQUIRED");
+      }
+      if (!approving && !permissions.canDeny) {
+        throw new HttpError(403, "You cannot review your own access request", "SELF_APPROVAL_FORBIDDEN");
+      }
+
+      const approvedTtlSeconds = approving ? input.approvedTtlSeconds : undefined;
+      if (approvedTtlSeconds !== undefined && approvedTtlSeconds > accessReq.requestedTtlSeconds) {
+        throw new HttpError(400, "An approval can shorten the requested time, not extend it", "APPROVAL_LONGER_THAN_REQUEST");
+      }
+      if (approving) {
+        const [requester] = await tx.$queryRaw<Array<{ deactivatedAt: Date | null }>>`
+          SELECT "deactivatedAt" FROM "User" WHERE id = ${accessReq.requestedByUserId} FOR SHARE
+        `;
+        if (!requester || requester.deactivatedAt !== null) {
+          throw new HttpError(403, "The requester account is deactivated", "FORBIDDEN");
+        }
+        await assertOrgRole(principalFor(accessReq), accessReq.organizationId, "READER", tx);
+      }
+
+      return decideAccessRequest(tx, principal, accessReq, input, approvedTtlSeconds,
+        policy.emergencyApproverIds.includes(principal.userId), (id) => { issuedLeaseId = id; });
+    }, { timeout: 45_000 });
+  } catch (err) {
+    if (issuedLeaseId) {
+      try {
+        const committed = await prisma.accessRequest.findUnique({ where: { id: requestId }, select: { issuedLeaseId: true } });
+        if (committed?.issuedLeaseId !== issuedLeaseId) {
+          await redis.del(`${JIT_CLAIM_REDIS_PREFIX}${requestId}:${issuedLeaseId}`).catch(() => undefined);
+          await reapOrRevokeLease(issuedLeaseId, "REVOKED", principal.email, "jit_approval_failed");
+        }
+      } catch {
+        log("warn", "Could not verify cleanup after failed access approval", { requestId, issuedLeaseId });
+      }
+    }
+    throw err;
   }
 }
 
@@ -193,18 +222,16 @@ const principalFor = (accessReq: RequestWithRequester): AuthenticatedPrincipal =
 });
 
 async function decideAccessRequest(
+  tx: Prisma.TransactionClient,
   principal: AuthenticatedPrincipal,
   accessReq: RequestWithRequester,
   input: ReviewAccessRequestInput,
   approvedTtlSeconds: number | undefined,
+  namedApprover: boolean,
+  onLeaseIssued: (id: string) => void,
 ) {
-  const fresh = await prisma.accessRequest.findUnique({ where: { id: accessReq.id }, select: { status: true } });
-  if (fresh?.status !== "PENDING") {
-    throw new HttpError(409, `Access request has already been ${String(fresh?.status ?? "removed").toLowerCase()}`, "ALREADY_REVIEWED");
-  }
-
   if (input.decision === "DENIED") {
-    const denied = await prisma.accessRequest.update({
+    const denied = await tx.accessRequest.update({
       where: { id: accessReq.id },
       data: {
         status: "DENIED",
@@ -224,7 +251,7 @@ async function decideAccessRequest(
         requestedBy: accessReq.requestedBy.email,
         reviewNote: input.reviewNote ?? null,
       },
-    });
+    }, tx);
 
     return denied;
   }
@@ -251,6 +278,7 @@ async function decideAccessRequest(
       { bypassProdWriteRbac: true }
     );
     issuedLeaseId = minted.lease.id;
+    onLeaseIssued(issuedLeaseId);
     claimTtlSec = minted.credentials.ttlSeconds;
     claimPayloadJson = JSON.stringify({
       leaseType: "POSTGRES_DYNAMIC",
@@ -267,11 +295,12 @@ async function decideAccessRequest(
       includePersonalOverrides: false,
       issuedTo: `jit:${accessReq.requestedBy.email}`,
     });
-    await prisma.lease.update({
+    issuedLeaseId = bundle.lease.id;
+    onLeaseIssued(issuedLeaseId);
+    await tx.lease.update({
       where: { id: bundle.lease.id },
       data: { createdByUserId: accessReq.requestedBy.id },
     });
-    issuedLeaseId = bundle.lease.id;
     claimTtlSec = bundle.ttlSeconds;
     claimPayloadJson = JSON.stringify({
       leaseType: "STATIC_ENV_BUNDLE",
@@ -290,14 +319,7 @@ async function decideAccessRequest(
     "org"
   );
 
-  await redis.set(
-    `${JIT_CLAIM_REDIS_PREFIX}${accessReq.id}`,
-    JSON.stringify(encryptedClaim),
-    "EX",
-    claimTtlSec
-  );
-
-  const approved = await prisma.accessRequest.update({
+  const approved = await tx.accessRequest.update({
     where: { id: accessReq.id },
     data: {
       status: "APPROVED",
@@ -305,9 +327,18 @@ async function decideAccessRequest(
       reviewNote: input.reviewNote ?? null,
       reviewedAt: new Date(),
       approvedTtlSeconds: approvedTtlSeconds ?? null,
+      approvedByNamedApprover: namedApprover,
       issuedLeaseId,
     },
   });
+
+  // A timed-out review cannot overwrite the Redis payload of a later approval.
+  await redis.set(
+    `${JIT_CLAIM_REDIS_PREFIX}${accessReq.id}:${issuedLeaseId}`,
+    JSON.stringify(encryptedClaim),
+    "EX",
+    claimTtlSec
+  );
 
   await recordAuditEvent({
     organizationId: accessReq.organizationId,
@@ -321,9 +352,10 @@ async function decideAccessRequest(
       scope: accessReq.scope,
       requestedTtlSeconds: accessReq.requestedTtlSeconds,
       ...(approvedTtlSeconds !== undefined && { approvedTtlSeconds }),
+      namedApprover,
       issuedLeaseId,
     },
-  });
+  }, tx);
 
   return approved;
 }
@@ -380,7 +412,8 @@ export async function claimApprovedAccessRequestCredentials(
     throw new HttpError(410, "The approved lease is no longer available", "JIT_LEASE_UNAVAILABLE");
   }
 
-  const rawRedis = await redis.getdel(`${JIT_CLAIM_REDIS_PREFIX}${accessReq.id}`);
+  const claimKey = `${JIT_CLAIM_REDIS_PREFIX}${accessReq.id}`;
+  const rawRedis = await redis.getdel(`${claimKey}:${lease.id}`) ?? await redis.getdel(claimKey);
   if (!rawRedis) {
     throw new HttpError(
       410,
@@ -388,8 +421,6 @@ export async function claimApprovedAccessRequestCredentials(
       "JIT_CREDENTIALS_ALREADY_CLAIMED"
     );
   }
-
-  await prisma.accessRequest.update({ where: { id: accessReq.id }, data: { claimedAt: new Date() } });
 
   const envelope = JSON.parse(rawRedis) as {
     ciphertext: string;
@@ -406,5 +437,10 @@ export async function claimApprovedAccessRequestCredentials(
     await resolveEnvelopeKek(envelope, accessReq.organizationId)
   );
 
-  return JSON.parse(decrypted) as Record<string, unknown>;
+  const payload = JSON.parse(decrypted) as Record<string, unknown>;
+  if (payload.leaseId !== lease.id) {
+    throw new HttpError(410, "The approved lease is no longer available", "JIT_LEASE_UNAVAILABLE");
+  }
+  await prisma.accessRequest.update({ where: { id: accessReq.id }, data: { claimedAt: new Date() } });
+  return payload;
 }
