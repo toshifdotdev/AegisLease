@@ -18,6 +18,9 @@ import { scheduleWebhookDeliveryRetry } from "../reaper/reaper.queue";
 const WEBHOOK_FETCH_TIMEOUT_MS = 8000;
 const WEBHOOK_MAX_ATTEMPTS = 5;
 
+/** The receiver answered, but not with 2xx. Thrown so the queue retries. */
+class ReceiverRejected extends Error {}
+
 export async function createProjectWebhook(
   principal: AuthenticatedPrincipal,
   input: CreateProjectWebhookInput
@@ -407,9 +410,11 @@ export async function performWebhookDelivery(
     ]);
 
     if (!ok) {
-      throw new Error(`receiver answered HTTP ${status}`);
+      throw new ReceiverRejected(`receiver answered HTTP ${status}`);
     }
   } catch (err) {
+    // The receiver's status is already recorded; only failures without an answer are written below.
+    if (err instanceof ReceiverRejected) throw err;
     const message = err instanceof Error ? err.message : "delivery failed";
     await prisma.webhookDelivery.update({
       where: { id: delivery.id },
