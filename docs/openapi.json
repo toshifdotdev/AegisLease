@@ -4801,6 +4801,62 @@
               "maximum": 200,
               "default": 50
             }
+          },
+          {
+            "name": "action",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "One or more audit actions, comma-separated or repeated"
+          },
+          {
+            "name": "actor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Case-insensitive part of the actor"
+          },
+          {
+            "name": "targetId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Exact target id"
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "description": "Entries at or after this time"
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "description": "Entries at or before this time"
+          },
+          {
+            "name": "beforeSequence",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Only entries with a lower sequence, for paging back from the newest"
           }
         ],
         "responses": {
@@ -4816,6 +4872,27 @@
                       "items": {
                         "$ref": "#/components/schemas/AuditEntry"
                       }
+                    },
+                    "retentionDays": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "description": "How long entries are kept"
+                    },
+                    "prunedThroughSequence": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "description": "Retention removed every entry up to this sequence"
+                    },
+                    "prunedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
                     }
                   },
                   "required": [
@@ -4837,7 +4914,7 @@
           "Audit"
         ],
         "summary": "Recompute the entire SHA-256 chain from GENESIS",
-        "description": "Detects direct SQL tampering (`UPDATE \"AuditLog\" ...`) and pinpoints `brokenAtSequence`.",
+        "description": "Recomputes every entry's SHA-256 hash in sequence order. Starts from the genesis hash, or after retention has removed entries, from the hash of the last removed entry (reported as `prunedThroughSequence`).",
         "parameters": [
           {
             "$ref": "#/components/parameters/OrgId"
@@ -4868,6 +4945,14 @@
                     },
                     "totalEntries": {
                       "type": "integer"
+                    },
+                    "prunedThroughSequence": {
+                      "type": "integer",
+                      "description": "Retention removed every entry up to and including this sequence"
+                    },
+                    "prunedAt": {
+                      "type": "string",
+                      "format": "date-time"
                     }
                   },
                   "required": [
@@ -4919,6 +5004,129 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/orgs/{orgId}/audit/export": {
+      "get": {
+        "tags": [
+          "Audit"
+        ],
+        "summary": "Export the audit log as JSON lines or CEF",
+        "description": "READER. JSON lines include every input of `entryHash`: sha256 of `prevHash|organizationId|projectId|actor|action|targetId|canonical JSON of metadata (sorted keys)|createdAt`, with empty strings for nulls, so a SIEM can recompute the chain itself. CEF is for SIEMs that read Common Event Format. Up to 100,000 entries, oldest first.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgId"
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "jsonl",
+                "cef"
+              ],
+              "default": "jsonl"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The export",
+            "content": {
+              "application/x-ndjson": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/orgs/{orgId}/audit/retention": {
+      "patch": {
+        "tags": [
+          "Audit"
+        ],
+        "summary": "Set how long audit entries are kept",
+        "description": "ADMIN. Entries older than this are removed hourly, oldest first. The removal is logged as AUDIT_PRUNED, and the hash of the last removed entry becomes the point verification starts from. Audited as AUDIT_RETENTION_UPDATED.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "auditRetentionDays": {
+                    "type": "integer",
+                    "minimum": 7,
+                    "maximum": 3650
+                  }
+                },
+                "required": [
+                  "auditRetentionDays"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "auditRetentionDays": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           }
         }
       }

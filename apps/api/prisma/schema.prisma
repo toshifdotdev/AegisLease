@@ -119,6 +119,7 @@ enum AuditAction {
   WEBHOOK_ENDPOINT_DELETED
   WEBHOOK_SECRET_ROTATED
   WEBHOOK_TEST
+  AUDIT_PRUNED
 }
 
 model User {
@@ -169,6 +170,11 @@ model Organization {
   slug               String   @unique
   planTier           PlanTier @default(SPARK)
   auditRetentionDays Int      @default(365)
+  /// Hash of the newest entry removed by retention. Chain verification starts
+  /// here instead of the genesis hash once anything has been pruned.
+  auditChainAnchorHash     String?
+  auditChainAnchorSequence Int?
+  auditPrunedAt            DateTime?
   // Per-tenant KEK: each organization's DEKs are wrapped by its own key,
   // which is itself wrapped by the deployment Master KEK.
   orgKekEnvelope     String?

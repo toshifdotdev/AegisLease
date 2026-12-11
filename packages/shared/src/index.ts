@@ -228,6 +228,7 @@ export const AuditActionSchema = z.enum([
   "WEBHOOK_ENDPOINT_DELETED",
   "WEBHOOK_SECRET_ROTATED",
   "WEBHOOK_TEST",
+  "AUDIT_PRUNED",
 ]);
 export type AuditAction = z.infer<typeof AuditActionSchema>;
 

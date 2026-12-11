@@ -220,6 +220,26 @@ const siemDeliveries = [
   delivery("dlv_1", "WEBHOOK_TEST", 86400 * 2, { maxAttempts: 1 }),
 ];
 
+const auditEntry = (seq: number, ago: number, actor: string, action: string, metadata: Record<string, unknown> = {}, projectId: string | null = project.id) => ({
+  id: `aud_${seq}`, sequence: seq, organizationId: "org_kestrel", projectId, actor, action, targetId: `tgt_${seq}`, metadata,
+  prevHash: (seq - 1).toString(16).padStart(64, "0"), entryHash: seq.toString(16).padStart(64, "0"), createdAt: at(-ago),
+});
+export const auditEntries = [
+  auditEntry(1842, 60, "marcus.lee@kestrel.systems", "SECRET_REVEALED", { key: "STRIPE_SECRET_KEY", environment: "prod", version: 7 }),
+  auditEntry(1841, 360, "marcus.lee@kestrel.systems", "ACCESS_REQUEST_CREATED", { environment: "prod", scope: "READ_WRITE", requestedTtlSeconds: 1800, reason: "INC-2304" }),
+  auditEntry(1840, 1980, "system:reaper", "LEASE_EXPIRED", { pgRoleName: "lease_0d4c12" }),
+  auditEntry(1839, 2280, "intruder:185.220.101.47", "CANARY_TRIGGERED", { severity: "CRITICAL", keyName: "STRIPE_SECRET_KEY_LEGACY", environment: "staging", attackerIp: "185.220.101.47" }),
+  auditEntry(1838, 3600, "clara@kestrel.systems", "LEASE_ISSUED", { scope: "READ_WRITE", environment: "prod", ttlSeconds: 3600, pgRoleName: "lease_b91e04" }),
+  auditEntry(1837, 7300, "agent:support-triage", "LEASE_REVOKED", { reason: "mcp_session_ended" }),
+  auditEntry(1836, 86400, "amara.osei@kestrel.systems", "ACCESS_REQUEST_APPROVED", { requestedBy: "clara@kestrel.systems", environment: "prod", approvedTtlSeconds: 900 }),
+  auditEntry(1835, 86400 * 2, "clara@kestrel.systems", "SECRETS_EXPORTED", { environment: "dev", format: "dotenv", secretCount: 46 }),
+  auditEntry(1834, 86400 * 3, "clara@kestrel.systems", "MEMBER_ROLE_CHANGED", { memberEmail: "marcus.lee@kestrel.systems", previousRole: "READER", newRole: "DEVELOPER" }, null),
+  auditEntry(1833, 86400 * 4, "amara.osei@kestrel.systems", "WEBHOOK_SECRET_ROTATED", { url: "https://events.pagerduty.com/integration/aegis-7f3a/enqueue" }),
+  auditEntry(1832, 86400 * 5, "clara@kestrel.systems", "KEK_ROTATED", { previousKekVersion: 1, newKekVersion: 2 }, null),
+  auditEntry(1831, 86400 * 6, "system:retention", "AUDIT_PRUNED", { prunedCount: 412, throughSequence: 1204, retentionDays: 365 }, null),
+];
+export const LIVE_AUDIT = auditEntry(1843, 5, "clara@kestrel.systems", "SECRET_ROTATED", { key: "OPENAI_API_KEY", environment: "prod", toVersion: 4 });
+
 // Path → JSON body. Anything unlisted answers 503, the same as an unreachable
 // API, which every view already handles (an empty 200 crashes some of them).
 const routes: Array<[string, RegExp, unknown]> = [
@@ -229,6 +249,15 @@ const routes: Array<[string, RegExp, unknown]> = [
   ["GET", /^\/api\/projects\/[^/]+\/access-requests$/, { requests: accessRequests }],
   ["GET", /^\/api\/projects\/[^/]+\/canaries$/, { canaries }],
   ["GET", /^\/api\/canaries\/[^/]+\/trips$/, { trips: canaryTrips }],
+  ["GET", /^\/api\/orgs\/[^/]+\/audit$/, {
+    entries: auditEntries, pagination: { total: 638, offset: 0, limit: 50, hasMore: true },
+    retentionDays: 365, prunedThroughSequence: 1204, prunedAt: at(-86400 * 6),
+  }],
+  ["GET", /^\/api\/orgs\/[^/]+\/audit\/verify$/, {
+    valid: true, organizationId: "org_kestrel", totalEntries: 639, headHash: "4f1c9a07e2b85d3c6a1e0f9b7d24c58e13a6f0b2c9d8e7a5b4c3d2e1f0a9b8c7",
+    verifiedAt: NOW.toISOString(), prunedThroughSequence: 1204, prunedAt: at(-86400 * 6),
+  }],
+  ["PATCH", /^\/api\/orgs\/[^/]+\/audit\/retention$/, { id: "org_kestrel", auditRetentionDays: 90 }],
   ["GET", /^\/api\/projects\/[^/]+\/webhooks$/, { webhooks }],
   ["GET", /^\/api\/projects\/[^/]+\/webhooks\/[^/]+\/deliveries$/, { deliveries: siemDeliveries }],
   ["POST", /^\/api\/projects\/[^/]+\/webhooks$/, { ...webhooks[0], id: "whk_new", url: "https://ops.kestrel.systems/hooks/aegis", signingSecret: "whsec_test_only_0000" }],
@@ -302,6 +331,23 @@ export async function mockApi(page: Page, { signedIn, readyToClaim = false }: { 
     if (!signedIn && pathname === "/api/auth/me") return route.fulfill({ status: 401, headers: cors, json: { message: "Unauthorized" } });
     if (method !== "GET") calls.push({ method, path: pathname, body: req.postDataJSON() });
     if (method === "GET" && /^\/api\/projects\/[^/]+\/inbox$/.test(pathname)) return route.fulfill({ status: 200, headers: cors, json: inbox });
+    if (method === "GET" && /^\/api\/orgs\/[^/]+\/audit$/.test(pathname) && new URL(req.url()).searchParams.has("beforeSequence")) {
+      const before = Number(new URL(req.url()).searchParams.get("beforeSequence"));
+      const older = [auditEntry(before - 1, 86400 * 7, "clara@kestrel.systems", "PROJECT_CREATED", { name: PROJECT_NAME })];
+      return route.fulfill({ status: 200, headers: cors, json: { entries: older, pagination: { total: 638, offset: 0, limit: 50, hasMore: false }, retentionDays: 365, prunedThroughSequence: 1204, prunedAt: at(-86400 * 6) } });
+    }
+    // One connected event and one new entry, then the stream ends.
+    if (method === "GET" && /^\/api\/orgs\/[^/]+\/audit\/stream$/.test(pathname)) {
+      const authorized = req.headers().authorization === "Bearer test-access-token";
+      if (!authorized || new URL(req.url()).searchParams.has("token")) return route.fulfill({ status: 401, headers: cors, json: { message: "Unauthorized" } });
+      return route.fulfill({ status: 200, headers: { ...cors, "content-type": "text/event-stream" },
+        body: `event: connected\ndata: {"organizationId":"org_kestrel"}\n\nevent: audit\ndata: ${JSON.stringify(LIVE_AUDIT)}\n\n` });
+    }
+    if (method === "GET" && /^\/api\/orgs\/[^/]+\/audit\/export$/.test(pathname)) {
+      const format = new URL(req.url()).searchParams.get("format");
+      return route.fulfill({ status: 200, headers: { ...cors, "content-type": "application/x-ndjson" },
+        body: format === "cef" ? "CEF:0|AegisLease|AuditLedger|1.0|SECRET_REVEALED|SECRET_REVEALED|3|rt=0\n" : auditEntries.map((e) => JSON.stringify(e)).join("\n") + "\n" });
+    }
     const reveal = /^\/api\/secrets\/([^/]+)\/reveal$/.exec(pathname);
     if (method === "GET" && reveal) {
       const s = secrets.find((x) => x.id === reveal[1])!;

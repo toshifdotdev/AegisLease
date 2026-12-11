@@ -23,8 +23,8 @@ Source `apps/api/src/modules/audit/audit.routes.ts`.
 | GET | `/api/orgs/:orgId/audit` | Human or PAT | `handleListOrganizationAuditLogs` | Present |
 | GET | `/api/orgs/:orgId/audit/verify` | Human or PAT | `handleVerifyOrganizationAuditChain` | Present |
 | GET | `/api/orgs/:orgId/audit/stream` | Human or PAT | `allowQueryTokenForSse` | Present |
-| PATCH | `/api/orgs/:orgId/audit/retention` | Human or PAT | `handleUpdateAuditRetentionPolicy` | Missing / different |
-| GET | `/api/orgs/:orgId/audit/export` | Human or PAT | `handleExportAuditLogs` | Missing / different |
+| PATCH | `/api/orgs/:orgId/audit/retention` | Human or PAT | `handleUpdateAuditRetentionPolicy` | Present |
+| GET | `/api/orgs/:orgId/audit/export` | Human or PAT | `handleExportAuditLogs` | Present |
 
 ## Auth
 

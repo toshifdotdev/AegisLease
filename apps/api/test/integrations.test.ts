@@ -11,6 +11,8 @@ import {
   assertPasswordNotBreached,
 } from "../src/modules/auth/password-breach";
 import {
+  canonicalJsonStringify,
+  computeAuditEntryHash,
   pruneAuditLogsPastRetention,
 } from "../src/modules/audit/audit.service";
 import { leaseReaperQueue } from "../src/modules/reaper/reaper.queue";
@@ -202,6 +204,36 @@ describe("Platform integrations — token security, audit ops, folders/search, s
     expect(pruned).toBeGreaterThanOrEqual(1);
     const gone = await prisma.auditLog.findUnique({ where: { id: target.id } });
     expect(gone).toBeNull();
+
+    // Only the oldest part of the chain goes, so what is left still verifies
+    // from the anchor, and the prune itself is in the chain.
+    expect(await prisma.auditLog.count({ where: { organizationId: orgId, sequence: { lte: target.sequence } } })).toBe(0);
+    const verify = await request(app).get(`/api/orgs/${orgId}/audit/verify`).set("Authorization", `Bearer ${ownerToken}`).expect(200);
+    expect(verify.body).toMatchObject({ valid: true, prunedThroughSequence: target.sequence });
+    const note = await prisma.auditLog.findFirstOrThrow({ where: { organizationId: orgId, action: "AUDIT_PRUNED" } });
+    expect(note.metadata).toMatchObject({ throughSequence: target.sequence, anchorHash: target.entryHash, retentionDays: 7 });
+    const list = await request(app).get(`/api/orgs/${orgId}/audit?limit=1`).set("Authorization", `Bearer ${ownerToken}`).expect(200);
+    expect(list.body).toMatchObject({ retentionDays: 7, prunedThroughSequence: target.sequence });
+  });
+
+  it("filters the audit log and exports every input of each entry's hash", async () => {
+    const as = { Authorization: `Bearer ${ownerToken}` };
+    const filtered = await request(app).get(`/api/orgs/${orgId}/audit?action=AUDIT_RETENTION_UPDATED,AUDIT_PRUNED&actor=INTEGRATIONS-OWNER`).set(as).expect(200);
+    expect(filtered.body.entries.length).toBeGreaterThanOrEqual(1);
+    expect(filtered.body.entries.every((e: { action: string; actor: string }) => e.action === "AUDIT_RETENTION_UPDATED" && e.actor.startsWith("integrations-owner-"))).toBe(true);
+    await request(app).get(`/api/orgs/${orgId}/audit?action=NOT_AN_ACTION`).set(as).expect(400);
+    const head = filtered.body.entries[0].sequence as number;
+    const older = await request(app).get(`/api/orgs/${orgId}/audit?beforeSequence=${head}&limit=200`).set(as).expect(200);
+    expect(older.body.entries.every((e: { sequence: number }) => e.sequence < head)).toBe(true);
+
+    const jsonl = await request(app).get(`/api/orgs/${orgId}/audit/export?format=jsonl`).set(as).expect(200);
+    const lines = jsonl.text.split("\n").filter(Boolean).map((l: string) => JSON.parse(l));
+    for (const l of lines) {
+      expect(computeAuditEntryHash({
+        prevHash: l.prevHash, organizationId: l.organizationId, projectId: l.projectId, actor: l.actor, action: l.action,
+        targetId: l.targetId, canonicalMetadataJson: canonicalJsonStringify(l.metadata), createdAtIso: l.createdAt,
+      })).toBe(l.entryHash);
+    }
   });
 
   it("exports the audit ledger as JSONL (hash chain intact) and CEF", async () => {

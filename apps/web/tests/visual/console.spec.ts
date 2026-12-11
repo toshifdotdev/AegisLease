@@ -443,8 +443,10 @@ test("webhooks page tests, retries a delivery that gave up, pauses, re-keys and 
   await page.getByRole("menuitem", { name: "Resume deliveries" }).click();
   await expect.poll(() => calls.find((c) => c.method === "PATCH")).toMatchObject({ path: "/api/projects/prj_payments/webhooks/whk_slack", body: { isActive: true } });
 
+  // The Slack menu closes with an animation; opening the next one before it's gone can land on it.
+  await expect(page.getByRole("menu")).toHaveCount(0);
   await page.getByRole("button", { name: "More for events.pagerduty.com" }).click();
-  await page.getByRole("menuitem", { name: "New signing secret…" }).click();
+  await page.getByRole("menu", { name: "More for events.pagerduty.com" }).getByRole("menuitem", { name: "New signing secret…" }).click();
   await page.getByRole("dialog", { name: /New signing secret for events.pagerduty.com/ }).getByRole("button", { name: "Replace secret" }).click();
   const shown = page.getByRole("dialog", { name: "New signing secret" });
   await expect(shown.getByText("whsec_rotated_test_only").first()).toBeVisible();
@@ -460,4 +462,46 @@ test("webhooks page tests, retries a delivery that gave up, pauses, re-keys and 
     url: "https://ops.kestrel.systems/hooks/aegis", events: ["CANARY_TRIGGERED", "KILL_SWITCH_TRIGGERED", "SECRET_DELETED"],
   });
   await expect(page.getByRole("dialog", { name: "Webhook added" }).getByText("whsec_test_only_0000").first()).toBeVisible();
+});
+
+test("audit log reads as sentences, filters on the server, streams new entries and verifies the chain", async ({ page }) => {
+  const calls = await openConsole(page, "/dashboard/audit");
+  const table = page.getByRole("table", { name: "Audit log" });
+  await expect(table.getByRole("row").filter({ hasText: "Revealed STRIPE_SECRET_KEY in prod (v7)" })).toContainText("Plaintext");
+  await expect(table.getByRole("row").filter({ hasText: "Canary STRIPE_SECRET_KEY_LEGACY was used from 185.220.101.47" })).toContainText("Unknown caller");
+  await expect(table).toContainText("Changed marcus.lee@kestrel.systems's role from reader to developer");
+  // The live entry came over the stream, which authenticates with a header (the mock refuses ?token=).
+  await expect(table.getByRole("row").nth(1)).toContainText("Stored a new value for OPENAI_API_KEY in prod (v4)");
+
+  const filtered = page.waitForRequest((r) => r.url().includes("/audit?") && r.url().includes("action=SECRET_CREATED%2CSECRET_ROTATED"));
+  await page.getByRole("button", { name: /Kind of event/ }).click();
+  await page.getByRole("option", { name: "Secrets", exact: true }).click();
+  await filtered;
+  const scoped = page.waitForRequest((r) => r.url().includes("/audit?") && r.url().includes("projectId=prj_payments") && r.url().includes("actor=marcus"));
+  await page.getByRole("radiogroup", { name: "Scope" }).getByRole("radio", { name: "payments-core" }).click();
+  await page.getByPlaceholder(/Who, e.g./).fill("marcus");
+  await scoped;
+
+  const older = page.waitForRequest((r) => r.url().includes("beforeSequence=1831"));
+  await page.getByRole("button", { name: "Load older entries" }).click();
+  await older;
+  await expect(table).toContainText("Created the project payments-core");
+  await expect(page.getByRole("button", { name: "Load older entries" })).toBeHidden();
+
+  await table.getByRole("button", { name: "Details of entry 1842" }).click();
+  await expect(page.getByLabel("Recorded details")).toContainText('"version": 7');
+
+  await page.getByRole("button", { name: "Verify the chain" }).click();
+  await expect(page.getByText("All 639 entries check out, from entry #1205 to the latest.")).toBeVisible();
+
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export" }).click();
+  await page.getByRole("menuitem", { name: /JSON lines/ }).click();
+  expect((await download).suggestedFilename()).toBe("kestrel-systems-audit-last-week.jsonl");
+
+  await page.getByRole("button", { name: /Keep entries for/ }).click();
+  await page.getByRole("option", { name: "90 days", exact: true }).click();
+  await page.getByRole("region", { name: "Settings" }).getByRole("button", { name: "Save" }).click();
+  await page.getByRole("dialog", { name: "Keep audit entries for 90 days?" }).getByRole("button", { name: "Keep 90 days" }).click();
+  await expect.poll(() => calls.find((c) => c.method === "PATCH")?.body).toEqual({ auditRetentionDays: 90 });
 });

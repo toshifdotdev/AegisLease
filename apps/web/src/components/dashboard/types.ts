@@ -316,6 +316,8 @@ export interface ScimTokenRecord {
 export interface AuditEntry {
   id: string;
   sequence: number;
+  organizationId?: string | null;
+  projectId?: string | null;
   actor: string;
   action: string;
   targetId: string | null;
@@ -331,8 +333,11 @@ export interface AuditIntegrityReport {
   totalEntries: number;
   headHash: string;
   verifiedAt: string;
+  /** Retention removed every entry up to and including this sequence. */
+  prunedThroughSequence?: number;
+  prunedAt?: string;
   brokenAtSequence?: number;
-  reason?: string;
+  reason?: "PREV_HASH_MISMATCH" | "ENTRY_HASH_TAMPERED" | string;
 }
 
 export interface BillingSummary {
