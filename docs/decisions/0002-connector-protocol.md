@@ -12,6 +12,7 @@ ADR 0001 decided to reach private databases through a connector that runs inside
 
 - `packages/connector` holds the PostgreSQL operations (`pg-ops.ts`): create, extend and revoke a lease role, check grantable roles, list lease roles, and the read-only query cursor. The API's `pg-provisioner.ts` is now a thin wrapper over the same functions, so the two paths can't drift.
 - The connector holds each database's admin URL in `AEGIS_CONNECTOR_DATABASES` on its host. AegisLease stores the connector's ID and the database's name in that config. The target's encrypted envelope holds a placeholder (`connector:<id>/<name>`), which a direct connection refuses.
+- The [connector deployment guide](../CONNECTOR.md) covers Docker and systemd.
 - `apps/api/src/modules/leases/target-ops.ts` routes every operation to the direct path or the connector. Nothing falls back to a direct connection for a connector target.
 
 ### Transport
@@ -52,7 +53,6 @@ Long-poll works through corporate proxies and load balancers without WebSocket s
 - **Revocation drills** need a test login held open from the API, which can't reach the network. They're unavailable on connector databases, and the console says so.
 - **Admin password rotation** happens on the connector host, because AegisLease never holds that password. The API answers `409 CONNECTOR_TARGET`.
 - **A poll stops waiting when its connection closes,** and returns any job it took afterwards to the front of the queue, so a restarted connector doesn't lose jobs to its old poll. A job is still lost if the connection drops after the response was sent. The API's wait times out: a provision is cleaned up by the reaper as an abandoned intent, and a revoke is retried.
-- **Packaging.** The connector runs with `npx @aegislease/connector` or from the workspace. A container image and systemd unit are next.
 
 ## Consequences
 

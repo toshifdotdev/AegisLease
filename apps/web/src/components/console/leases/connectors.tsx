@@ -141,13 +141,14 @@ function AddConnectorDialog({ open, onClose }: { open: boolean; onClose: () => v
     }
   };
 
-  const env = `AEGIS_API_URL=${API_BASE_URL}\nAEGIS_CONNECTOR_DATABASES='{"orders":"postgresql://aegis_connector:…@10.0.0.5:5432/orders?sslmode=verify-full"}'`;
-  const commands = `${env}\nnpx -y @aegislease/connector enroll ${token ?? "<token>"}\nnpx -y @aegislease/connector run`;
+  const env = `export AEGIS_API_URL=${API_BASE_URL}\nexport AEGIS_CONNECTOR_DATABASES='{"orders":"postgresql://aegis_connector:…@orders.internal.example:5432/orders?sslmode=verify-full"}'`;
+  const cli = "node packages/connector/dist/cli.js";
+  const commands = `${env}\n${cli} enroll ${token ?? "<token>"}\n${cli} run`;
   return (
     <FormModal open={open} onClose={close} onSubmit={() => void submit()} busy={busy} disabled={!token && !/^[A-Za-z0-9_-]{2,64}$/.test(name.trim())} size="lg"
       title={token ? "Enroll the connector" : "Add a connector"} submitLabel={token ? "Done" : "Create enrollment token"}
       description={token
-        ? "Run these on a host that can reach your databases. The token works once and expires in 24 hours. It's shown only now."
+        ? "Build the connector on a host that can reach your databases, then fill in the database URL and run these commands. The token works once and expires in 24 hours."
         : "Name it after where it runs. You get a one-time token to enroll it."}>
       {!token ? (
         <label className="block">Name
@@ -164,6 +165,7 @@ function AddConnectorDialog({ open, onClose }: { open: boolean; onClose: () => v
             <pre className="overflow-x-auto whitespace-pre px-3 py-2.5 font-console-mono text-[11px] leading-relaxed text-console-ink-2">{commands}</pre>
           </div>
           <p className="text-xs text-console-ink-3">
+            See <code className="font-console-mono">docs/CONNECTOR.md</code> in the source repository for Docker, systemd and build instructions.{" "}
             The admin connection strings stay in <code className="font-console-mono">AEGIS_CONNECTOR_DATABASES</code> on that host. Once it shows Online, register each database with “Through a connector”.
           </p>
         </div>
