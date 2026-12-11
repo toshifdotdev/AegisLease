@@ -32,6 +32,8 @@ export function EmergencyApproversDialog({ projectId, onClose }: { projectId: st
   const production = productionDraft ?? savedProduction;
   const productionChanged = production !== savedProduction;
   const invalidList = draft !== null && (unavailable.length > 0 || selected.length > 50);
+  // Mirrors the server: two approvals need at least two people who could give them.
+  const tooFewForTwo = production && (selected.length > 0 ? selected.length : candidates.length) < 2;
 
   const toggle = (id: string) => setDraft(selected.includes(id) ? selected.filter((value) => value !== id) : [...selected, id]);
   const save = async () => {
@@ -55,7 +57,7 @@ export function EmergencyApproversDialog({ projectId, onClose }: { projectId: st
   return (
     <FormModal open title="Emergency approvers" description="Choose who can approve break-glass requests for this project. Leave the list empty to allow any workspace admin or owner. Once people are named, nobody can approve their own request."
       size="md" submitLabel={productionChanged ? "Save settings" : "Save approvers"} busy={busy}
-      disabled={!canEdit || !settings.data || settings.isError || (!draft && !productionChanged) || invalidList}
+      disabled={!canEdit || !settings.data || settings.isError || (!draft && !productionChanged) || invalidList || tooFewForTwo}
       onClose={() => { if (!busy) onClose(); }} onSubmit={() => void save()}>
       {settings.isLoading && <div className="h-24 animate-pulse rounded-lg bg-console-raised" role="status" aria-label="Loading approvers" />}
       {settings.isError && <p role="alert">Couldn’t load approvers. <button type="button" className="text-[var(--al-accent)] underline" onClick={() => void settings.refetch()}>Try again</button></p>}
@@ -82,6 +84,7 @@ export function EmergencyApproversDialog({ projectId, onClose }: { projectId: st
           {!canEdit && <p className="text-xs text-console-ink-3">Only workspace owners can change these settings.</p>}
           {canEdit && unavailable.length > 0 && <p role="status" className="text-xs text-brand-amber">Some saved approvers are no longer eligible. <button type="button" className="underline" onClick={() => setDraft(selected.filter((id) => !unavailable.includes(id)))}>Remove unavailable approvers</button></p>}
           {selected.length > 50 ? <p role="alert" className="text-xs text-[var(--al-red)]">Choose up to 50 people.</p>
+            : canEdit && tooFewForTwo ? <p role="alert" className="text-xs text-brand-amber">Two approvals need at least two people who can approve. Name a second approver, or turn this off.</p>
             : <p className="text-xs text-console-ink-3">{selected.length === 0 ? "Any workspace admin or owner can approve." : `${selected.length} selected`}</p>}
         </>
       )}

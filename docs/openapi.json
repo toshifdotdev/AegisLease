@@ -3582,7 +3582,7 @@
             "$ref": "#/components/responses/NotFound"
           }
         },
-        "description": "The decision transaction locks the current project policy and request. Approval requires a named approver when the list is nonempty, and nobody approves their own request then. With an empty list, an owner may approve their own request and an admin may not. Self-approval that isn't allowed returns 403 SELF_APPROVAL_FORBIDDEN. An approver missing from a nonempty list receives 403 EMERGENCY_APPROVER_REQUIRED. Denial permissions are independent of the list. A second completed review returns 409 ALREADY_REVIEWED. With two approvals required, both reviewers must be eligible when they vote and distinct from each other and the requester. The first vote returns 200 with PENDING status and no lease. The second issues one lease for the shorter approved duration, subject to normal lease caps. Repeat approval by the first reviewer returns 409 ALREADY_APPROVED. A denial closes the request at any pending stage."
+        "description": "The decision transaction locks the current project policy and request. Approval requires a named approver when the list is nonempty, and nobody approves their own request then. With an empty list, an owner may approve their own request and an admin may not. Self-approval that isn't allowed returns 403 SELF_APPROVAL_FORBIDDEN. An approver missing from a nonempty list receives 403 EMERGENCY_APPROVER_REQUIRED. Denial permissions are independent of the list. A second completed review returns 409 ALREADY_REVIEWED. With two approvals required, both reviewers must be eligible when they vote and distinct from each other and the requester. The first vote returns 200 with PENDING status and no lease. The second issues one lease for the shorter approved duration, subject to normal lease caps. Repeat approval by the first reviewer returns 409 ALREADY_APPROVED. A denial closes the request at any pending stage. A first approval counts only while its reviewer is still an active admin or owner and, when people are named, still on the list; otherwise the next approval replaces it and the audit records replacedFirstApproverId."
       }
     },
     "/api/access-requests/{requestId}/claim": {
@@ -6987,7 +6987,7 @@
           "JIT"
         ],
         "summary": "Update the project's emergency approval policy",
-        "description": "Workspace OWNER only. Supply the approver list, the production requirement, or both. An omitted field keeps its current setting. Staging and development require one approval. A production request with a recorded first approval still needs a second when the setting is turned off.",
+        "description": "Workspace OWNER only. Supply the approver list, the production requirement, or both. An omitted field keeps its current setting. Staging and development require one approval. A production request with a recorded first approval still needs a second when the setting is turned off. With two approvals on, the policy needs at least two possible approvers (two named people, or an empty list in a workspace with two or more admins or owners); otherwise 400 TOO_FEW_EMERGENCY_APPROVERS.",
         "requestBody": {
           "required": true,
           "content": {

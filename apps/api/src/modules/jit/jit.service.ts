@@ -170,8 +170,25 @@ export async function reviewAccessRequest(
       }
       await tx.$queryRaw`
         SELECT id FROM "OrgMember" WHERE "organizationId" = ${accessReq.organizationId}
-        AND "userId" IN (${principal.userId}, ${accessReq.requestedByUserId}) ORDER BY id FOR SHARE
+        AND "userId" IN (${principal.userId}, ${accessReq.requestedByUserId}, ${current.firstApprovedByUserId}) ORDER BY id FOR SHARE
       `;
+      // A first vote counts only while its reviewer could still give it. If they left,
+      // lost their role or were taken off the named list, this review starts over.
+      let voidedFirstApproverId: string | null = null;
+      if (current.firstApprovedAt) {
+        const firstId = current.firstApprovedByUserId;
+        const stillEligible = firstId !== null
+          && (policy.emergencyApproverIds.length === 0 || policy.emergencyApproverIds.includes(firstId))
+          && (await tx.orgMember.count({ where: {
+            organizationId: accessReq.organizationId, userId: firstId, role: { in: ["OWNER", "ADMIN"] }, user: { deactivatedAt: null },
+          } })) === 1;
+        if (!stillEligible) {
+          voidedFirstApproverId = firstId;
+          await tx.accessRequest.update({ where: { id: requestId },
+            data: { firstApprovedAt: null, firstApprovedByUserId: null, firstApprovedTtlSeconds: null } });
+          Object.assign(current, { firstApprovedAt: null, firstApprovedByUserId: null, firstApprovedTtlSeconds: null });
+        }
+      }
       const { membership } = await assertOrgRole(principal, accessReq.organizationId, "ADMIN", tx);
       const approving = input.decision === "APPROVED";
       const progress = accessApprovalProgress({ ...current, environmentName: accessReq.environmentName }, policy.prodRequiresTwoApprovals);
@@ -223,6 +240,7 @@ export async function reviewAccessRequest(
             approvedTtlSeconds: firstApprovedTtlSeconds,
             reviewNote: input.reviewNote ?? null,
             namedApprover,
+            ...(voidedFirstApproverId !== null && { replacedFirstApproverId: voidedFirstApproverId }),
           },
         }, tx);
         return { ...waiting, ...progress, approvalsReceived: 1 };

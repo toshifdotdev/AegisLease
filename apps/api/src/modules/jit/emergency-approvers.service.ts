@@ -52,6 +52,13 @@ export async function updateEmergencyApprovers(principal: AuthenticatedPrincipal
         throw new HttpError(400, "Select active workspace admins or owners", "INVALID_EMERGENCY_APPROVER");
       }
     }
+    if (prodRequiresTwoApprovals && (listChanged || thresholdChanged)) {
+      // With fewer than two possible reviewers, no production request could ever be approved.
+      const pool = next.length > 0 ? next.length : await tx.orgMember.count({ where: eligibleMembers(project.organizationId) });
+      if (pool < 2) {
+        throw new HttpError(400, "Two approvals need at least two possible approvers. Name two or more people, or leave the list empty in a workspace with two or more admins or owners.", "TOO_FEW_EMERGENCY_APPROVERS");
+      }
+    }
     if (listChanged || thresholdChanged) {
       await tx.project.update({ where: { id: projectId }, data: { emergencyApproverIds: next, prodRequiresTwoApprovals } });
     }

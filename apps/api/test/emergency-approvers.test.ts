@@ -29,6 +29,7 @@ describe("Named emergency approvers", () => {
   type Person = Awaited<ReturnType<typeof register>>;
   let owner: Person;
   let admin: Person;
+  let admin2: Person;
   let developer: Person;
   let outsider: Person;
 
@@ -45,11 +46,13 @@ describe("Named emergency approvers", () => {
   beforeAll(async () => {
     owner = await register("owner", true);
     admin = await register("admin");
+    admin2 = await register("admin2");
     developer = await register("developer");
     outsider = await register("outsider");
     await prisma.organization.update({ where: { id: organizationId }, data: { planTier: "SHIELD" } });
     await prisma.orgMember.createMany({ data: [
       { organizationId, userId: admin.id, role: "ADMIN" },
+      { organizationId, userId: admin2.id, role: "ADMIN" },
       { organizationId, userId: developer.id, role: "DEVELOPER" },
     ] });
     const project = async (name: string) => (await request(app).post("/api/projects").set(owner.auth)
@@ -79,7 +82,7 @@ describe("Named emergency approvers", () => {
     await save(owner, [admin.id]).expect(200);
     const listed = await request(app).get(settings()).set(owner.auth).expect(200);
     expect(listed.body).toMatchObject({ approverIds: [admin.id], canEdit: true });
-    expect(listed.body.candidates.map((candidate: { user: { id: string } }) => candidate.user.id).sort()).toEqual([admin.id, owner.id].sort());
+    expect(listed.body.candidates.map((candidate: { user: { id: string } }) => candidate.user.id).sort()).toEqual([admin.id, admin2.id, owner.id].sort());
     const entry = await prisma.auditLog.findFirstOrThrow({ where: { projectId, action: "EMERGENCY_APPROVERS_UPDATED" } });
     expect(entry.metadata).toEqual({ previousApproverIds: [], approverIds: [admin.id] });
   });
@@ -186,7 +189,9 @@ describe("Named emergency approvers", () => {
   });
 
   it("excludes the requester and enforces the named list on both approvals, while a denial ends the request", async () => {
-    await save(owner, [admin.id]).expect(200);
+    // One named approver could never give both approvals.
+    expect((await save(owner, [admin.id]).expect(400)).body.error).toBe("TOO_FEW_EMERGENCY_APPROVERS");
+    await save(owner, [admin.id, admin2.id]).expect(200);
     expect((await review(owner, await ask(owner, projectId, "prod")).expect(403)).body.error).toBe("SELF_APPROVAL_FORBIDDEN");
     const id = await ask(developer, projectId, "prod");
     const before = await prisma.lease.count({ where: { projectId } });
@@ -194,7 +199,7 @@ describe("Named emergency approvers", () => {
     await review(admin, id).expect(200);
     expect((await review(owner, id).expect(403)).body.error).toBe("EMERGENCY_APPROVER_REQUIRED");
     await request(app).post(`/api/access-requests/${id}/review`).set(owner.auth).send({ decision: "DENIED" }).expect(200);
-    await review(admin, id).expect(409);
+    await review(admin2, id).expect(409);
     expect(await prisma.lease.count({ where: { projectId } })).toBe(before);
   });
 
@@ -221,5 +226,22 @@ describe("Named emergency approvers", () => {
     await review(admin, waiting).expect(409);
     expect((await review(owner, waiting).expect(200)).body.approvalsRequired).toBe(2);
     expect((await review(owner, await ask(owner, projectId, "prod")).expect(200)).body.approvalsRequired).toBe(1);
+  });
+
+  it("drops a first approval whose reviewer can no longer approve", async () => {
+    await save(owner, []).expect(200);
+    await requireTwo(owner, true).expect(200);
+    const id = await ask(developer, projectId, "prod");
+    await review(admin2, id).expect(200);
+    await prisma.orgMember.update({ where: { organizationId_userId: { organizationId, userId: admin2.id } }, data: { role: "DEVELOPER" } });
+    // The demoted admin's vote no longer counts, so this approval becomes the first one.
+    const restarted = await review(owner, id).expect(200);
+    expect(restarted.body).toMatchObject({ status: "PENDING", approvalsReceived: 1, firstApprovedByUserId: owner.id });
+    const firsts = await prisma.auditLog.findMany({ where: { targetId: id, action: "ACCESS_REQUEST_FIRST_APPROVAL" }, orderBy: { sequence: "asc" } });
+    expect(firsts.map((entry) => entry.metadata)).toEqual([
+      expect.not.objectContaining({ replacedFirstApproverId: expect.anything() }),
+      expect.objectContaining({ replacedFirstApproverId: admin2.id }),
+    ]);
+    expect((await review(admin, id).expect(200)).body.status).toBe("APPROVED");
   });
 });
