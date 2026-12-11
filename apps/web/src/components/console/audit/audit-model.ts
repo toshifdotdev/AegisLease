@@ -78,7 +78,7 @@ export function describe(e: Pick<AuditEntry, "action" | "metadata" | "targetId">
     case "LEASE_RENEWED": return `Extended ${str(m.pgRoleName) ?? "a lease"}${n("newRemainingSeconds") ? `, ${formatLength(n("newRemainingSeconds")!)} left` : ""}`;
     case "LEASE_EXPIRED": return "A lease ran out and was removed";
     case "LEASE_REVOKED": return `Revoked a lease${str(m.reason) ? `: ${reasonLabel(String(m.reason))}` : ""}`;
-    case "PROXY_SECRET_ECHO": return "The proxy removed a credential from an upstream response.";
+    case "PROXY_SECRET_ECHO": return "Removed the proxy's key from an upstream response";
     case "LEASE_QUERY_EXECUTED": return `Ran a query${m.ok === false ? " that failed" : ""}${str(m.grantedRole) ? ` as ${m.grantedRole}` : ""}`;
     case "SANDBOX_QUERY_EXECUTED": return "Ran a query in the sandbox";
     case "KILL_SWITCH_TRIGGERED": return `Ran the kill switch: ${n("revokedLeaseCount") ?? 0} leases ended${str(m.reason) ? ` (${String(m.reason).replace(/_/g, " ")})` : ""}`;

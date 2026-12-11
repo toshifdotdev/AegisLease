@@ -99,9 +99,12 @@ describe("Spend caps metered on real token usage", () => {
   it("blocks token paths before forwarding and redacts echoes with one safe audit", async () => {
     const lease = await issue({ blockedPathPrefixes: ["/fixture/token"] });
     const before = upstreamCalls;
-    const denied = await call(lease.proxyToken, "/fixture/token/issue", {}).expect(403);
-    expect(denied.body.error).toBe("PROXY_PATH_BLOCKED");
+    for (const path of ["/fixture/token/issue", "//fixture//token", "/Fixture/TOKEN"]) {
+      const denied = await call(lease.proxyToken, path, {}).expect(403);
+      expect(denied.body.error).toBe("PROXY_PATH_BLOCKED");
+    }
     expect(upstreamCalls).toBe(before);
+    expect((await usage(lease.leaseId)).usedRequests).toBe(0);
     for (const stream of [false, true]) {
       const res = await call(lease.proxyToken, "/fixture/echo", { stream }).expect(200);
       expect(res.headers["x-request-id"]).toBe("[redacted by AegisLease]");

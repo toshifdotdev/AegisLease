@@ -1,5 +1,8 @@
 const replacement = Buffer.from("[redacted by AegisLease]");
 
+/** Shorter values would match ordinary response text, so they aren't scrubbed. */
+export const MIN_PATTERN_BYTES = 8;
+
 export function credentialPatterns(secret: string, prefix: string) {
   const values = new Set<string>();
   if (secret) {
@@ -8,7 +11,10 @@ export function credentialPatterns(secret: string, prefix: string) {
       values.add(Buffer.from(value).toString("base64"));
     }
   }
-  return [...values].map((value) => Buffer.from(value)).sort((a, b) => b.length - a.length);
+  return [...values]
+    .map((value) => Buffer.from(value))
+    .filter((pattern) => pattern.length >= MIN_PATTERN_BYTES)
+    .sort((a, b) => b.length - a.length);
 }
 
 /** Each body has its own carry. Headers are independent, complete messages. */

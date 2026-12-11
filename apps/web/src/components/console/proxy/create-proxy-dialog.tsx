@@ -149,12 +149,16 @@ export function CreateProxyDialog({ open, onClose, agents }: { open: boolean; on
                         ))}
                       </div>
                     </div>
-                    <label className="block">Blocked paths (optional)
-                      <input value={blockedPaths} onChange={(e) => setBlockedPaths(e.target.value)} placeholder="/oauth/token, /v1/tokens" className={`mt-1.5 ${fieldClass} font-console-mono text-xs`} />
-                    </label>
                     <label className="block">Allowed paths <span className="text-console-ink-3">(comma-separated prefixes)</span>
                       <input value={paths} onChange={(e) => setPaths(e.target.value)} className={`mt-1.5 ${fieldClass} font-console-mono text-xs`} />
                     </label>
+                  </div>
+
+                  <div>
+                    <label className="block">Blocked paths <span className="text-console-ink-3">(optional)</span>
+                      <input value={blockedPaths} onChange={(e) => setBlockedPaths(e.target.value)} placeholder="/oauth/token, /v1/tokens" aria-describedby="blocked-paths-hint" className={`mt-1.5 ${fieldClass} font-console-mono text-xs`} />
+                    </label>
+                    <p id="blocked-paths-hint" className="mt-1 text-xs text-console-ink-3">Refused before they reach the provider, even inside an allowed path. Use this for endpoints that issue new keys.</p>
                   </div>
 
                   <div className="grid gap-4 sm:grid-cols-3">

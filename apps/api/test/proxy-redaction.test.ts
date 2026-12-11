@@ -23,4 +23,11 @@ describe("proxy credential scrubbing", () => {
     expect(Buffer.concat([s.push(input), s.push(Buffer.alloc(0), true)])).toEqual(input);
     expect(s.matched).toBe(false);
   });
+  it("leaves text alone when a value is too short to scrub safely", () => {
+    const patterns = credentialPatterns("abc", "");
+    expect(patterns).toEqual([]);
+    const s = new ResponseScrubber(patterns);
+    expect(s.push(Buffer.from("abc abc"), true).toString()).toBe("abc abc");
+    expect(s.matched).toBe(false);
+  });
 });

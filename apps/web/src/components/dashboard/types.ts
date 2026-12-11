@@ -223,8 +223,9 @@ export interface AgentUsageReport {
       maxRequests: number | null;
       /** Settled cost: the provider's token usage, or the fixed price per request. */
       spentUsd?: number | null;
-      /** Held for calls still in flight. */
+      /** The proxy removed the injected key from an upstream response. */
       secretEcho?: boolean;
+      /** Held for calls still in flight. */
       reservedUsd?: number | null;
       spendCapUsd?: number | null;
       meter?: "tokens" | "requests" | null;

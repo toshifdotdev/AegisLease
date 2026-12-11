@@ -1,4 +1,3 @@
-import { credentialPatterns, ResponseScrubber } from "./proxy-redaction";
 import crypto from "node:crypto";
 import { Readable } from "node:stream";
 import { buffer } from "node:stream/consumers";
@@ -32,6 +31,7 @@ import {
   type PriceOverride,
   type TokenUsage,
 } from "./proxy-metering";
+import { credentialPatterns, ResponseScrubber } from "./proxy-redaction";
 
 const PROXY_REDIS_PREFIX = "aegis:proxy:token:";
 const REVOKED_LEASE_PREFIX = "aegis:revoked:lease:";
@@ -93,9 +93,11 @@ if allowedMethods ~= "" then
   end
 end
 
+-- Blocked prefixes are stored lowercase: a deny rule must not miss "/OAuth/token".
 local blocked = redis.call("HGET", proxyKey, "blockedPrefixes") or ""
+local lowerPath = string.lower(reqPath)
 for prefix in string.gmatch(blocked, "[^\\n]+") do
-  if string.sub(reqPath, 1, string.len(prefix)) == prefix then
+  if string.sub(lowerPath, 1, string.len(prefix)) == prefix then
     return { -10, "PATH_BLOCKED" }
   end
 end
@@ -210,7 +212,8 @@ function getProxyRedisKey(rawToken: string): string {
 }
 
 function proxyPath(value: string): string {
-  const path = value.startsWith("/") ? value : "/" + value;
+  // Most upstreams treat "//a" as "/a"; collapse so prefix rules see the same path.
+  const path = ("/" + value).replace(/\/{2,}/g, "/");
   // Express has already decoded the route. Never pass ambiguous delimiters or
   // a second layer of escaping to an upstream with different path semantics.
   if (/[\\%?#\u0000-\u001f\u007f]/.test(path) ||
@@ -321,7 +324,7 @@ export async function issueScopedProxyLease(
   const normalizedMethods = Array.from(
     new Set(input.allowedMethods.map((m) => m.toUpperCase()))
   );
-  const blockedPrefixes = [...new Set((input.blockedPathPrefixes ?? []).map(proxyPath))];
+  const blockedPrefixes = [...new Set((input.blockedPathPrefixes ?? []).map((p) => proxyPath(p).replace(/[A-Z]/g, (c) => c.toLowerCase())))]; // ASCII only, like Lua's string.lower
   const normalizedPrefixes = Array.from(
     new Set(input.allowedPathPrefixes.map(proxyPath))
   );
@@ -591,7 +594,7 @@ export async function consumeAndForwardScopedProxy(params: {
     );
   }
   if (statusLabel === "PATH_BLOCKED") {
-    throw new HttpError(403, "This endpoint is blocked by the proxy lease", "PROXY_PATH_BLOCKED");
+    throw new HttpError(403, "This path is on the token's blocked list", "PROXY_PATH_BLOCKED");
   }
   if (statusLabel === "PATH_FORBIDDEN") {
     throw new HttpError(

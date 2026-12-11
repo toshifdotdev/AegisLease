@@ -2621,7 +2621,7 @@
                             "minLength": 1,
                             "maxLength": 1024
                           },
-                          "description": "Upstream-relative prefixes denied before the allowlist, including token-issuing paths."
+                          "description": "Upstream-relative prefixes denied before the allowlist, including token-issuing paths. Matched case-insensitively after repeated slashes are collapsed."
                         }
                       },
                       "required": [
@@ -7642,7 +7642,7 @@
               "minLength": 1,
               "maxLength": 1024
             },
-            "description": "Upstream-relative prefixes denied before the allowlist, including token-issuing paths."
+            "description": "Upstream-relative prefixes denied before the allowlist, including token-issuing paths. Matched case-insensitively after repeated slashes are collapsed."
           }
         },
         "required": [
