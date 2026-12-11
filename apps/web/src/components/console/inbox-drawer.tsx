@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
 import { Drawer } from "@heroui/react";
 import { AlertTriangle, CheckCircle2, Flame, GitCompare, Inbox, KeyRound, UserCheck, Webhook, Bot, X } from "lucide-react";
@@ -91,6 +92,7 @@ function InboxItem({ item, onNavigate, onClaimed }: { item: AttentionItem; onNav
           {item.request && <ReviewControls requestId={item.request.id} requestedTtlSeconds={item.request.requestedTtlSeconds} />}
           {item.claim && <ClaimButton requestId={item.claim.id} onClaimed={onClaimed} className="mt-3 w-full" />}
           {item.leaseId && <RetryCleanup leaseId={item.leaseId} />}
+          {item.canaryId && <MarkHandled canaryId={item.canaryId} />}
         </div>
       </div>
     </div>
@@ -117,6 +119,33 @@ function RetryCleanup({ leaseId }: { leaseId: string }) {
   return (
     <button type="button" disabled={busy} onClick={() => void retry()} className="mt-2 text-xs font-medium text-brand-amber hover:underline disabled:opacity-50">
       {busy ? "Retrying…" : "Retry cleanup now"}
+    </button>
+  );
+}
+
+/** Clears a canary trip from the Inbox until the canary trips again. */
+function MarkHandled({ canaryId }: { canaryId: string }) {
+  const { activeProject, notify } = useConsole();
+  const queryClient = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const run = async () => {
+    setBusy(true);
+    try {
+      await apiFetch(`/api/canaries/${canaryId}/acknowledge`, { method: "POST", body: "{}" });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["inbox", activeProject?.id] }),
+        queryClient.invalidateQueries({ queryKey: ["canaries", activeProject?.id] }),
+      ]);
+      notify("ok", "Marked handled. It comes back if the canary trips again.");
+    } catch (err) {
+      notify("err", (err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <button type="button" disabled={busy} onClick={() => void run()} className="mt-2 text-xs font-medium text-console-ink-2 hover:text-console-ink hover:underline disabled:opacity-50">
+      {busy ? "Saving…" : "Mark handled"}
     </button>
   );
 }

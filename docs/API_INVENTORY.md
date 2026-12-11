@@ -98,6 +98,9 @@ Source `apps/api/src/modules/canary/canary.routes.ts`.
 | ALL | `/api/canary/:rawToken*` | Endpoint-specific | `handleTriggerCanaryTrap` | Partial (wildcard) |
 | POST | `/api/canaries` | Human or PAT | `handleCreateCanarySecret` | Present |
 | GET | `/api/projects/:projectId/canaries` | Human or PAT | `handleListProjectCanaries` | Present |
+| GET | `/api/canaries/:canaryId/trips` | Human or PAT | `handleListCanaryTrips` | Present |
+| POST | `/api/canaries/:canaryId/acknowledge` | Human or PAT | `handleAcknowledgeCanaryTrip` | Present |
+| DELETE | `/api/canaries/:canaryId` | Human or PAT | `handleRemoveCanary` | Present |
 
 ## Jit
 

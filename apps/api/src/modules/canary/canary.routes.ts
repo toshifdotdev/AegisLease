@@ -22,3 +22,18 @@ canaryRouter.get(
   requireAuth,
   asyncHandler(canaryController.handleListProjectCanaries)
 );
+canaryRouter.get(
+  "/canaries/:canaryId/trips",
+  requireAuth,
+  asyncHandler(canaryController.handleListCanaryTrips)
+);
+canaryRouter.post(
+  "/canaries/:canaryId/acknowledge",
+  requireAuth,
+  asyncHandler(canaryController.handleAcknowledgeCanaryTrip)
+);
+canaryRouter.delete(
+  "/canaries/:canaryId",
+  requireAuth,
+  asyncHandler(canaryController.handleRemoveCanary)
+);

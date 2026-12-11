@@ -3529,7 +3529,7 @@
           "Canary"
         ],
         "summary": "Plant a canary tripwire honey-secret",
-        "description": "Plants a realistic decoy secret pointing at `/api/canary/cny_...`. Any hit logs CRITICAL audit events, fires signed webhooks, and (with `autoKillSwitch: true`) triggers the project Kill Switch.",
+        "description": "Plants a decoy secret pointing at `/api/canary/cny_...`. The key must not already exist in that environment (409 `SECRET_EXISTS`), so a real value is never replaced. Any hit logs a CRITICAL audit event, fires signed webhooks, and with `autoKillSwitch: true` runs the project kill switch.",
         "requestBody": {
           "required": true,
           "content": {
@@ -3585,6 +3585,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "A secret with this key already exists in the environment (`SECRET_EXISTS`)"
           }
         }
       }
@@ -3620,14 +3623,28 @@
                           "keyName": {
                             "type": "string"
                           },
-                          "environment": {
-                            "type": "string"
+                          "tokenPrefix": {
+                            "type": "string",
+                            "description": "First 12 characters of the trap token"
                           },
-                          "triggerCount": {
-                            "type": "integer"
+                          "environment": {
+                            "type": "object",
+                            "properties": {
+                              "name": {
+                                "type": "string",
+                                "enum": [
+                                  "dev",
+                                  "staging",
+                                  "prod"
+                                ]
+                              }
+                            }
                           },
                           "autoKillSwitch": {
                             "type": "boolean"
+                          },
+                          "triggeredCount": {
+                            "type": "integer"
                           },
                           "lastTriggeredAt": {
                             "type": [
@@ -3635,17 +3652,295 @@
                               "null"
                             ],
                             "format": "date-time"
+                          },
+                          "lastAttackerIp": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "lastUserAgent": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "acknowledgedAt": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "date-time",
+                            "description": "When an admin marked the latest trip handled. A later trip opens it again."
+                          },
+                          "acknowledgedBy": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
                           }
                         },
                         "required": [
                           "id",
-                          "keyName"
+                          "keyName",
+                          "environment",
+                          "triggeredCount"
                         ]
                       }
                     }
                   },
                   "required": [
                     "canaries"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/canaries/{canaryId}": {
+      "delete": {
+        "tags": [
+          "Canary"
+        ],
+        "summary": "Remove a canary",
+        "description": "ADMIN. Deletes the canary. Its decoy secret is deleted too, but only while the secret still holds this canary's trap URL; a real value stored under the key later is left alone. Audited as CANARY_REMOVED.",
+        "parameters": [
+          {
+            "name": "canaryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Removed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "removed": {
+                      "type": "boolean"
+                    },
+                    "decoyDeleted": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "removed",
+                    "decoyDeleted"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "Canary not found"
+          }
+        }
+      }
+    },
+    "/api/canaries/{canaryId}/acknowledge": {
+      "post": {
+        "tags": [
+          "Canary"
+        ],
+        "summary": "Mark the latest trip as handled",
+        "description": "ADMIN. Clears the trip from the Inbox until the canary trips again. Audited as CANARY_ACKNOWLEDGED.",
+        "parameters": [
+          {
+            "name": "canaryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The updated canary",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "keyName": {
+                      "type": "string"
+                    },
+                    "tokenPrefix": {
+                      "type": "string",
+                      "description": "First 12 characters of the trap token"
+                    },
+                    "environment": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "enum": [
+                            "dev",
+                            "staging",
+                            "prod"
+                          ]
+                        }
+                      }
+                    },
+                    "autoKillSwitch": {
+                      "type": "boolean"
+                    },
+                    "triggeredCount": {
+                      "type": "integer"
+                    },
+                    "lastTriggeredAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    },
+                    "lastAttackerIp": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "lastUserAgent": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "acknowledgedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time",
+                      "description": "When an admin marked the latest trip handled. A later trip opens it again."
+                    },
+                    "acknowledgedBy": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "keyName",
+                    "environment",
+                    "triggeredCount"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "No trip is waiting to be handled (`NOTHING_TO_ACKNOWLEDGE`)"
+          }
+        }
+      }
+    },
+    "/api/canaries/{canaryId}/trips": {
+      "get": {
+        "tags": [
+          "Canary"
+        ],
+        "summary": "Recent trips of one canary",
+        "description": "READER. The last 25 trips, newest first, read from the audit chain.",
+        "parameters": [
+          {
+            "name": "canaryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Trips",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "trips": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "at": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "attackerIp": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "userAgent": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "method": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "killSwitch": {
+                            "type": "boolean",
+                            "description": "The kill switch ran for this trip"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "required": [
+                    "trips"
                   ]
                 }
               }

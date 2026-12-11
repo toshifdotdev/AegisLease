@@ -205,8 +205,20 @@ export interface CanaryRecord {
   lastTriggeredAt: string | null;
   lastAttackerIp: string | null;
   lastUserAgent: string | null;
+  /** When an admin marked the latest trip handled. A later trip opens it again. */
+  acknowledgedAt?: string | null;
+  acknowledgedBy?: string | null;
   createdAt: string;
   environment: { name: EnvironmentName };
+}
+
+export interface CanaryTrip {
+  id: string;
+  at: string;
+  attackerIp: string | null;
+  userAgent: string | null;
+  method: string | null;
+  killSwitch: boolean;
 }
 
 export interface WebhookRecord {

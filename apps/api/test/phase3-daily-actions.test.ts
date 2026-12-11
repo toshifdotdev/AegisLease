@@ -130,6 +130,49 @@ describe("Phase 3: shorter approvals, one-call Inbox, kill switch preview", () =
     await review(pending.id, { decision: "DENIED" }).expect(200);
   });
 
+  it("refuses canaries over real secrets, lists trips, clears handled trips and removes only its own decoy", async () => {
+    // Planting over an existing key would replace a real value with the trap URL.
+    await request(app).post("/api/secrets").set(as(ownerToken)).send({ projectId, environment: "dev", key: "P3_REAL_KEY", value: "real" }).expect(201);
+    const clash = await request(app).post("/api/canaries").set(as(ownerToken))
+      .send({ projectId, environment: "dev", keyName: "P3_REAL_KEY", autoKillSwitch: false }).expect(409);
+    expect(clash.body.error).toBe("SECRET_EXISTS");
+    const real = await prisma.secret.findFirstOrThrow({ where: { key: "P3_REAL_KEY", environment: { projectId } } });
+    expect(real.currentVersion).toBe(1);
+
+    const created = await request(app).post("/api/canaries").set(as(ownerToken))
+      .send({ projectId, environment: "dev", keyName: "P3_TRIP_KEY", autoKillSwitch: false }).expect(201);
+    const id: string = created.body.id;
+    const path = new URL(created.body.canaryUrl).pathname;
+    await request(app).get(path).set("User-Agent", "scanner/1.0").expect(403);
+
+    const list = await request(app).get(`/api/projects/${projectId}/canaries`).set(as(devToken)).expect(200);
+    expect(JSON.stringify(list.body)).not.toContain("tokenHash");
+    const trips = await request(app).get(`/api/canaries/${id}/trips`).set(as(devToken)).expect(200);
+    expect(trips.body.trips).toHaveLength(1);
+    expect(trips.body.trips[0]).toMatchObject({ userAgent: "scanner/1.0", method: "GET", killSwitch: false });
+
+    // Only admins mark trips handled; once handled, the trip leaves the Inbox until it trips again.
+    await request(app).post(`/api/canaries/${id}/acknowledge`).set(as(devToken)).expect(403);
+    await request(app).post(`/api/canaries/${id}/acknowledge`).set(as(ownerToken)).expect(200);
+    await request(app).post(`/api/canaries/${id}/acknowledge`).set(as(ownerToken)).expect(409);
+    expect((await inbox(ownerToken)).items.some((i) => i.id === `canary:${id}`)).toBe(false);
+    await request(app).get(path).expect(403);
+    expect((await inbox(ownerToken)).items.some((i) => i.id === `canary:${id}`)).toBe(true);
+
+    // Removing deletes the decoy while it still holds the trap URL...
+    const removed = await request(app).delete(`/api/canaries/${id}`).set(as(ownerToken)).expect(200);
+    expect(removed.body).toMatchObject({ removed: true, decoyDeleted: true });
+    expect(await prisma.secret.count({ where: { key: "P3_TRIP_KEY", environment: { projectId } } })).toBe(0);
+    // ...and leaves a real value someone stored under the canary's key alone.
+    const other = await request(app).post("/api/canaries").set(as(ownerToken))
+      .send({ projectId, environment: "dev", keyName: "P3_REUSED_KEY", autoKillSwitch: false }).expect(201);
+    await request(app).post("/api/secrets").set(as(ownerToken)).send({ projectId, environment: "dev", key: "P3_REUSED_KEY", value: "now-real" }).expect(201);
+    const kept = await request(app).delete(`/api/canaries/${other.body.id}`).set(as(ownerToken)).expect(200);
+    expect(kept.body.decoyDeleted).toBe(false);
+    expect(await prisma.secret.count({ where: { key: "P3_REUSED_KEY", environment: { projectId } } })).toBe(1);
+    expect(await prisma.auditLog.count({ where: { projectId, action: { in: ["CANARY_ACKNOWLEDGED", "CANARY_REMOVED"] } } })).toBe(3);
+  });
+
   it("previews the kill switch by environment and holder without revoking anything", async () => {
     const a = await request(app).post("/api/leases").set(as(ownerToken)).send({ projectId, environment: "dev", ttlSeconds: 120 }).expect(201);
     const b = await request(app).post("/api/leases").set(as(devToken)).send({ projectId, environment: "dev", ttlSeconds: 120 }).expect(201);

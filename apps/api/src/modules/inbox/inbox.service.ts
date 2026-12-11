@@ -1,6 +1,7 @@
 import { prisma } from "../../config/prisma";
 import { HttpError } from "../../utils/http-error";
 import { assertOrgRole, assertServiceTokenScope, type AuthenticatedPrincipal } from "../auth/auth.middleware";
+import { isCanaryTripOpen } from "../canary/canary.service";
 import { getScopedProxyUsage } from "../proxy/proxy.service";
 import { compareProjectEnvironments } from "../vault/vault.service";
 
@@ -41,7 +42,7 @@ export async function getProjectInbox(principal: AuthenticatedPrincipal, project
     safe(prisma.canaryToken.findMany({
       where: { projectId, lastTriggeredAt: { gte: new Date(now - CANARY_WINDOW_MS) } },
       orderBy: { lastTriggeredAt: "desc" },
-      select: { id: true, keyName: true, triggeredCount: true, lastTriggeredAt: true, lastAttackerIp: true, autoKillSwitch: true, environment: { select: { name: true } } },
+      select: { id: true, keyName: true, triggeredCount: true, lastTriggeredAt: true, acknowledgedAt: true, lastAttackerIp: true, autoKillSwitch: true, environment: { select: { name: true } } },
     })),
     safe(prisma.lease.findMany({
       where: { projectId, type: "POSTGRES_DYNAMIC", status: { in: ["REVOKING", "EXPIRING"] } },
@@ -64,7 +65,8 @@ export async function getProjectInbox(principal: AuthenticatedPrincipal, project
   const items: Array<{ id: string; kind: string; severity: Severity; at: string | null } & Record<string, unknown>> = [];
   const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
 
-  for (const c of canaries ?? []) {
+  // Trips an admin marked handled stay off the Inbox until the canary trips again.
+  for (const c of (canaries ?? []).filter(isCanaryTripOpen)) {
     items.push({ id: `canary:${c.id}`, kind: "canary_trip", severity: "critical", at: iso(c.lastTriggeredAt),
       canary: { id: c.id, keyName: c.keyName, environment: c.environment.name, triggeredCount: c.triggeredCount,
         lastAttackerIp: c.lastAttackerIp, autoKillSwitch: c.autoKillSwitch } });

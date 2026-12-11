@@ -113,6 +113,8 @@ enum AuditAction {
   LEASE_QUERY_EXECUTED
   DB_TARGET_ROLES_UPDATED
   SECRETS_EXPORTED
+  CANARY_ACKNOWLEDGED
+  CANARY_REMOVED
 }
 
 model User {
@@ -546,6 +548,9 @@ model CanaryToken {
   lastTriggeredAt DateTime?
   lastAttackerIp  String?
   lastUserAgent   String?
+  /// Set when an admin marks the latest trip as handled. A later trip raises it again.
+  acknowledgedAt  DateTime?
+  acknowledgedBy  String?
   createdAt       DateTime  @default(now())
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)

@@ -1,7 +1,5 @@
 "use client";
-
-import { SectionPage } from "@/components/console/section-page";
-
+import { CanariesPage } from "@/components/console/canaries/canaries-page";
 export default function Page() {
-  return <SectionPage id="canaries" />;
+  return <CanariesPage />;
 }

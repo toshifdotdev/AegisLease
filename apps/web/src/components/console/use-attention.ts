@@ -68,6 +68,8 @@ export interface AttentionItem {
   claim?: RequestSummary;
   /** Present for an unconfirmed revocation the viewer can retry. */
   leaseId?: string;
+  /** Present for a canary trip the viewer can mark handled. */
+  canaryId?: string;
 }
 
 const accessText = (r: RequestSummary) =>
@@ -75,11 +77,11 @@ const accessText = (r: RequestSummary) =>
 const minutes = (s: number) => (s < 3600 ? `${Math.round(s / 60)} min` : `${+(s / 3600).toFixed(1)} h`);
 const host = (url: string) => { try { return new URL(url).host; } catch { return url; } };
 
-function describe(i: InboxApiItem): AttentionItem {
+function describe(i: InboxApiItem, isAdmin: boolean): AttentionItem {
   const base = { id: i.id, kind: i.kind, severity: i.severity, at: i.at };
   switch (i.kind) {
     case "canary_trip":
-      return { ...base, section: "canaries", title: `Canary key used in ${i.canary.environment}`,
+      return { ...base, section: "canaries", canaryId: isAdmin ? i.canary.id : undefined, title: `Canary key used in ${i.canary.environment}`,
         detail: `${i.canary.keyName}${i.canary.lastAttackerIp ? ` from ${i.canary.lastAttackerIp}` : ""}${i.canary.autoKillSwitch ? " · kill switch ran" : ""}` };
     case "access_request": {
       const r = i.request;
@@ -117,7 +119,8 @@ function describe(i: InboxApiItem): AttentionItem {
  */
 export function useAttention() {
   const inbox = useInbox();
-  const items = (inbox.data?.items ?? []).map(describe);
+  // canReview is true for admins and owners, who also handle canary trips.
+  const items = (inbox.data?.items ?? []).map((i) => describe(i, inbox.data?.canReview === true));
   return {
     items,
     /** Items that ask for action. Drift is informational and not counted. */

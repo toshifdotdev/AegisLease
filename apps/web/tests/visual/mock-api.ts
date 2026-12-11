@@ -95,16 +95,31 @@ const accessRequests = [
     status: "DENIED", reviewNote: "Use the runbook job instead", reviewedAt: at(-172000), reviewedBy: amara, createdAt: at(-172800) }),
 ];
 
-const canaries = [{
-  id: "can_stripe", keyName: "STRIPE_SECRET_KEY_LEGACY", tokenPrefix: "sk_live_", autoKillSwitch: false, triggeredCount: 1,
-  lastTriggeredAt: at(-2280), lastAttackerIp: "185.220.101.47", lastUserAgent: "python-requests/2.32",
-  createdAt: at(-86400 * 20), environment: { name: "staging" },
-}];
+const canary = (id: string, keyName: string, env: string, extra: Record<string, unknown> = {}) => ({
+  id, keyName, tokenPrefix: `cny_${id.slice(-8).padStart(8, "0")}`, autoKillSwitch: false, triggeredCount: 0,
+  lastTriggeredAt: null, lastAttackerIp: null, lastUserAgent: null, acknowledgedAt: null, acknowledgedBy: null,
+  createdAt: at(-86400 * 20), environment: { name: env }, ...extra,
+});
+const canaries = [
+  canary("can_stripe", "STRIPE_SECRET_KEY_LEGACY", "staging", {
+    triggeredCount: 3, lastTriggeredAt: at(-2280), lastAttackerIp: "185.220.101.47", lastUserAgent: "python-requests/2.32",
+  }),
+  canary("can_billing", "BILLING_ADMIN_API_URL", "prod", { autoKillSwitch: true, createdAt: at(-86400 * 41) }),
+  canary("can_backup", "BACKUP_DB_ADMIN_URL", "dev", {
+    triggeredCount: 1, lastTriggeredAt: at(-86400 * 6), lastAttackerIp: "10.0.4.17", lastUserAgent: "curl/8.5.0",
+    acknowledgedAt: at(-86400 * 6 + 900), acknowledgedBy: "amara.osei@kestrel.systems", createdAt: at(-86400 * 12),
+  }),
+];
+const canaryTrips = [
+  { id: "aud_t3", at: at(-2280), attackerIp: "185.220.101.47", userAgent: "python-requests/2.32", method: "GET", killSwitch: false },
+  { id: "aud_t2", at: at(-2310), attackerIp: "185.220.101.47", userAgent: "python-requests/2.32", method: "POST", killSwitch: false },
+  { id: "aud_t1", at: at(-5100), attackerIp: "45.155.205.233", userAgent: "Go-http-client/1.1", method: "GET", killSwitch: false },
+];
 
 const person = (id: string, name: string, email: string) => ({ id, name, email });
 const inboxItems = [
   { id: "canary:can_stripe", kind: "canary_trip", severity: "critical", at: at(-2280),
-    canary: { id: "can_stripe", keyName: "STRIPE_SECRET_KEY_LEGACY", environment: "staging", triggeredCount: 1, lastAttackerIp: "185.220.101.47", autoKillSwitch: false } },
+    canary: { id: "can_stripe", keyName: "STRIPE_SECRET_KEY_LEGACY", environment: "staging", triggeredCount: 3, lastAttackerIp: "185.220.101.47", autoKillSwitch: false } },
   { id: "request:req_inc2304", kind: "access_request", severity: "review", at: at(-360), reviewable: true, mine: false,
     request: { id: "req_inc2304", environment: "prod", leaseType: "POSTGRES_DYNAMIC", scope: "READ_WRITE", requestedTtlSeconds: 1800,
       databaseTargetId: "tgt_prod_primary", reason: "INC-2304: reconcile failed payout batch", requestedBy: person("usr_marcus", "Marcus Lee", "marcus.lee@kestrel.systems") } },
@@ -191,6 +206,13 @@ const routes: Array<[string, RegExp, unknown]> = [
   ["GET", /^\/api\/projects\/[^/]+\/leases$/, { leases, serverTime: NOW.toISOString() }],
   ["GET", /^\/api\/projects\/[^/]+\/access-requests$/, { requests: accessRequests }],
   ["GET", /^\/api\/projects\/[^/]+\/canaries$/, { canaries }],
+  ["GET", /^\/api\/canaries\/[^/]+\/trips$/, { trips: canaryTrips }],
+  ["POST", /^\/api\/canaries\/[^/]+\/acknowledge$/, { ...canaries[0], acknowledgedAt: NOW.toISOString(), acknowledgedBy: "clara@kestrel.systems" }],
+  ["DELETE", /^\/api\/canaries\/[^/]+$/, { id: "can_billing", removed: true, decoyDeleted: true }],
+  ["POST", /^\/api\/canaries$/, {
+    id: "can_new", keyName: "AWS_INTERNAL_METADATA_URL", environment: "prod", autoKillSwitch: true,
+    canaryUrl: "https://api.aegislease.dev/api/canary/cny_0000test0000only", createdAt: NOW.toISOString(),
+  }],
   ["GET", /^\/api\/projects\/[^/]+\/agents$/, { agents }],
   ["GET", /^\/api\/projects\/[^/]+\/agent-usage$/, agentUsage],
   ["DELETE", /^\/api\/projects\/[^/]+\/agents\/[^/]+$/, { revoked: true, revokedLeases: 1 }],

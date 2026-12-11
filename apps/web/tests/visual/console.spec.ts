@@ -368,3 +368,51 @@ test("drift page shows where keys are missing, adds one there and opens the othe
   await expect(page.getByPlaceholder("Key, folder or tag")).toHaveValue("REDIS_URL");
   await expect(page.getByRole("table", { name: "Secrets in Staging" }).getByRole("row")).toHaveCount(2);
 });
+
+test("canaries page lists trips first, marks one handled, plants a new one and refuses a key in use", async ({ page }) => {
+  const calls = await openConsole(page, "/dashboard/canaries");
+  await expect(page.getByText("1 canary has tripped")).toBeVisible();
+  const table = page.getByRole("table", { name: "Canaries" });
+  await expect(table.getByRole("row").nth(1)).toContainText("STRIPE_SECRET_KEY_LEGACY");
+  await expect(table.getByRole("row").nth(1)).toContainText("185.220.101.47");
+  await expect(table.getByRole("row").filter({ hasText: "BACKUP_DB_ADMIN_URL" })).toContainText("Handled by amara.osei@kestrel.systems");
+  await expect(table.getByRole("row").filter({ hasText: "BILLING_ADMIN_API_URL" })).toContainText("Quiet");
+
+  await table.getByRole("button", { name: "Trips 3 for STRIPE_SECRET_KEY_LEGACY" }).click();
+  const trips = page.getByRole("list", { name: "Trips of STRIPE_SECRET_KEY_LEGACY" });
+  await expect(trips.getByRole("listitem")).toHaveCount(3);
+  await expect(trips).toContainText("Go-http-client/1.1");
+
+  await table.getByRole("button", { name: "Mark the STRIPE_SECRET_KEY_LEGACY trip handled" }).click();
+  await expect.poll(() => calls.some((c) => c.path === "/api/canaries/can_stripe/acknowledge")).toBe(true);
+
+  await page.getByRole("button", { name: "Plant canary" }).first().click();
+  const dialog = page.getByRole("dialog", { name: "Plant a canary" });
+  await dialog.getByLabel("Key name").fill("redis url");
+  await expect(dialog.getByRole("alert")).toContainText("REDIS_URL is already a secret in Production");
+  await expect(dialog.getByRole("button", { name: "Plant canary" })).toBeDisabled();
+  await dialog.getByRole("group", { name: "Suggested names" }).getByRole("button", { name: "AWS_INTERNAL_METADATA_URL" }).click();
+  await dialog.getByLabel(/Also run the kill switch/).check();
+  await expect(dialog).toContainText("Right now that is 8 leases held by 7 holders.");
+  await dialog.getByRole("button", { name: "Plant canary" }).click();
+  await expect.poll(() => calls.find((c) => c.path === "/api/canaries")?.body).toEqual({
+    projectId: "prj_payments", environment: "prod", keyName: "AWS_INTERNAL_METADATA_URL", autoKillSwitch: true,
+  });
+  const done = page.getByRole("dialog", { name: "Canary planted" });
+  await expect(done).toContainText("cny_0000test0000only");
+  await expect(done).toContainText("runs the kill switch");
+  await done.getByRole("button", { name: "Done" }).click();
+
+  await page.getByRole("button", { name: "More for BILLING_ADMIN_API_URL" }).click();
+  await page.getByRole("menuitem", { name: "Remove canary…" }).click();
+  await page.getByRole("dialog", { name: "Remove BILLING_ADMIN_API_URL?" }).getByRole("button", { name: "Remove canary" }).click();
+  await expect.poll(() => calls.some((c) => c.method === "DELETE" && c.path === "/api/canaries/can_billing")).toBe(true);
+});
+
+test("Inbox marks a canary trip handled", async ({ page }) => {
+  const calls = await openConsole(page);
+  await page.getByRole("button", { name: /^Inbox/ }).click();
+  const inbox = page.getByRole("dialog", { name: "Inbox" });
+  await inbox.getByRole("button", { name: "Mark handled" }).click();
+  await expect.poll(() => calls.some((c) => c.path === "/api/canaries/can_stripe/acknowledge")).toBe(true);
+});

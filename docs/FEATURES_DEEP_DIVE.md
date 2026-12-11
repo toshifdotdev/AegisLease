@@ -175,6 +175,9 @@ Aegis requests membership in the logins this connector creates, allowing it to e
     2. Records the intruder's IP & User-Agent in the `SHA-256` audit ledger (`CANARY_TRIGGERED`).
     3. Fires signed `CRITICAL` outbound webhooks.
     4. **Automatically triggers the Project Emergency Kill Switch** (`autoKillSwitch: true`), terminating every active Postgres role and proxy token on that project in milliseconds!
+  - A canary can only be planted under a key that doesn't exist yet in that environment (`409 SECRET_EXISTS`), so it never replaces a real value.
+  - Admins mark a trip handled (`POST /api/canaries/:id/acknowledge`), which clears it from the Inbox until the next trip, and can remove a canary (`DELETE /api/canaries/:id`), which also deletes its decoy secret while it still holds the trap URL. `GET /api/canaries/:id/trips` lists the last 25 trips from the audit chain.
+  - **Known limitation:** the trap URL reads `…/api/canary/cny_…`, so an attacker who looks at the value before using it can tell it is a decoy. It catches automated scanners and careless use, not a careful human. A neutral-looking path is a possible follow-up.
 
 ### B5. CLI `stdout`/`stderr` Secret Redaction Shield
 - **What it solves:** Even when secrets are injected purely into RAM (zero `.env` files on disk), a careless `console.log(process.env)` or crash stack trace can print plaintext API keys or DB passwords straight into GitHub Actions / Datadog logs.

@@ -68,8 +68,8 @@ export const SECTIONS: Record<ConsoleSection, SectionDef> = {
   },
   canaries: {
     id: "canaries", slug: "canaries", label: "Canary keys", title: "Canary keys",
-    description: "Decoy credentials that tell you the moment someone tries to use them.",
-    icon: Flame, usesEnvironment: true, keywords: ["honeytoken", "trap", "intrusion"],
+    description: "Decoy secrets that nothing legitimate uses. If one is ever called, someone has your secrets, and you hear about it at once.",
+    icon: Flame, usesEnvironment: false, keywords: ["honeytoken", "trap", "intrusion", "decoy", "tripwire"],
   },
   webhooks: {
     id: "webhooks", slug: "webhooks", label: "Webhooks", title: "Webhooks",
