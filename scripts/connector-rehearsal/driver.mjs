@@ -4,6 +4,11 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 
 const API = process.env.API;
+// Defaults match the Docker database; rds-rehearsal.sh points these at Amazon RDS.
+const DB_HOST = process.env.DB_HOST ?? "privatedb";
+const EXPECT_CLIENT_URL = process.env.EXPECT_CLIENT_URL ?? "postgresql://privatedb:5432/orders";
+const CONNECTOR_PASSWORD = process.env.CONNECTOR_PASSWORD ?? "rehearsal_connector_fixture";
+const DIRECT_URL = process.env.DIRECT_URL ?? `postgresql://aegis_connector:${CONNECTOR_PASSWORD}@privatedb:5432/orders`;
 const statePath = "/work/state.json";
 const state = fs.existsSync(statePath) ? JSON.parse(fs.readFileSync(statePath, "utf8")) : {};
 const save = () => fs.writeFileSync(statePath, JSON.stringify(state, null, 2));
@@ -40,7 +45,7 @@ const issue = async (file) => {
     projectId: state.projectId, databaseTargetId: state.targetId, environment: "dev", scope: "READ_ONLY", ttlSeconds: 600,
   }, 201);
   fs.writeFileSync(`/work/${file}`, res.body.credentials.connectionUrl);
-  assert.match(res.body.credentials.connectionUrl, /@privatedb:5432\/orders$/);
+  assert.equal(new URL(res.body.credentials.connectionUrl).host, `${DB_HOST}:5432`);
   return res.body.lease.id;
 };
 
@@ -66,13 +71,12 @@ const steps = {
       const c = list.body.connectors.find((x) => x.id === state.connectorId);
       return c?.status === "ONLINE" ? c : null;
     }, 60_000);
-    assert.deepEqual(connector.databases, [{ key: "orders", clientUrl: "postgresql://privatedb:5432/orders" }]);
-    assert.ok(!JSON.stringify(connector).includes("rehearsal_connector_fixture"), "the admin password reached AegisLease");
+    assert.deepEqual(connector.databases, [{ key: "orders", clientUrl: EXPECT_CLIENT_URL }]);
+    assert.ok(!JSON.stringify(connector).includes(CONNECTOR_PASSWORD), "the admin password reached AegisLease");
 
     // The API itself can't register the database: it's not an approved destination and has no route there.
     const direct = await call("POST", `/api/projects/${state.projectId}/db-targets`, {
-      name: "direct-attempt", environment: "dev",
-      adminConnectionUrl: "postgresql://aegis_connector:rehearsal_connector_fixture@privatedb:5432/orders",
+      name: "direct-attempt", environment: "dev", adminConnectionUrl: DIRECT_URL,
     });
     assert.equal(direct.status, 400, JSON.stringify(direct.body));
 
