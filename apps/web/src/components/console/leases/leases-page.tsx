@@ -1,5 +1,6 @@
 "use client";
 
+import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@heroui/react";
 import { KeyRound, Plus, Search } from "lucide-react";
@@ -25,20 +26,18 @@ export function LeasesPage() {
   const leasesQuery = useProjectLeases();
   const now = useServerNow();
 
-  const [tab, setTabState] = useState<Tab>("leases");
+  const params = useSearchParams();
+  const tab = params.get("view") === "databases" ? "databases" : "leases";
+  const requestedTarget = params.get("target");
   const [status, setStatus] = useState<"live" | "ended">("live");
   const [envFilter, setEnvFilter] = useState<EnvFilter>("all");
   const [targetFilter, setTargetFilter] = useState("all");
 
-  // ?view=databases and ?target=<id> (links from the Overview) are read once after mount.
+  // Overview links can select a target even while this page is already open.
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    if (params.get("view") === "databases") setTabState("databases");
-    const target = params.get("target");
-    if (target) setTargetFilter(target);
-  }, []);
+    if (requestedTarget) setTargetFilter(requestedTarget);
+  }, [requestedTarget]);
   const setTab = (t: Tab) => {
-    setTabState(t);
     window.history.replaceState(null, "", t === "databases" ? `${sectionHref("leases")}?view=databases` : sectionHref("leases"));
   };
   const [search, setSearch] = useState("");

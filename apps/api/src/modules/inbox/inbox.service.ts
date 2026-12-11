@@ -10,6 +10,7 @@ import { compareProjectEnvironments } from "../vault/vault.service";
 const DAY_MS = 86_400_000;
 const CANARY_WINDOW_MS = 7 * DAY_MS;
 const WEBHOOK_WINDOW_MS = DAY_MS;
+const CONNECTOR_WARNING_MS = 5 * 60_000;
 /** Warn when a proxy lease has used 90% of its requests or of its estimated spend limit. */
 const PROXY_WARN_RATIO = 0.9;
 
@@ -20,7 +21,7 @@ const person = { select: { id: true, email: true, name: true } } as const;
 /**
  * Everything in a project that needs a person, in one call: canary trips,
  * access requests to review, approved credentials waiting to be collected,
- * revocations the database hasn't confirmed, webhooks that gave up, proxy
+ * revocations the database hasn't confirmed, offline connectors with databases, webhooks that gave up, proxy
  * leases near their limits, and secrets missing from some environments.
  * A source that fails is left out rather than failing the whole Inbox.
  */
@@ -33,7 +34,7 @@ export async function getProjectInbox(principal: AuthenticatedPrincipal, project
   const now = Date.now();
   const safe = <T>(p: Promise<T>): Promise<T | null> => p.catch(() => null);
 
-  const [pending, approvedForMe, canaries, cleanups, failures, proxyLeases, drift, failedDrills] = await Promise.all([
+  const [pending, approvedForMe, canaries, cleanups, failures, proxyLeases, drift, failedDrills, offlineConnectors] = await Promise.all([
     safe(prisma.accessRequest.findMany({
       where: { projectId, status: "PENDING" }, orderBy: { createdAt: "asc" }, take: 100,
       include: { requestedBy: person, firstApprovedBy: { select: { id: true, name: true } } },
@@ -67,6 +68,16 @@ export async function getProjectInbox(principal: AuthenticatedPrincipal, project
     safe(prisma.databaseTarget.findMany({
       where: { projectId, isSandbox: false, drillEnabled: true, drillLastOk: false, disconnectRequestedAt: null },
       select: { id: true, name: true, environmentName: true, drillLastRunAt: true, drillBlocksLeases: true },
+    })),
+    safe(prisma.databaseConnector.findMany({
+      where: {
+        projectId, revokedAt: null, lastSeenAt: { lte: new Date(now - CONNECTOR_WARNING_MS) },
+        targets: { some: { projectId } },
+      },
+      select: {
+        id: true, name: true, lastSeenAt: true,
+        targets: { where: { projectId }, orderBy: { name: "asc" }, select: { id: true, name: true } },
+      },
     })),
   ]);
 
@@ -134,6 +145,10 @@ export async function getProjectInbox(principal: AuthenticatedPrincipal, project
   for (const t of failedDrills ?? []) {
     items.push({ id: `drill:${t.id}`, kind: "drill_failed", severity: "critical", at: iso(t.drillLastRunAt),
       target: { id: t.id, name: t.name, environment: t.environmentName, blocksLeases: t.drillBlocksLeases } });
+  }
+  for (const c of offlineConnectors ?? []) {
+    items.push({ id: `connector:${c.id}`, kind: "connector_offline", severity: "warning", at: iso(c.lastSeenAt),
+      connector: { id: c.id, name: c.name, targets: c.targets } });
   }
   for (const w of byWebhook.values()) {
     if (!w.gaveUp) continue;

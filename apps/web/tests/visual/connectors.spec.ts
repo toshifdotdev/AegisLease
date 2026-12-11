@@ -44,3 +44,20 @@ test("adding a connector shows its one-time enrollment commands", async ({ page 
   await expect(enroll).toContainText("node packages/connector/dist/cli.js enroll agl_cn_test0000only");
   await expect(enroll).toContainText("docs/CONNECTOR.md");
 });
+
+test("the offline Inbox warning lists databases, clears on refresh and opens the Databases tab", async ({ page }) => {
+  test.setTimeout(70_000);
+  let offline = true;
+  await mockApi(page, { signedIn: true, connectorOffline: () => offline });
+  await page.goto("/dashboard/leases");
+  await page.getByRole("button", { name: /Inbox/ }).click();
+  const inbox = page.getByRole("dialog", { name: "Inbox" });
+  const warning = inbox.getByRole("link", { name: "Connector offline: vpc-east" });
+  await expect(warning).toBeVisible();
+  await expect(inbox.getByText(/ledger-prod, orders-staging/)).toBeVisible();
+  await warning.click();
+  await expect(page.getByRole("tabpanel", { name: "Databases" })).toBeVisible();
+  await page.getByRole("button", { name: /Inbox/ }).click();
+  offline = false;
+  await expect(warning).toHaveCount(0, { timeout: 45_000 });
+});

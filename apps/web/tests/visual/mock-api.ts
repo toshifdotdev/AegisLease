@@ -446,10 +446,10 @@ const routes: Array<[string, RegExp, unknown]> = [
 export interface ApiCall { method: string; path: string; body: unknown }
 
 /** Mocks the API. Returns the list of non-GET calls so tests can assert on them. */
-export async function mockApi(page: Page, { signedIn, probing = false, readyToClaim = false, twoFactor = true, plan = "subscribed", emergencyApprovers = false, productionReview, reviewLink, expiring = false, history = false, forecast = false, retryKillPreview = false }: {
+export async function mockApi(page: Page, { signedIn, probing = false, readyToClaim = false, twoFactor = true, plan = "subscribed", emergencyApprovers = false, productionReview, reviewLink, expiring = false, history = false, forecast = false, retryKillPreview = false, connectorOffline }: {
   signedIn: boolean; probing?: boolean; readyToClaim?: boolean; twoFactor?: boolean; plan?: "subscribed" | "free";
   emergencyApprovers?: boolean; productionReview?: "waiting" | "partial"; reviewLink?: "pending" | "approved"; expiring?: boolean; history?: boolean;
-  forecast?: boolean; retryKillPreview?: boolean;
+  forecast?: boolean; retryKillPreview?: boolean; connectorOffline?: () => boolean;
 }) {
   // Checkout and the billing portal live on the payment provider; answer them here so tests stay offline.
   await page.route("https://billing.example.test/**", (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<title>Payment provider</title>" }));
@@ -562,7 +562,9 @@ export async function mockApi(page: Page, { signedIn, probing = false, readyToCl
       const items = emergencyApprovers || productionReview ? inbox.items.map((item) => item.kind === "access_request"
         ? { ...item, reviewable: canApprove(), canApprove: canApprove(), canDeny: true,
           request: { ...(item.request as object), ...approvalProgress() } } : item) : inbox.items;
-      return route.fulfill({ status: 200, headers: cors, json: { ...inbox, items } });
+      const warning = { id: "connector:cnr_vpc_east", kind: "connector_offline", severity: "warning", at: at(-330),
+        connector: { id: "cnr_vpc_east", name: "vpc-east", targets: [{ id: "tgt_ledger", name: "ledger-prod" }, { id: "tgt_orders", name: "orders-staging" }] } };
+      return route.fulfill({ status: 200, headers: cors, json: { ...inbox, items: connectorOffline?.() ? [warning, ...items] : items } });
     }
     if (method === "GET" && /^\/api\/orgs\/[^/]+\/audit$/.test(pathname) && new URL(req.url()).searchParams.has("beforeSequence")) {
       const before = Number(new URL(req.url()).searchParams.get("beforeSequence"));

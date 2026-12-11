@@ -8,6 +8,7 @@ import type { AccessApprovalProgress, ConsoleSection, LeaseRecord } from "@/comp
 import { approvalProgressLabel } from "./access/approval-progress";
 import { useConsole } from "./console-context";
 import { formatDuration, secondsLeft } from "./leases/lease-model";
+import { sectionHref } from "./sections";
 
 const REFRESH_MS = 30_000;
 const LEASES_REFRESH_MS = 15_000;
@@ -45,6 +46,7 @@ export type InboxApiItem = { id: string; severity: "critical" | "review" | "warn
   | { kind: "proxy_limit"; lease: { id: string; issuedTo: string; expiresAt: string | null }; usedRequests: number; maxRequests: number; spentUsd: number; spendCapUsd: number }
   | { kind: "secret_drift"; driftCount: number; missing: Record<EnvironmentName, number> }
   | { kind: "drill_failed"; target: { id: string; name: string; environment: EnvironmentName | null; blocksLeases: boolean } }
+  | { kind: "connector_offline"; connector: { id: string; name: string; targets: { id: string; name: string }[] } }
 );
 
 export function useInbox() {
@@ -66,6 +68,8 @@ export interface AttentionItem {
   at: string | null;
   /** Where to look closer. */
   section?: ConsoleSection;
+  /** A specific view within the console section. */
+  href?: string;
   /** Present when the viewer can approve or deny. */
   request?: RequestSummary & { canApprove: boolean; canDeny: boolean };
   /** Present when the viewer can collect an approved credential. */
@@ -123,6 +127,9 @@ function describe(i: InboxApiItem, isAdmin: boolean): AttentionItem {
     case "drill_failed":
       return { ...base, section: "leases", title: "Revocation drill failed",
         detail: `${i.target.environment ? ` in ${i.target.environment}` : ""} · revoking access there may not work${i.target.blocksLeases ? ", so new leases are paused" : ""}` };
+    case "connector_offline":
+      return { ...base, href: `${sectionHref("leases")}?view=databases`, title: `Connector offline: ${i.connector.name}`,
+        detail: `No poll for 5 minutes or more · ${i.connector.targets.map(({ name }) => name).join(", ")}` };
     case "secret_drift":
       return { ...base, section: "drift", title: `${i.driftCount} secret${i.driftCount === 1 ? " is" : "s are"} missing in some environments`,
         detail: (["prod", "staging", "dev"] as const).filter((e) => i.missing[e]).map((e) => `${i.missing[e]} missing in ${e}`).join(" · ") };

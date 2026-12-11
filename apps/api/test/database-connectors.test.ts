@@ -185,4 +185,31 @@ describe("Database connectors", () => {
     const res = await request(app).delete(`/api/projects/${projectId}/connectors/${connectorId}`).set(auth).expect(409);
     expect(res.body.error).toBe("CONNECTOR_IN_USE");
   });
+
+  it("warns about registered databases after five minutes without a poll and clears on the next poll", async () => {
+    await connector!.stop();
+    connector = undefined;
+    const inbox = async () => {
+      const res = await request(app).get(`/api/projects/${projectId}/inbox`).set(auth).expect(200);
+      return res.body.items.filter((item: { kind: string }) => item.kind === "connector_offline");
+    };
+    const staleAt = new Date(Date.now() - 301_000);
+    await prisma.databaseConnector.create({
+      data: { projectId, organizationId, name: "unused-connector", enrolledAt: staleAt, lastSeenAt: staleAt },
+    });
+    await prisma.databaseConnector.update({
+      where: { id: connectorId }, data: { lastSeenAt: new Date(Date.now() - 240_000) },
+    });
+    expect(await inbox()).toEqual([]);
+
+    await prisma.databaseConnector.update({ where: { id: connectorId }, data: { lastSeenAt: staleAt } });
+    expect(await inbox()).toEqual([{
+      id: `connector:${connectorId}`, kind: "connector_offline", severity: "warning", at: staleAt.toISOString(),
+      connector: { id: connectorId, name: "vpc-east", targets: [{ id: targetId, name: "private-orders" }] },
+    }]);
+
+    connector = startConnector(config);
+    await online();
+    expect(await inbox()).toEqual([]);
+  });
 });

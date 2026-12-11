@@ -5,7 +5,7 @@ import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
 import { Drawer } from "@heroui/react";
-import { AlertTriangle, CheckCircle2, Clock3, Flame, GitCompare, Inbox, KeyRound, UserCheck, Webhook, Bot, ShieldAlert, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Clock3, Flame, GitCompare, Inbox, KeyRound, Network, UserCheck, Webhook, Bot, ShieldAlert, X } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { ClaimButton, ReviewControls, useAccessRefresh } from "./access/review-controls";
 import { useConsole } from "./console-context";
@@ -17,7 +17,7 @@ import { type AttentionItem, timeAgo, useAttention } from "./use-attention";
 const ICON: Record<AttentionItem["kind"], React.ComponentType<{ className?: string }>> = {
   canary_trip: Flame, access_request: UserCheck, ready_to_claim: KeyRound, unconfirmed_revocation: AlertTriangle,
   webhook_failing: Webhook, proxy_probing: ShieldAlert, proxy_limit: Bot, secret_drift: GitCompare, drill_failed: ShieldAlert,
-  lease_expiring: Clock3,
+  connector_offline: Network, lease_expiring: Clock3,
 };
 const TONE = {
   critical: "text-[var(--al-red)]", review: "text-[var(--al-accent)]", warning: "text-brand-amber", info: "text-console-ink-3",
@@ -80,18 +80,19 @@ function InboxItem({ item, onNavigate, onClaimed }: { item: AttentionItem; onNav
   const actions = useLeaseActions();
   const expiringLease = item.expiringLease;
   const actionable = item.request || item.claim || expiringLease;
+  const href = item.href ?? (item.section ? sectionHref(item.section) : null);
   return (
     <div className={`rounded-lg px-3 py-3 ${actionable ? "border border-console-line-strong bg-white/[0.02]" : "hover:bg-white/[0.03]"}`}>
       <div className="flex gap-3">
         <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${TONE[item.severity]}`} aria-hidden />
         <div className="min-w-0 flex-1">
           <div className="flex items-baseline justify-between gap-3">
-            {item.section
-              ? <Link href={sectionHref(item.section)} onClick={onNavigate} className="font-medium hover:underline">{item.title}</Link>
+            {href
+              ? <Link href={href} onClick={onNavigate} className="break-words font-medium hover:underline">{item.title}</Link>
               : <span className="font-medium">{item.title}</span>}
             {item.at && <span className="shrink-0 text-xs text-console-ink-3">{timeAgo(item.at)}</span>}
           </div>
-          <p className="mt-0.5 text-console-ink-3">{item.detail}</p>
+          <p className="mt-0.5 break-words text-console-ink-3">{item.detail}</p>
           {item.request?.reason && <p className="mt-1.5 text-console-ink-2">“{item.request.reason}”</p>}
           {item.request && <ReviewControls requestId={item.request.id} requestedTtlSeconds={item.request.requestedTtlSeconds}
             firstApprovedTtlSeconds={item.request.firstApprovedTtlSeconds}

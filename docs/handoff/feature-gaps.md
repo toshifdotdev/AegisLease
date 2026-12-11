@@ -107,3 +107,9 @@ Batch A review follow-up. The reviewer confirmed [CI run 48831341736](https://gi
 # Connector deployment
 
 The connector has a Node 22 Alpine image and a systemd unit. Both keep the identity on persistent storage and read the database admin URL from host configuration. The existing CI Docker job builds the image and checks non-root execution, a read-only root and writable state. The enrollment dialog now shows the compiled CLI and points to [the operator guide](../CONNECTOR.md). Previews are in `design-previews/connector-packaging/`.
+
+Local verification passed the clean-archive Docker build, isolated container smoke check, workspace typecheck, 114 API unit tests and 4 console unit tests, and 62 mocked browser checks. The service-backed egress test remains CI-only. The image build surfaced an advisory for the existing Zod version.
+
+## Connector offline warning
+
+The Inbox lists registered databases on a connector that has missed polls for five minutes. The warning links directly to Databases and disappears on the next Inbox refresh after a poll. Connectors with no registered targets are excluded. The connector integration suite exercises the threshold and recovery. Previews are in `design-previews/connector-offline/`.
