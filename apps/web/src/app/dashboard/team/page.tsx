@@ -1,7 +1,5 @@
 "use client";
-
-import { SectionPage } from "@/components/console/section-page";
-
+import { TeamPage } from "@/components/console/team/team-page";
 export default function Page() {
-  return <SectionPage id="team" />;
+  return <TeamPage />;
 }

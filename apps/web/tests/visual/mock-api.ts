@@ -240,6 +240,33 @@ export const auditEntries = [
 ];
 export const LIVE_AUDIT = auditEntry(1843, 5, "clara@kestrel.systems", "SECRET_ROTATED", { key: "OPENAI_API_KEY", environment: "prod", toVersion: 4 });
 
+const member = (userId: string, name: string, email: string, role: string, days: number, extra: Record<string, unknown> = {}) =>
+  ({ id: `mem_${userId}`, userId, email, name, emailVerified: true, role, createdAt: at(-86400 * days), ...extra });
+const members = [
+  member("usr_clara", "Clara Okafor", "clara@kestrel.systems", "OWNER", 220),
+  member("usr_amara", "Amara Osei", "amara.osei@kestrel.systems", "ADMIN", 180),
+  member("usr_marcus", "Marcus Lee", "marcus.lee@kestrel.systems", "DEVELOPER", 64),
+  member("usr_priya", "Priya Raman", "priya@kestrel.systems", "DEVELOPER", 21),
+  member("usr_jon", "Jon Bell", "jon.bell@kestrel.systems", "READER", 3, { emailVerified: false }),
+];
+const invites = [
+  { id: "inv_dana", email: "dana@kestrel.systems", role: "DEVELOPER", invitedByUserId: "usr_clara", expiresAt: at(86400 * 5), createdAt: at(-86400 * 2) },
+];
+const cliTokens = [
+  { id: "pat_laptop", name: "work laptop", tokenPrefix: "agl_pat_3f9a", lastUsedAt: at(-420), expiresAt: at(86400 * 61), createdAt: at(-86400 * 29),
+    user: { id: "usr_clara", email: "clara@kestrel.systems", name: "Clara Okafor" } },
+  { id: "pat_marcus", name: "marcus-mbp", tokenPrefix: "agl_pat_77c1", lastUsedAt: at(-86400 * 2), expiresAt: at(86400 * 4), createdAt: at(-86400 * 86),
+    user: { id: "usr_marcus", email: "marcus.lee@kestrel.systems", name: "Marcus Lee" } },
+];
+const serviceTokens = [
+  { id: "st_deploy", name: "github-actions-deploy", environmentName: "prod", tokenPrefix: "agl_st_9be2", allowDynamicDb: false, lastUsedAt: at(-3600),
+    expiresAt: at(86400 * 40), revokedAt: null, createdAt: at(-86400 * 50), createdBy: { id: "usr_amara", email: "amara.osei@kestrel.systems", name: "Amara Osei" } },
+  { id: "st_tests", name: "integration-tests", environmentName: "staging", tokenPrefix: "agl_st_12ad", allowDynamicDb: true, lastUsedAt: at(-291),
+    expiresAt: at(86400 * 70), revokedAt: null, createdAt: at(-86400 * 20), createdBy: { id: "usr_marcus", email: "marcus.lee@kestrel.systems", name: "Marcus Lee" } },
+  { id: "st_old", name: "old-runner", environmentName: "dev", tokenPrefix: "agl_st_0e41", allowDynamicDb: false, lastUsedAt: at(-86400 * 40),
+    expiresAt: at(86400 * 10), revokedAt: at(-86400 * 30), createdAt: at(-86400 * 80), createdBy: { id: "usr_clara", email: "clara@kestrel.systems", name: "Clara Okafor" } },
+];
+
 // Path → JSON body. Anything unlisted answers 503, the same as an unreachable
 // API, which every view already handles (an empty 200 crashes some of them).
 const routes: Array<[string, RegExp, unknown]> = [
@@ -258,6 +285,20 @@ const routes: Array<[string, RegExp, unknown]> = [
     verifiedAt: NOW.toISOString(), prunedThroughSequence: 1204, prunedAt: at(-86400 * 6),
   }],
   ["PATCH", /^\/api\/orgs\/[^/]+\/audit\/retention$/, { id: "org_kestrel", auditRetentionDays: 90 }],
+  ["GET", /^\/api\/orgs\/[^/]+\/members$/, { members, pagination: { total: members.length } }],
+  ["GET", /^\/api\/orgs\/[^/]+\/invites$/, { invites, pagination: { total: invites.length } }],
+  ["GET", /^\/api\/orgs\/[^/]+\/tokens$/, { tokens: cliTokens }],
+  ["GET", /^\/api\/projects\/[^/]+\/service-tokens$/, { serviceTokens, pagination: { total: serviceTokens.length } }],
+  ["POST", /^\/api\/orgs\/[^/]+\/invites$/, { id: "inv_new", email: "lena@kestrel.systems", role: "READER", expiresAt: at(86400 * 7), inviteUrl: "https://app.aegislease.dev/register?invite=agl_inv_test0000only" }],
+  ["POST", /^\/api\/orgs\/[^/]+\/invites\/[^/]+\/resend$/, { id: "inv_dana", email: "dana@kestrel.systems", role: "DEVELOPER", expiresAt: at(86400 * 7) }],
+  ["DELETE", /^\/api\/orgs\/[^/]+\/invites\/[^/]+$/, { revoked: true }],
+  ["POST", /^\/api\/orgs\/invites\/accept$/, { organization: { id: "org_other", name: "Other" }, role: "DEVELOPER" }],
+  ["PATCH", /^\/api\/orgs\/[^/]+\/members\/[^/]+$/, { id: "mem_usr_marcus", role: "ADMIN" }],
+  ["DELETE", /^\/api\/orgs\/[^/]+\/members\/[^/]+$/, { removed: true }],
+  ["POST", /^\/api\/orgs\/[^/]+\/tokens$/, { id: "pat_new", name: "ci laptop", tokenPrefix: "agl_pat_new0", rawToken: "agl_pat_test0000only", expiresAt: at(86400 * 30) }],
+  ["DELETE", /^\/api\/orgs\/[^/]+\/tokens\/[^/]+$/, { revoked: true }],
+  ["POST", /^\/api\/projects\/[^/]+\/service-tokens$/, { id: "st_new", name: "nightly-backup", environment: "staging", rawToken: "agl_st_test0000only", expiresAt: at(86400 * 90) }],
+  ["DELETE", /^\/api\/projects\/[^/]+\/service-tokens\/[^/]+$/, { revoked: true }],
   ["GET", /^\/api\/projects\/[^/]+\/webhooks$/, { webhooks }],
   ["GET", /^\/api\/projects\/[^/]+\/webhooks\/[^/]+\/deliveries$/, { deliveries: siemDeliveries }],
   ["POST", /^\/api\/projects\/[^/]+\/webhooks$/, { ...webhooks[0], id: "whk_new", url: "https://ops.kestrel.systems/hooks/aegis", signingSecret: "whsec_test_only_0000" }],

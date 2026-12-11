@@ -173,6 +173,37 @@ describe("Phase 3: shorter approvals, one-call Inbox, kill switch preview", () =
     expect(await prisma.auditLog.count({ where: { projectId, action: { in: ["CANARY_ACKNOWLEDGED", "CANARY_REMOVED"] } } })).toBe(3);
   });
 
+  it("lets developers revoke the non-production service tokens they created, and names revoked tokens in the audit log", async () => {
+    const mint = (token: string, environment: string, name: string) =>
+      request(app).post(`/api/projects/${projectId}/service-tokens`).set(as(token)).send({ environment, name }).expect(201);
+    const own = (await mint(devToken, "dev", "dev-ci")).body;
+    const prod = (await mint(ownerToken, "prod", "prod-deploy")).body;
+    const ownersDev = (await mint(ownerToken, "dev", "owner-dev")).body;
+
+    // The developer's own dev token, yes; the owner's tokens, no.
+    await request(app).delete(`/api/projects/${projectId}/service-tokens/${own.id}`).set(as(devToken)).expect(200);
+    await request(app).delete(`/api/projects/${projectId}/service-tokens/${own.id}`).set(as(devToken)).expect(409);
+    await request(app).delete(`/api/projects/${projectId}/service-tokens/${prod.id}`).set(as(devToken)).expect(403);
+    await request(app).delete(`/api/projects/${projectId}/service-tokens/${ownersDev.id}`).set(as(devToken)).expect(403);
+    await request(app).delete(`/api/projects/${projectId}/service-tokens/${prod.id}`).set(as(ownerToken)).expect(200);
+
+    // Service tokens can't manage service tokens at all.
+    await request(app).delete(`/api/projects/${projectId}/service-tokens/${ownersDev.id}`).set(as(own.rawToken)).expect(403);
+
+    const listed = await request(app).get(`/api/projects/${projectId}/service-tokens`).set(as(devToken)).expect(200);
+    const mine = listed.body.serviceTokens.find((t: { id: string }) => t.id === own.id);
+    expect(mine).toMatchObject({ createdBy: { email: devEmail } });
+    expect(mine.revokedAt).not.toBeNull();
+    const audit = await prisma.auditLog.findFirstOrThrow({ where: { action: "SERVICE_TOKEN_REVOKED", targetId: own.id } });
+    expect(audit.metadata).toMatchObject({ name: "dev-ci", environment: "dev" });
+
+    const pat = await request(app).post(`/api/orgs/${orgId}/tokens`).set(as(devToken)).send({ name: "laptop" }).expect(201);
+    await request(app).delete(`/api/orgs/${orgId}/tokens/${pat.body.id}`).set(as(devToken)).expect(200);
+    await request(app).delete(`/api/orgs/${orgId}/tokens/${pat.body.id}`).set(as(devToken)).expect(409);
+    const patAudit = await prisma.auditLog.findFirstOrThrow({ where: { action: "API_TOKEN_REVOKED", targetId: pat.body.id } });
+    expect(patAudit.metadata).toMatchObject({ name: "laptop" });
+  });
+
   it("previews the kill switch by environment and holder without revoking anything", async () => {
     const a = await request(app).post("/api/leases").set(as(ownerToken)).send({ projectId, environment: "dev", ttlSeconds: 120 }).expect(201);
     const b = await request(app).post("/api/leases").set(as(devToken)).send({ projectId, environment: "dev", ttlSeconds: 120 }).expect(201);

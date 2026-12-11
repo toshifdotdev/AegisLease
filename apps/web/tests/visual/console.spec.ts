@@ -505,3 +505,64 @@ test("audit log reads as sentences, filters on the server, streams new entries a
   await page.getByRole("dialog", { name: "Keep audit entries for 90 days?" }).getByRole("button", { name: "Keep 90 days" }).click();
   await expect.poll(() => calls.find((c) => c.method === "PATCH")?.body).toEqual({ auditRetentionDays: 90 });
 });
+
+test("team page changes roles, invites, and creates and revokes CLI and service tokens", async ({ page }) => {
+  const calls = await openConsole(page, "/dashboard/team");
+  const people = page.getByRole("table", { name: "Members" });
+  // You can't change your own role.
+  await expect(people.getByRole("row").filter({ hasText: "clara@kestrel.systems" })).toContainText("Owner");
+  await expect(people.getByRole("button", { name: /Role of Clara Okafor/ })).toHaveCount(0);
+  await expect(people.getByRole("row").filter({ hasText: "jon.bell" })).toContainText("email not verified");
+
+  await people.getByRole("button", { name: /Role of Marcus Lee/ }).click();
+  await page.getByRole("option", { name: /^Admin/ }).click();
+  await expect.poll(() => calls.find((c) => c.method === "PATCH")).toMatchObject({ path: "/api/orgs/org_kestrel/members/usr_marcus", body: { role: "ADMIN" } });
+
+  // Making someone an owner asks first.
+  await people.getByRole("button", { name: /Role of Priya Raman/ }).click();
+  await page.getByRole("option", { name: /^Owner/ }).click();
+  await page.getByRole("dialog", { name: "Make Priya Raman an owner?" }).getByRole("button", { name: "Make owner" }).click();
+  await expect.poll(() => calls.filter((c) => c.method === "PATCH").at(-1)?.body).toEqual({ role: "OWNER" });
+
+  await expect(page.getByRole("table", { name: "Pending invites" })).toContainText("expires in 5 days");
+  await page.getByRole("button", { name: "Invite someone" }).first().click();
+  const invite = page.getByRole("dialog", { name: "Invite someone" });
+  await invite.getByLabel("Email").fill("lena@kestrel.systems");
+  await invite.getByRole("radio", { name: /Reader/ }).check();
+  await invite.getByRole("button", { name: "Send invite" }).click();
+  await expect.poll(() => calls.find((c) => c.path === "/api/orgs/org_kestrel/invites")?.body).toEqual({ email: "lena@kestrel.systems", role: "READER" });
+  await expect(page.getByRole("dialog", { name: "Invite sent" })).toContainText("agl_inv_test0000only");
+  await page.getByRole("dialog", { name: "Invite sent" }).getByRole("button", { name: "Done" }).click();
+
+  await page.getByRole("tab", { name: /CLI tokens/ }).click();
+  await expect(page).toHaveURL(/view=cli/);
+  await expect(page.getByRole("table", { name: "CLI tokens" }).getByRole("row").filter({ hasText: "marcus-mbp" })).toContainText("In 4 days");
+  await page.getByRole("button", { name: "Create CLI token" }).click();
+  const cli = page.getByRole("dialog", { name: "Create a CLI token" });
+  await cli.getByLabel("Name").fill("ci laptop");
+  await cli.getByRole("radio", { name: "30 days" }).click();
+  await cli.getByRole("button", { name: "Create token" }).click();
+  await expect.poll(() => calls.find((c) => c.path === "/api/orgs/org_kestrel/tokens")?.body).toEqual({ name: "ci laptop", expiresInDays: 30 });
+  await expect(page.getByRole("dialog", { name: "CLI token created" })).toContainText("npx aegislease login --token agl_pat_test0000only");
+  await page.getByRole("dialog", { name: "CLI token created" }).getByRole("button", { name: "Done" }).click();
+
+  await page.getByRole("tab", { name: /Service tokens/ }).click();
+  const service = page.getByRole("table", { name: "Service tokens" });
+  await expect(service.getByRole("row")).toHaveCount(3); // the revoked one is hidden
+  await page.getByLabel(/Show revoked and expired/).check();
+  await expect(service.getByRole("row").filter({ hasText: "old-runner" })).toContainText("Revoked");
+  await service.getByRole("button", { name: "Revoke github-actions-deploy" }).click();
+  await page.getByRole("dialog", { name: "Revoke github-actions-deploy?" }).getByRole("button", { name: "Revoke token" }).click();
+  await expect.poll(() => calls.some((c) => c.method === "DELETE" && c.path.endsWith("/service-tokens/st_deploy"))).toBe(true);
+
+  await page.getByRole("button", { name: "Create service token" }).click();
+  const st = page.getByRole("dialog", { name: "Create a service token" });
+  await st.getByRole("radiogroup", { name: "Environment" }).getByRole("radio", { name: /Staging/ }).click();
+  await st.getByLabel("Name").fill("nightly-backup");
+  await st.getByLabel(/Can also open database leases/).check();
+  await st.getByRole("button", { name: "Create token" }).click();
+  await expect.poll(() => calls.find((c) => c.method === "POST" && c.path.endsWith("/service-tokens"))?.body).toEqual({
+    environment: "staging", name: "nightly-backup", allowDynamicDb: true, expiresInDays: 90,
+  });
+  await expect(page.getByRole("dialog", { name: "Service token created" })).toContainText("npx aegislease run --project prj_payments --env staging --db -- npm test");
+});

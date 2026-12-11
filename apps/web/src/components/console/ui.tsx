@@ -70,7 +70,10 @@ export function ConsoleSelect({ label, value, onChange, options, placeholder = "
     >
       <Label className={hideLabel ? "sr-only" : "text-[13px] text-console-ink-2"}>{label}</Label>
       <AriaButton className="flex h-9 w-full items-center gap-2 rounded-lg border border-console-line-strong bg-[#0c0e12] px-3 text-left text-console-ink outline-none transition-colors data-[focus-visible]:border-[var(--al-accent)] data-[pressed]:bg-white/[0.03]">
-        <SelectValue className="min-w-0 flex-1 truncate data-[placeholder]:text-console-ink-3" />
+        {/* The closed control shows the label only; hints are for the open list. */}
+        <SelectValue className="min-w-0 flex-1 truncate data-[placeholder]:text-console-ink-3">
+          {({ isPlaceholder, defaultChildren }) => (isPlaceholder ? defaultChildren : options.find((o) => o.id === value)?.label ?? defaultChildren)}
+        </SelectValue>
         <ChevronDown className="h-3.5 w-3.5 shrink-0 text-console-ink-3" aria-hidden />
       </AriaButton>
       <Popover offset={4} className="min-w-[var(--trigger-width)] rounded-lg border border-console-line-strong bg-[#13151a] p-1 font-console text-[13px] text-console-ink shadow-[0_16px_40px_-12px_rgba(0,0,0,0.7)] outline-none">

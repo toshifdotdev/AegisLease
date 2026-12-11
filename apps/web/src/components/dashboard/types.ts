@@ -285,7 +285,9 @@ export interface ServiceTokenRecord {
   allowDynamicDb: boolean;
   lastUsedAt: string | null;
   expiresAt: string;
+  revokedAt?: string | null;
   createdAt: string;
+  createdBy?: { id: string; email: string; name: string };
 }
 
 export interface DeviceSessionRecord {

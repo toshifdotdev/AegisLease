@@ -84,7 +84,7 @@ export const SECTIONS: Record<ConsoleSection, SectionDef> = {
   team: {
     id: "team", slug: "team", label: "Team & tokens", title: "Team & tokens",
     description: "Members, roles and invitations, plus CLI and CI tokens.",
-    icon: Users, usesEnvironment: true, keywords: ["members", "invite", "pat", "service token", "ci"],
+    icon: Users, usesEnvironment: false, keywords: ["members", "invite", "pat", "service token", "ci", "role", "join"],
   },
   security: {
     id: "security", slug: "security", label: "Sign-in & SSO", title: "Sign-in & SSO",

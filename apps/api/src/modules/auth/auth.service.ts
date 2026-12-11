@@ -642,6 +642,9 @@ export async function revokeCliApiToken(
   if (token.userId !== principal.userId) {
     await assertOrgRole(principal, organizationId, "ADMIN");
   }
+  if (token.revokedAt) {
+    throw new HttpError(409, "This token is already revoked", "ALREADY_REVOKED");
+  }
 
   await prisma.apiToken.update({
     where: { id: token.id },
@@ -654,7 +657,7 @@ export async function revokeCliApiToken(
     actor: principal.email,
     action: "API_TOKEN_REVOKED",
     targetId: token.id,
-    metadata: { tokenPrefix: token.tokenPrefix },
+    metadata: { name: token.name, tokenPrefix: token.tokenPrefix },
   });
 
   return { id: token.id, revoked: true };
@@ -756,6 +759,7 @@ export async function listProjectServiceTokens(
         expiresAt: true,
         revokedAt: true,
         createdAt: true,
+        createdBy: { select: { id: true, email: true, name: true } },
       },
     }),
     prisma.serviceToken.count({ where }),
@@ -773,13 +777,26 @@ export async function revokeProjectServiceToken(
   if (!project) {
     throw new HttpError(404, "Project not found", "NOT_FOUND");
   }
-  await assertOrgRole(principal, project.organizationId, "ADMIN");
+  if (principal.authType === "SERVICE_TOKEN") {
+    throw new HttpError(403, "Service tokens cannot revoke service tokens", "FORBIDDEN");
+  }
+  // Anyone who could create the token can revoke it: admins, or the member who
+  // created it while they still have the role creating it needed.
+  const { membership } = await assertOrgRole(principal, project.organizationId, "READER");
 
   const token = await prisma.serviceToken.findFirst({
     where: { id: tokenId, projectId },
   });
   if (!token) {
     throw new HttpError(404, "Service token not found", "NOT_FOUND");
+  }
+  const isAdmin = membership.role === "OWNER" || membership.role === "ADMIN";
+  const ownDev = token.createdByUserId === principal.userId && token.environmentName !== "prod" && membership.role === "DEVELOPER";
+  if (!isAdmin && !ownDev) {
+    throw new HttpError(403, "Only admins, or the developer who created a non-production token, can revoke it", "INSUFFICIENT_ROLE");
+  }
+  if (token.revokedAt) {
+    throw new HttpError(409, "This service token is already revoked", "ALREADY_REVOKED");
   }
 
   await prisma.serviceToken.update({
@@ -794,7 +811,7 @@ export async function revokeProjectServiceToken(
     actor: principal.email,
     action: "SERVICE_TOKEN_REVOKED",
     targetId: token.id,
-    metadata: { tokenPrefix: token.tokenPrefix, environment: token.environmentName },
+    metadata: { name: token.name, tokenPrefix: token.tokenPrefix, environment: token.environmentName },
   });
 
   return { id: token.id, revoked: true };

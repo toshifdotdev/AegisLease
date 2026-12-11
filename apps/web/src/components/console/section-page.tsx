@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { BillingInterval, PaidPlanTier } from "@aegislease/shared";
 import type { ConsoleSection } from "@/components/dashboard/types";
-import { BillingAndQuotasView, SecurityAndSsoView, TeamAndTokensView } from "@/components/dashboard/governance-views";
+import { BillingAndQuotasView, SecurityAndSsoView } from "@/components/dashboard/governance-views";
 import { useConsole } from "./console-context";
 import { SECTIONS, sectionHref } from "./sections";
 
@@ -25,10 +25,10 @@ export function PageHeader({ id, actions }: { id: ConsoleSection; actions?: Reac
 }
 
 /** Renders one console section inside the shell. The views themselves are unchanged in Phase 1. */
-export function SectionPage({ id }: { id: Exclude<ConsoleSection, "overview" | "leases" | "jit" | "proxy" | "vault" | "drift" | "canaries" | "webhooks" | "audit"> }) {
+export function SectionPage({ id }: { id: Exclude<ConsoleSection, "overview" | "leases" | "jit" | "proxy" | "vault" | "drift" | "canaries" | "webhooks" | "audit" | "team"> }) {
   const router = useRouter();
   const c = useConsole();
-  const { profile, activeOrg, activeProject: project, env, notify, copyText, reloadProjects, projectsStatus, projectsError } = c;
+  const { profile, activeOrg, notify, copyText, reloadProjects, projectsStatus, projectsError } = c;
   const orgId = activeOrg?.id ?? "";
   const [upgradeTier] = useState<PaidPlanTier | null>(() => {
     const u = param("upgrade")?.toUpperCase();
@@ -44,7 +44,6 @@ export function SectionPage({ id }: { id: Exclude<ConsoleSection, "overview" | "
 
   const view = (() => {
     switch (id) {
-      case "team": return <TeamAndTokensView orgId={orgId} project={project} selectedEnv={env} notify={notify} copyText={copyText} />;
       case "security": return <SecurityAndSsoView orgId={orgId} planTier={activeOrg?.planTier ?? "SPARK"} twoFactorEnabled={profile.twoFactorEnabled} onProfileRefresh={c.refreshProfile} onJumpToUpgrade={() => router.push(`${sectionHref("billing")}?upgrade=CITADEL`)} notify={notify} copyText={copyText} />;
       case "billing": return <BillingAndQuotasView orgId={orgId} initialUpgradeTier={upgradeTier} initialInterval={interval} notify={notify} />;
     }

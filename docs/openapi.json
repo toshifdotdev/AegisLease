@@ -1302,6 +1302,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "Already revoked (`ALREADY_REVOKED`)"
           }
         }
       }
@@ -1419,8 +1422,12 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "Already revoked (`ALREADY_REVOKED`)"
           }
-        }
+        },
+        "description": "ADMIN, or the DEVELOPER who created a non-production token. Service tokens can't call this. 409 ALREADY_REVOKED if it was already revoked. Audited as SERVICE_TOKEN_REVOKED with the token's name."
       }
     },
     "/api/orgs/{orgId}/projects": {
