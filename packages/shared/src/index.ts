@@ -224,6 +224,10 @@ export const AuditActionSchema = z.enum([
   "SECRETS_EXPORTED",
   "CANARY_ACKNOWLEDGED",
   "CANARY_REMOVED",
+  "WEBHOOK_ENDPOINT_UPDATED",
+  "WEBHOOK_ENDPOINT_DELETED",
+  "WEBHOOK_SECRET_ROTATED",
+  "WEBHOOK_TEST",
 ]);
 export type AuditAction = z.infer<typeof AuditActionSchema>;
 
@@ -633,6 +637,22 @@ export type ReviewAccessRequestInput = z.infer<
 >;
 
 /**
+ * The events AegisLease actually sends to webhooks. Subscribing to any other
+ * audit action would save fine and never fire, so the API refuses it.
+ */
+export const WEBHOOK_EVENTS = [
+  "CANARY_TRIGGERED",
+  "KILL_SWITCH_TRIGGERED",
+  "LEASE_REVOKED",
+  "SECRET_CREATED",
+  "SECRET_ROTATED",
+  "SECRET_DELETED",
+  "DB_TARGET_ROTATED",
+] as const;
+export const WebhookEventSchema = z.enum(WEBHOOK_EVENTS);
+export type WebhookEvent = z.infer<typeof WebhookEventSchema>;
+
+/**
  * HMAC-SHA256 Signed Outbound Webhook Schema
  */
 export const CreateProjectWebhookSchema = z.object({
@@ -647,13 +667,23 @@ export const CreateProjectWebhookSchema = z.object({
     ),
   description: z.string().trim().max(160).optional(),
   events: z
-    .array(AuditActionSchema)
+    .array(WebhookEventSchema)
     .min(1)
     .default(["SECRET_ROTATED", "KILL_SWITCH_TRIGGERED", "CANARY_TRIGGERED"]),
 });
 export type CreateProjectWebhookInput = z.infer<
   typeof CreateProjectWebhookSchema
 >;
+
+/** Change what a webhook receives, its note, or pause it. */
+export const UpdateProjectWebhookSchema = z
+  .object({
+    description: z.string().trim().max(160).nullable().optional(),
+    events: z.array(WebhookEventSchema).min(1).optional(),
+    isActive: z.boolean().optional(),
+  })
+  .refine((v) => Object.keys(v).length > 0, "Nothing to update");
+export type UpdateProjectWebhookInput = z.infer<typeof UpdateProjectWebhookSchema>;
 
 /**
  * Canary Tripwire Honey-Secret Schema

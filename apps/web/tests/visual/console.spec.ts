@@ -416,3 +416,48 @@ test("Inbox marks a canary trip handled", async ({ page }) => {
   await inbox.getByRole("button", { name: "Mark handled" }).click();
   await expect.poll(() => calls.some((c) => c.path === "/api/canaries/can_stripe/acknowledge")).toBe(true);
 });
+
+test("webhooks page tests, retries a delivery that gave up, pauses, re-keys and adds a webhook", async ({ page }) => {
+  const calls = await openConsole(page, "/dashboard/webhooks");
+  const table = page.getByRole("table", { name: "Webhooks" });
+  await expect(table.getByRole("row").filter({ hasText: "siem.kestrel.systems" })).toContainText("HTTP 503");
+  await expect(table.getByRole("row").filter({ hasText: "hooks.slack.com" })).toContainText("Paused");
+
+  await table.getByRole("button", { name: "Send a test to events.pagerduty.com" }).click();
+  await expect.poll(() => calls.some((c) => c.path === "/api/projects/prj_payments/webhooks/whk_pager/test")).toBe(true);
+  await expect(page.getByText("Test delivered: events.pagerduty.com answered HTTP 202")).toBeVisible();
+
+  await table.getByRole("button", { name: /Deliveries to siem.kestrel.systems/ }).click();
+  const log = page.getByRole("list", { name: "Deliveries to siem.kestrel.systems" });
+  await expect(log.getByRole("listitem").filter({ hasText: "Secret changed" })).toContainText("Retrying · HTTP 503 · attempt 2 of 5");
+  const gave = log.getByRole("listitem").filter({ hasText: "Canary used" });
+  await expect(gave).toContainText("Gave up");
+  await gave.getByRole("button", { name: /Canary used/ }).click();
+  await expect(gave).toContainText("185.220.101.47");
+  await gave.getByRole("button", { name: "Retry" }).click();
+  await expect.poll(() => calls.some((c) => c.path.endsWith("/webhooks/whk_siem/deliveries/dlv_3/retry"))).toBe(true);
+  // Only deliveries that used every attempt offer a retry.
+  await expect(log.getByRole("button", { name: "Retry" })).toHaveCount(1);
+
+  await page.getByRole("button", { name: "More for hooks.slack.com" }).click();
+  await page.getByRole("menuitem", { name: "Resume deliveries" }).click();
+  await expect.poll(() => calls.find((c) => c.method === "PATCH")).toMatchObject({ path: "/api/projects/prj_payments/webhooks/whk_slack", body: { isActive: true } });
+
+  await page.getByRole("button", { name: "More for events.pagerduty.com" }).click();
+  await page.getByRole("menuitem", { name: "New signing secret…" }).click();
+  await page.getByRole("dialog", { name: /New signing secret for events.pagerduty.com/ }).getByRole("button", { name: "Replace secret" }).click();
+  const shown = page.getByRole("dialog", { name: "New signing secret" });
+  await expect(shown.getByText("whsec_rotated_test_only").first()).toBeVisible();
+  await shown.getByRole("button", { name: "Done" }).click();
+
+  await page.getByRole("button", { name: "Add webhook" }).first().click();
+  const add = page.getByRole("dialog", { name: "Add a webhook" });
+  await add.getByLabel("Address").fill("https://ops.kestrel.systems/hooks/aegis");
+  await add.getByLabel(/Secret deleted/).check();
+  await add.getByLabel(/Lease revoked/).uncheck();
+  await add.getByRole("button", { name: "Add webhook" }).click();
+  await expect.poll(() => calls.find((c) => c.method === "POST" && c.path === "/api/projects/prj_payments/webhooks")?.body).toEqual({
+    url: "https://ops.kestrel.systems/hooks/aegis", events: ["CANARY_TRIGGERED", "KILL_SWITCH_TRIGGERED", "SECRET_DELETED"],
+  });
+  await expect(page.getByRole("dialog", { name: "Webhook added" }).getByText("whsec_test_only_0000").first()).toBeVisible();
+});

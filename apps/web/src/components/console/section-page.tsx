@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { BillingInterval, PaidPlanTier } from "@aegislease/shared";
 import type { ConsoleSection } from "@/components/dashboard/types";
-import { SignedWebhooksView } from "@/components/dashboard/defense-views";
 import { AuditAndSiemView, BillingAndQuotasView, SecurityAndSsoView, TeamAndTokensView } from "@/components/dashboard/governance-views";
 import { useConsole } from "./console-context";
 import { SECTIONS, sectionHref } from "./sections";
@@ -26,7 +25,7 @@ export function PageHeader({ id, actions }: { id: ConsoleSection; actions?: Reac
 }
 
 /** Renders one console section inside the shell. The views themselves are unchanged in Phase 1. */
-export function SectionPage({ id }: { id: Exclude<ConsoleSection, "overview" | "leases" | "jit" | "proxy" | "vault" | "drift" | "canaries"> }) {
+export function SectionPage({ id }: { id: Exclude<ConsoleSection, "overview" | "leases" | "jit" | "proxy" | "vault" | "drift" | "canaries" | "webhooks"> }) {
   const router = useRouter();
   const c = useConsole();
   const { profile, activeOrg, activeProject: project, env, notify, copyText, reloadProjects, projectsStatus, projectsError } = c;
@@ -45,7 +44,6 @@ export function SectionPage({ id }: { id: Exclude<ConsoleSection, "overview" | "
 
   const view = (() => {
     switch (id) {
-      case "webhooks": return <SignedWebhooksView project={project} notify={notify} copyText={copyText} />;
       case "audit": return <AuditAndSiemView orgId={orgId} notify={notify} />;
       case "team": return <TeamAndTokensView orgId={orgId} project={project} selectedEnv={env} notify={notify} copyText={copyText} />;
       case "security": return <SecurityAndSsoView orgId={orgId} planTier={activeOrg?.planTier ?? "SPARK"} twoFactorEnabled={profile.twoFactorEnabled} onProfileRefresh={c.refreshProfile} onJumpToUpgrade={() => router.push(`${sectionHref("billing")}?upgrade=CITADEL`)} notify={notify} copyText={copyText} />;

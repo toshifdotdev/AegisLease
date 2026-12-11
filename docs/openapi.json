@@ -3958,7 +3958,7 @@
           "Webhooks"
         ],
         "summary": "Create an HMAC-SHA256 signed outbound webhook endpoint",
-        "description": "Returns a `whsec_...` signing secret once. Payloads are signed `x-aegis-signature: t=<unix_ts>,v1=<hmac_sha256(ts + '.' + rawBody)>`.",
+        "description": "ADMIN. Events must be ones AegisLease sends: CANARY_TRIGGERED, KILL_SWITCH_TRIGGERED, LEASE_REVOKED, SECRET_CREATED, SECRET_ROTATED, SECRET_DELETED, DB_TARGET_ROTATED. The destination origin must be approved for the project in AEGIS_HTTP_EGRESS_ROUTES (otherwise 400 HTTP_DESTINATION_DENIED). The signing secret is returned once.",
         "parameters": [
           {
             "$ref": "#/components/parameters/ProjectId"
@@ -4100,6 +4100,134 @@
           "404": {
             "$ref": "#/components/responses/NotFound"
           }
+        },
+        "description": "ADMIN. Deletes the webhook and its delivery log. Audited as WEBHOOK_ENDPOINT_DELETED."
+      },
+      "patch": {
+        "tags": [
+          "Webhooks"
+        ],
+        "summary": "Edit or pause a webhook",
+        "description": "ADMIN. Change `events`, `description`, or set `isActive` to pause and resume. Audited as WEBHOOK_ENDPOINT_UPDATED.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          },
+          {
+            "name": "webhookId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "description": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 160
+                  },
+                  "events": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "CANARY_TRIGGERED",
+                        "KILL_SWITCH_TRIGGERED",
+                        "LEASE_REVOKED",
+                        "SECRET_CREATED",
+                        "SECRET_ROTATED",
+                        "SECRET_DELETED",
+                        "DB_TARGET_ROTATED"
+                      ]
+                    }
+                  },
+                  "isActive": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The updated webhook",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "url": {
+                      "type": "string"
+                    },
+                    "description": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "events": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "CANARY_TRIGGERED",
+                          "KILL_SWITCH_TRIGGERED",
+                          "LEASE_REVOKED",
+                          "SECRET_CREATED",
+                          "SECRET_ROTATED",
+                          "SECRET_DELETED",
+                          "DB_TARGET_ROTATED"
+                        ]
+                      }
+                    },
+                    "isActive": {
+                      "type": "boolean"
+                    },
+                    "lastTriggeredAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    },
+                    "lastStatusCode": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Nothing to update, or an event that is never sent"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
         }
       }
     },
@@ -4222,6 +4350,252 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/projects/{projectId}/webhooks/{webhookId}/rotate-secret": {
+      "post": {
+        "tags": [
+          "Webhooks"
+        ],
+        "summary": "Replace the signing secret",
+        "description": "ADMIN. The old secret stops verifying immediately. The new one is returned once. Audited as WEBHOOK_SECRET_ROTATED.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          },
+          {
+            "name": "webhookId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "New secret",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "signingSecret": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "signingSecret"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/projects/{projectId}/webhooks/{webhookId}/test": {
+      "post": {
+        "tags": [
+          "Webhooks"
+        ],
+        "summary": "Send a test event",
+        "description": "ADMIN. Sends one signed `WEBHOOK_TEST` event to this webhook only, waits for the answer and returns the delivery. Not retried, and a failure doesn't appear in the Inbox. 409 WEBHOOK_PAUSED when paused.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          },
+          {
+            "name": "webhookId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The delivery, with the receiver's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "event": {
+                      "type": "string"
+                    },
+                    "attempt": {
+                      "type": "integer"
+                    },
+                    "maxAttempts": {
+                      "type": "integer"
+                    },
+                    "statusCode": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "error": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "payload": {
+                      "type": "string",
+                      "description": "The exact JSON body that was signed and sent"
+                    },
+                    "lastAttemptAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    },
+                    "completedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "The webhook is paused"
+          }
+        }
+      }
+    },
+    "/api/projects/{projectId}/webhooks/{webhookId}/deliveries/{deliveryId}/retry": {
+      "post": {
+        "tags": [
+          "Webhooks"
+        ],
+        "summary": "Retry a delivery that used every attempt",
+        "description": "ADMIN. Runs one more attempt now. 409 STILL_RETRYING while automatic retries remain, ALREADY_DELIVERED if it arrived, WEBHOOK_PAUSED when paused.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          },
+          {
+            "name": "webhookId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "deliveryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The delivery after the attempt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "event": {
+                      "type": "string"
+                    },
+                    "attempt": {
+                      "type": "integer"
+                    },
+                    "maxAttempts": {
+                      "type": "integer"
+                    },
+                    "statusCode": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "error": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "payload": {
+                      "type": "string",
+                      "description": "The exact JSON body that was signed and sent"
+                    },
+                    "lastAttemptAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    },
+                    "completedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "Not eligible for a manual retry"
           }
         }
       }

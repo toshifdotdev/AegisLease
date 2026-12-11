@@ -9,6 +9,8 @@ export interface ShownCredential {
   /** One line under the title, e.g. which login and database. */
   subtitle: string;
   rows: Array<{ label: string; value: string }>;
+  /** Replaces the default "shown once, ends with the lease" sentence. */
+  note?: string;
 }
 
 /** Body for a credential that is shown exactly once. Used inside an existing modal. */
@@ -21,7 +23,7 @@ export function ShownOnce({ credential, onDone }: { credential: ShownCredential;
           <span className="grid h-5 w-5 place-items-center rounded-full bg-[var(--al-green)]/15 text-[var(--al-green)]"><Check className="h-3 w-3" strokeWidth={3} /></span>
           {credential.title}
         </Modal.Heading>
-        <p className="text-[13px] text-console-ink-3">{credential.subtitle}. Copy it now: it is shown once and stops working when the lease ends.</p>
+        <p className="text-[13px] text-console-ink-3">{credential.subtitle}. {credential.note ?? "Copy it now: it is shown once and stops working when the lease ends."}</p>
       </Modal.Header>
       <Modal.Body className="space-y-3 py-4 text-[13px]">
         {credential.rows.map((row) => (

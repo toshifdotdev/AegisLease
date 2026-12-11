@@ -198,6 +198,28 @@ const drift = {
   matrix: driftRows.map(([key, prod, staging, dev]) => ({ key, presentInAll: prod.exists && staging.exists && dev.exists, prod, staging, dev })),
 };
 
+const webhooks = [
+  { id: "whk_pager", url: "https://events.pagerduty.com/integration/aegis-7f3a/enqueue", description: "PagerDuty bridge for on-call",
+    events: ["CANARY_TRIGGERED", "KILL_SWITCH_TRIGGERED", "LEASE_REVOKED"], isActive: true, lastTriggeredAt: at(-2280), lastStatusCode: 202, createdAt: at(-86400 * 30) },
+  { id: "whk_siem", url: "https://siem.kestrel.systems/ingest/aegislease", description: null,
+    events: ["CANARY_TRIGGERED", "KILL_SWITCH_TRIGGERED", "LEASE_REVOKED", "SECRET_CREATED", "SECRET_ROTATED", "SECRET_DELETED"], isActive: true,
+    lastTriggeredAt: at(-1500), lastStatusCode: 503, createdAt: at(-86400 * 14) },
+  { id: "whk_slack", url: "https://hooks.slack.com/services/T000/B000/test-only", description: "#payments-alerts",
+    events: ["SECRET_ROTATED"], isActive: false, lastTriggeredAt: at(-86400 * 3), lastStatusCode: 200, createdAt: at(-86400 * 60) },
+];
+const body = (event: string, data: Record<string, unknown>) => JSON.stringify({ id: "evt_test_only", event, projectId: project.id, timestamp: at(-1500), data });
+const delivery = (id: string, event: string, ago: number, extra: Record<string, unknown>) => ({
+  id, event, attempt: 1, maxAttempts: 5, statusCode: 200, ok: true, error: null, payload: body(event, { key: "STRIPE_SECRET_KEY", environment: "prod" }),
+  lastAttemptAt: at(-ago), completedAt: at(-ago), createdAt: at(-ago), ...extra,
+});
+const siemDeliveries = [
+  delivery("dlv_4", "SECRET_ROTATED", 1500, { attempt: 2, statusCode: 503, ok: false, error: "receiver answered HTTP 503", completedAt: null }),
+  delivery("dlv_3", "CANARY_TRIGGERED", 2280, { attempt: 5, statusCode: 503, ok: false, error: "receiver answered HTTP 503", completedAt: null,
+    payload: body("CANARY_TRIGGERED", { severity: "CRITICAL", keyName: "STRIPE_SECRET_KEY_LEGACY", attackerIp: "185.220.101.47" }) }),
+  delivery("dlv_2", "LEASE_REVOKED", 7300, { payload: body("LEASE_REVOKED", { leaseId: "lse_a1c9e5", reason: "mcp_session_ended" }) }),
+  delivery("dlv_1", "WEBHOOK_TEST", 86400 * 2, { maxAttempts: 1 }),
+];
+
 // Path → JSON body. Anything unlisted answers 503, the same as an unreachable
 // API, which every view already handles (an empty 200 crashes some of them).
 const routes: Array<[string, RegExp, unknown]> = [
@@ -207,6 +229,14 @@ const routes: Array<[string, RegExp, unknown]> = [
   ["GET", /^\/api\/projects\/[^/]+\/access-requests$/, { requests: accessRequests }],
   ["GET", /^\/api\/projects\/[^/]+\/canaries$/, { canaries }],
   ["GET", /^\/api\/canaries\/[^/]+\/trips$/, { trips: canaryTrips }],
+  ["GET", /^\/api\/projects\/[^/]+\/webhooks$/, { webhooks }],
+  ["GET", /^\/api\/projects\/[^/]+\/webhooks\/[^/]+\/deliveries$/, { deliveries: siemDeliveries }],
+  ["POST", /^\/api\/projects\/[^/]+\/webhooks$/, { ...webhooks[0], id: "whk_new", url: "https://ops.kestrel.systems/hooks/aegis", signingSecret: "whsec_test_only_0000" }],
+  ["POST", /^\/api\/projects\/[^/]+\/webhooks\/[^/]+\/test$/, delivery("dlv_test", "WEBHOOK_TEST", 0, { maxAttempts: 1, statusCode: 202 })],
+  ["POST", /^\/api\/projects\/[^/]+\/webhooks\/[^/]+\/rotate-secret$/, { id: "whk_pager", signingSecret: "whsec_rotated_test_only" }],
+  ["POST", /^\/api\/projects\/[^/]+\/webhooks\/[^/]+\/deliveries\/[^/]+\/retry$/, delivery("dlv_3", "CANARY_TRIGGERED", 0, { attempt: 6, maxAttempts: 6 })],
+  ["PATCH", /^\/api\/projects\/[^/]+\/webhooks\/[^/]+$/, { ...webhooks[0] }],
+  ["DELETE", /^\/api\/projects\/[^/]+\/webhooks\/[^/]+$/, { deleted: true }],
   ["POST", /^\/api\/canaries\/[^/]+\/acknowledge$/, { ...canaries[0], acknowledgedAt: NOW.toISOString(), acknowledgedBy: "clara@kestrel.systems" }],
   ["DELETE", /^\/api\/canaries\/[^/]+$/, { id: "can_billing", removed: true, decoyDeleted: true }],
   ["POST", /^\/api\/canaries$/, {

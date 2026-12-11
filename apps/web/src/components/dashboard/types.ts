@@ -240,6 +240,8 @@ export interface WebhookDeliveryRecord {
   statusCode: number | null;
   ok: boolean;
   error: string | null;
+  /** The exact JSON body that was signed and sent. */
+  payload?: string;
   lastAttemptAt: string | null;
   completedAt: string | null;
   createdAt: string;

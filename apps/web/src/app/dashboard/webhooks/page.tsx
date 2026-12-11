@@ -1,7 +1,5 @@
 "use client";
-
-import { SectionPage } from "@/components/console/section-page";
-
+import { WebhooksPage } from "@/components/console/webhooks/webhooks-page";
 export default function Page() {
-  return <SectionPage id="webhooks" />;
+  return <WebhooksPage />;
 }

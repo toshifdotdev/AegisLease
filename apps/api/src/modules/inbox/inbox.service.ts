@@ -50,7 +50,8 @@ export async function getProjectInbox(principal: AuthenticatedPrincipal, project
         environment: { select: { name: true } }, databaseTarget: { select: { id: true, name: true } } },
     })),
     safe(prisma.webhookDelivery.findMany({
-      where: { webhook: { projectId }, ok: false, createdAt: { gte: new Date(now - WEBHOOK_WINDOW_MS) } },
+      // A failed test is answered on the spot, so it isn't an Inbox item.
+      where: { webhook: { projectId }, ok: false, event: { not: "WEBHOOK_TEST" }, createdAt: { gte: new Date(now - WEBHOOK_WINDOW_MS) } },
       orderBy: { createdAt: "desc" }, take: 500,
       select: { attempt: true, maxAttempts: true, statusCode: true, error: true, lastAttemptAt: true, createdAt: true,
         webhook: { select: { id: true, url: true, isActive: true } } },

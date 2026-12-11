@@ -222,6 +222,10 @@ Source `apps/api/src/modules/webhooks/webhook.routes.ts`.
 | GET | `/api/projects/:projectId/webhooks` | Human or PAT | `handleListProjectWebhooks` | Present |
 | GET | `/api/projects/:projectId/webhooks/:webhookId/deliveries` | Human or PAT | `handleListWebhookDeliveries` | Present |
 | DELETE | `/api/projects/:projectId/webhooks/:webhookId` | Human or PAT | `handleDeleteProjectWebhook` | Present |
+| PATCH | `/api/projects/:projectId/webhooks/:webhookId` | Human or PAT | `handleUpdateProjectWebhook` | Present |
+| POST | `/api/projects/:projectId/webhooks/:webhookId/rotate-secret` | Human or PAT | `handleRotateWebhookSecret` | Present |
+| POST | `/api/projects/:projectId/webhooks/:webhookId/test` | Human or PAT | `handleSendTestWebhook` | Present |
+| POST | `/api/projects/:projectId/webhooks/:webhookId/deliveries/:deliveryId/retry` | Human or PAT | `handleRetryWebhookDelivery` | Present |
 
 ## Platform
 

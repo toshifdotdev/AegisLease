@@ -28,3 +28,23 @@ webhookRouter.delete(
   requireAuth,
   asyncHandler(webhookController.handleDeleteProjectWebhook)
 );
+webhookRouter.patch(
+  "/projects/:projectId/webhooks/:webhookId",
+  requireAuth,
+  asyncHandler(webhookController.handleUpdateProjectWebhook)
+);
+webhookRouter.post(
+  "/projects/:projectId/webhooks/:webhookId/rotate-secret",
+  requireAuth,
+  asyncHandler(webhookController.handleRotateWebhookSecret)
+);
+webhookRouter.post(
+  "/projects/:projectId/webhooks/:webhookId/test",
+  requireAuth,
+  asyncHandler(webhookController.handleSendTestWebhook)
+);
+webhookRouter.post(
+  "/projects/:projectId/webhooks/:webhookId/deliveries/:deliveryId/retry",
+  requireAuth,
+  asyncHandler(webhookController.handleRetryWebhookDelivery)
+);

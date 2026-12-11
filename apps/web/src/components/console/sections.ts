@@ -73,7 +73,7 @@ export const SECTIONS: Record<ConsoleSection, SectionDef> = {
   },
   webhooks: {
     id: "webhooks", slug: "webhooks", label: "Webhooks", title: "Webhooks",
-    description: "Signed event notifications to your own systems, retried until they arrive.",
+    description: "Signed notifications to your own systems when something important happens, retried if they fail.",
     icon: Webhook, usesEnvironment: false, keywords: ["events", "notifications", "hmac"],
   },
   audit: {
