@@ -587,7 +587,8 @@ export const ProxyLabelsSchema = z.array(
     "Use key=value with letters, digits, underscores, dots or hyphens. Start both parts with a letter or digit. Keys can be up to 32 characters and values up to 64."
   )
 ).max(20, "Use up to 20 labels.").refine(
-  (labels) => new Set(labels.map((label) => label.split("=")[0])).size === labels.length,
+  // The console filters labels case-insensitively, so "Run" and "run" are the same key.
+  (labels) => new Set(labels.map((label) => (label.split("=")[0] ?? "").toLowerCase())).size === labels.length,
   "Use each label key only once."
 );
 

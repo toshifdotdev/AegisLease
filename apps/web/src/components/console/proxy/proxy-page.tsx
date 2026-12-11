@@ -93,7 +93,7 @@ export function ProxyPage() {
               <label htmlFor="proxy-label-filter" className="text-xs text-console-ink-2">Filter by label</label>
               <input id="proxy-label-filter" type="search" placeholder="e.g. ticket=OPS-12" value={labelFilter}
                 onChange={(e) => setLabelFilter(e.target.value)} className={`${fieldClass} w-44! font-console-mono text-xs`} />
-              {labelQuery && <span role="status" className="text-xs text-console-ink-3">{matchingTokens.length} of {tokens.length} tokens</span>}
+              {labelQuery && <span role="status" className="text-xs text-console-ink-3">{matchingTokens.length} of {tokens.length} token{tokens.length === 1 ? "" : "s"}</span>}
             </div>
           )}
           {leases.isLoading ? (

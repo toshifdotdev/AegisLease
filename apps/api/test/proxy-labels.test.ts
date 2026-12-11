@@ -17,6 +17,7 @@ it.each([
   ["key longer than 32", [`${"k".repeat(33)}=nightly`]],
   ["value longer than 64", [`run=${"x".repeat(65)}`]],
   ["duplicate keys", ["run=nightly", "run=weekly"]],
+  ["keys that differ only in case", ["run=nightly", "Run=weekly"]],
 ])("rejects %s", (_reason, labels) => {
   expect(ProxyLabelsSchema.safeParse(labels).success).toBe(false);
 });
