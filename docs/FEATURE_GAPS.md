@@ -52,7 +52,7 @@ December 2026. A working list to pick from, drawn from [MARKET_RESEARCH.md](MARK
 | G8 | **More than three environments**, or one per pull request | Doppler (4 free, 15 on Team) | Low; three fixed environments keep labels simple | M–L | ✋ Until a pilot is blocked |
 | — | **Named emergency approvers**, and telling every skipped approver | Infisical | Medium for on-call teams | S | ⏳ |
 | — | **Two approvers for production** | Teleport | Medium for regulated teams | S–M | ⏳ |
-| — | **Read-only mode for the MCP server** that hides write tools | Doppler | Low–medium; cheap safety | S | ⏳ |
+| — | **Read-only mode for the MCP server** that hides write tools | Doppler | Low–medium; cheap safety | S | ✅ |
 | — | **Log proxy denials** (wrong method, cap reached) with the lease, so owners see an agent probing | Keycard | Medium | S | ✅ |
 | — | **Labels on proxy tokens** (which run, which ticket) | Infisical | Low | S | ✅ |
 
@@ -88,3 +88,7 @@ The Redis policy gate counts each refused call by lease and public rule code. Th
 ## Proxy token labels, as built
 
 Add up to 20 distinct `key=value` labels when creating a token. The token table shows them next to the holder and can filter by a key, value or pair. Labels stay on the lease after Redis drops live usage and appear in usage reports and the issuance audit entry.
+
+## MCP read-only mode, as built
+
+Set `--read-only` or `AEGIS_MCP_READ_ONLY=1` on the local MCP server. For hosted MCP, send `X-Aegis-MCP-Read-Only: 1` on every request. Either mode allows the read-only SQL tool and four metadata reads. Hidden tools also fail when called by name. The hosted header selects the tool set per request and leaves the underlying token permissions in effect.

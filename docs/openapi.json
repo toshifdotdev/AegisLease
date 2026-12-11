@@ -63,6 +63,10 @@
     {
       "name": "Workspace",
       "description": "Workspace name and logo"
+    },
+    {
+      "name": "MCP",
+      "description": "Hosted Model Context Protocol over JSON-RPC"
     }
   ],
   "security": [
@@ -6659,6 +6663,164 @@
           }
         }
       }
+    },
+    "/api/mcp": {
+      "post": {
+        "tags": [
+          "MCP"
+        ],
+        "summary": "Send a JSON-RPC message to the hosted MCP server",
+        "description": "Send X-Aegis-MCP-Read-Only: 1 on every request to expose only identity, project, secret-key and agent metadata reads plus the read-only query tool. Direct calls to hidden tools return JSON-RPC error -32602. The header restricts this request's MCP tool set without changing token permissions. The password-returning database lease tool is unavailable on the hosted transport. Authenticate with a bearer credential or X-API-Key.",
+        "parameters": [
+          {
+            "name": "X-Aegis-MCP-Read-Only",
+            "in": "header",
+            "required": false,
+            "description": "Enables read-only mode for this request. Invalid values are rejected.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "jsonrpc",
+                  "method"
+                ],
+                "properties": {
+                  "jsonrpc": {
+                    "const": "2.0"
+                  },
+                  "id": {
+                    "type": [
+                      "integer",
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "method": {
+                    "type": "string",
+                    "examples": [
+                      "initialize",
+                      "tools/list",
+                      "tools/call"
+                    ]
+                  },
+                  "params": {
+                    "type": "object",
+                    "additionalProperties": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "JSON-RPC result or error, including refused tool calls",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "jsonrpc": {
+                      "const": "2.0"
+                    },
+                    "id": {
+                      "type": [
+                        "integer",
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "result": {
+                      "type": "object"
+                    },
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "code": {
+                          "type": "integer"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Notification accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "accepted": {
+                      "const": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid JSON-RPC message or read-only header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "jsonrpc": {
+                      "const": "2.0"
+                    },
+                    "id": {
+                      "type": [
+                        "integer",
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "code": {
+                          "type": "integer"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid or missing authentication"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -8246,7 +8408,7 @@
           "type": "string",
           "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}=[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$"
         },
-        "description": "Operational key=value labels. Keys must be distinct (case-sensitive). Issuance trims surrounding whitespace. Labels are stored on the lease and in its issuance audit entry. Use non-secret values.",
+        "description": "Operational key=value labels. Keys must be distinct (case-insensitive). Issuance trims surrounding whitespace. Labels are stored on the lease and in its issuance audit entry. Use non-secret values.",
         "examples": [
           [
             "ticket=OPS-12",

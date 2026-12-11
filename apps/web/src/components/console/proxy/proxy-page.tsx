@@ -12,7 +12,7 @@ import { useConsole } from "../console-context";
 import { formatDuration, isLive, secondsLeft, timeAgo } from "../leases/lease-model";
 import { PageHeader } from "../section-page";
 import { sectionHref } from "../sections";
-import { EnvDot, fieldClass, Holder, Tag } from "../ui";
+import { EnvDot, fieldClass, Holder, Segmented, Tag } from "../ui";
 import { useProjectLeases } from "../use-attention";
 import { CreateProxyDialog } from "./create-proxy-dialog";
 import { denialBreakdown, denialLabel } from "./denials";
@@ -307,53 +307,73 @@ function AgentsTable({ agents, usage, loading, now }: { agents: AgentIdentityRec
   );
 }
 
-const TOOLS: Array<[string, string]> = [
-  ["aegis_query", "Runs one read-only SQL statement on the server and returns the rows. No database password reaches the model."],
-  ["aegis_proxy_call", "Calls an API through a proxy token. The real key stays in the vault."],
-  ["aegis_list_projects", "Lists projects and environments the token can see."],
-  ["aegis_list_secret_keys", "Lists secret names only, never values."],
-  ["aegis_revoke_lease · aegis_heartbeat", "Ends a lease early, or keeps one alive."],
-  ["aegis_list_agents · aegis_share_burn_link", "Lists registered agents; creates a one-time link for a secret."],
-];
+type McpMode = "standard" | "read-only";
+const TOOLS = [
+  ["aegis_query", "Runs one read-only SQL statement and returns rows without a password.", "both"],
+  ["aegis_whoami", "Shows the token’s identity and scope.", "both"],
+  ["aegis_list_projects", "Lists visible projects and environments.", "both"],
+  ["aegis_list_secret_keys", "Lists secret names and metadata.", "both"],
+  ["aegis_list_agents", "Lists registered agents.", "both"],
+  ["aegis_proxy_call", "Makes an upstream API request using a proxy lease.", "standard"],
+  ["aegis_revoke_lease", "Ends a lease early.", "standard"],
+  ["aegis_heartbeat", "Keeps a lease alive.", "standard"],
+  ["aegis_share_burn_link", "Creates a one-time link.", "standard"],
+  ["aegis_lease_database", "Issues a database login and returns its password.", "local"],
+] as const;
 
 function ConnectPanel() {
   const { copyText } = useConsole();
+  const [mode, setMode] = useState<McpMode>("standard");
+  const readOnly = mode === "read-only";
   const stdio = JSON.stringify({
-    mcpServers: { aegislease: { command: "npx", args: ["-y", "@aegislease/mcp-server"], env: { AEGIS_API_URL: API_BASE_URL, AEGIS_API_TOKEN: "agl_st_…" } } },
+    mcpServers: { aegislease: { command: "npx", args: ["-y", "@aegislease/mcp-server", ...(readOnly ? ["--read-only"] : [])], env: { AEGIS_API_URL: API_BASE_URL, AEGIS_API_TOKEN: "agl_st_…" } } },
   }, null, 2);
-  const hosted = `POST ${API_BASE_URL}/api/mcp\nAuthorization: Bearer agl_st_…\nContent-Type: application/json\n\n{"jsonrpc":"2.0","id":1,"method":"tools/list"}`;
+  const readOnlyHeader = readOnly ? "\nX-Aegis-MCP-Read-Only: 1" : "";
+  const hosted = `POST ${API_BASE_URL}/api/mcp\nAuthorization: Bearer agl_st_…\nContent-Type: application/json${readOnlyHeader}\n\n{"jsonrpc":"2.0","id":1,"method":"tools/list"}`;
   const block = (title: string, text: string, value: string, label: string) => (
     <div className="console-card">
       <div className="flex items-center justify-between border-b border-console-line px-4 py-2.5">
         <div><div className="font-medium">{title}</div><div className="text-xs text-console-ink-3">{text}</div></div>
-        <button type="button" onClick={() => copyText(value, label)} className="flex items-center gap-1.5 text-xs text-[var(--al-accent)] hover:underline"><Copy className="h-3 w-3" aria-hidden />Copy</button>
+        <button type="button" aria-label={`Copy ${label}`} onClick={() => copyText(value, label)} className="flex shrink-0 items-center gap-1.5 text-xs text-[var(--al-accent)] hover:underline"><Copy className="h-3 w-3" aria-hidden />Copy</button>
       </div>
       <pre className="overflow-x-auto px-4 py-3 font-console-mono text-xs leading-relaxed text-console-ink-2">{value}</pre>
     </div>
   );
   return (
     <section role="tabpanel" aria-label="Connect an agent" className="space-y-4">
-      <div className="grid gap-4 lg:grid-cols-2">
-        {block("Local agent (Claude, Cursor, VS Code)", "Runs on the agent's machine and ends its leases when the session closes.", stdio, "MCP config")}
-        {block("Hosted endpoint", "JSON-RPC over HTTPS, for agents that can't run a local process.", hosted, "MCP request")}
+      <Segmented label="MCP mode" value={mode} onChange={setMode} options={[
+        { id: "standard", label: "Standard" },
+        { id: "read-only", label: "Read-only" },
+      ]} />
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        {block("Local agent", "For Claude, Cursor and VS Code.", stdio, "MCP config")}
+        {block("Hosted endpoint", readOnly ? "Send the read-only header on every request." : "JSON-RPC over HTTPS.", hosted, "MCP request")}
       </div>
-      <p className="text-console-ink-3">
-        Use a <Link href={sectionHref("team")} className="text-[var(--al-accent)] hover:underline">service token</Link> locked to one environment, not a personal token.
-        The tool that hands out a database password, <code className="font-console-mono text-xs">aegis_lease_database</code>, is off unless the local server sets <code className="font-console-mono text-xs">AEGIS_MCP_ALLOW_DB_CREDENTIALS=1</code>, and the hosted endpoint never offers it.
-      </p>
       <div className="overflow-hidden console-card">
-        <table className="w-full border-collapse text-[13px]" aria-label="MCP tools">
-          <thead><tr className="border-b border-console-line"><th scope="col" className={th}>Tool</th><th scope="col" className={th}>What it does</th></tr></thead>
+        <table className="w-full table-fixed border-collapse text-[13px]" aria-label="MCP tools">
+          <thead><tr className="border-b border-console-line"><th scope="col" className={`${th} w-1/2 sm:w-2/5`}>Tool</th><th scope="col" className={th}>What it does</th></tr></thead>
           <tbody>
-            {TOOLS.map(([name, what]) => (
+            {TOOLS.map(([name, what, availability]) => (
               <tr key={name} className="border-b border-console-line last:border-b-0">
-                <td className={`${td} whitespace-nowrap font-console-mono text-xs text-console-ink`}>{name}</td>
+                <td className={td}>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <code className="min-w-0 break-all font-console-mono text-xs text-console-ink">{name}</code>
+                    <Tag tone={availability === "both" && readOnly ? "ok" : "neutral"}>
+                      {availability === "both" ? "Both modes" : availability === "standard" ? "Standard only" : "Local opt-in"}
+                    </Tag>
+                  </div>
+                </td>
                 <td className={`${td} text-console-ink-2`}>{what}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+      <p className="text-console-ink-3">
+        Use an environment-locked <Link href={sectionHref("team")} className="text-[var(--al-accent)] hover:underline">service token</Link>.
+        Read-only mode limits MCP tools. Token permissions still apply.
+        The database password tool requires standard local mode with <code className="break-all font-console-mono text-xs">AEGIS_MCP_ALLOW_DB_CREDENTIALS=1</code>.
+      </p>
     </section>
   );
 }

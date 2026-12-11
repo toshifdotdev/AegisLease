@@ -314,6 +314,29 @@ test("AI proxy page shows token usage, creates a token and revokes an agent with
   await expect(page.getByRole("table", { name: "MCP tools" })).toContainText("aegis_query");
 });
 
+test("agent connection shows standard and read-only configs and tool availability", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openConsole(page, "/dashboard/ai-proxy");
+  await page.getByRole("tab", { name: "Connect an agent" }).click();
+  const panel = page.getByRole("tabpanel", { name: "Connect an agent" });
+  const modes = panel.getByRole("radiogroup", { name: "MCP mode" });
+  const configs = panel.locator("pre");
+  await expect(configs).toHaveCount(2);
+  await expect(modes.getByRole("radio", { name: "Standard" })).toBeChecked();
+  await expect(configs.first()).not.toContainText("--read-only");
+  await expect(configs.last()).not.toContainText("X-Aegis-MCP-Read-Only");
+  await modes.getByRole("radio", { name: "Read-only" }).click();
+  await expect(configs.first()).toContainText("--read-only");
+  await expect(configs.last()).toContainText("X-Aegis-MCP-Read-Only: 1");
+  await expect(panel.getByText("Send the read-only header on every request.")).toBeVisible();
+  const tools = panel.getByRole("table", { name: "MCP tools" });
+  await expect(tools.getByRole("row").filter({ hasText: "Both modes" })).toHaveCount(5);
+  await expect(tools.getByRole("row").filter({ hasText: "aegis_proxy_call" })).toContainText("Standard only");
+  await expect(tools.getByRole("row").filter({ hasText: "aegis_lease_database" })).toContainText("Local opt-in");
+  await modes.getByRole("radio", { name: "Standard" }).click();
+  await expect(configs.last()).not.toContainText("X-Aegis-MCP-Read-Only");
+});
+
 test("secrets page reveals values on demand, switches versions and keeps folder and tags on a new value", async ({ page }) => {
   const calls = await openConsole(page, "/dashboard/secrets");
   const table = page.getByRole("table", { name: "Secrets in Development" });

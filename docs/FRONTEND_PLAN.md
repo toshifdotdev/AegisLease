@@ -102,6 +102,8 @@ The AI proxy token row warns when an upstream echoed its credential. The issue d
 
 The issue dialog takes optional labels, one `key=value` per line. The token table shows labels by the holder and filters the loaded live tokens by a case-insensitive match anywhere in the label.
 
+In **Connect an agent**, the **Standard** and **Read-only** choices switch both the stdio config and hosted request example. The tool table marks availability in both modes, standard only, or with the local database-password opt-in.
+
 ## Phase 6: Quality and finish
 
 - ✅ **Visual pass (raised 14 Dec, done 17 Dec 2026):** applied to every page at once.
