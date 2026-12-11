@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Modal } from "@heroui/react";
 import { Bot, Copy, Plus, Sparkles } from "lucide-react";
@@ -354,10 +354,13 @@ function ConnectPanel() {
           <thead><tr className="border-b border-console-line"><th scope="col" className={`${th} w-1/2 sm:w-2/5`}>Tool</th><th scope="col" className={th}>What it does</th></tr></thead>
           <tbody>
             {TOOLS.map(([name, what, availability]) => (
-              <tr key={name} className="border-b border-console-line last:border-b-0">
+              <tr key={name} className={`border-b border-console-line last:border-b-0 transition-opacity ${readOnly && availability !== "both" ? "opacity-45" : ""}`}>
                 <td className={td}>
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <code className="min-w-0 break-all font-console-mono text-xs text-console-ink">{name}</code>
+                    {/* Wrap long names after an underscore on phones, never mid-word. */}
+                    <code className="min-w-0 font-console-mono text-xs text-console-ink">
+                      {name.split("_").map((part, i) => <Fragment key={i}>{i > 0 && <>_<wbr /></>}{part}</Fragment>)}
+                    </code>
                     <Tag tone={availability === "both" && readOnly ? "ok" : "neutral"}>
                       {availability === "both" ? "Both modes" : availability === "standard" ? "Standard only" : "Local opt-in"}
                     </Tag>
