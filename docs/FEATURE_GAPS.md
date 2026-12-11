@@ -83,4 +83,4 @@ The proxy redacts exact echoes of the injected credential, with or without its h
 
 ## Proxy refusal accounting, as built
 
-The Redis policy gate counts each refused call by lease and public rule code. The AI proxy table shows total refusals and the last rule. The project Inbox warns when more than 20 refusals occur for one token in ten minutes. Per-rule audit summaries persist after live counters expire.
+The Redis policy gate counts each refused call by lease and public rule code. The AI proxy table shows total refusals and the last rule. The project Inbox warns when one token has more than 20 path, method or revoked-token refusals in ten minutes; rate, quota and spend refusals are counted but don't warn, because a busy agent's SDK retries them. Per-rule audit summaries are written at most once a minute per rule, with a follow-up a minute later for the rest of a burst, and persist after live counters expire.

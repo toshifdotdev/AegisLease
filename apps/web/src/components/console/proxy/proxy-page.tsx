@@ -15,6 +15,7 @@ import { sectionHref } from "../sections";
 import { EnvDot, fieldClass, Holder, Tag } from "../ui";
 import { useProjectLeases } from "../use-attention";
 import { CreateProxyDialog } from "./create-proxy-dialog";
+import { denialBreakdown, denialLabel } from "./denials";
 
 type Tab = "tokens" | "agents" | "connect";
 const th = "px-4 py-2.5 text-left text-xs font-medium text-console-ink-3";
@@ -171,8 +172,8 @@ function TokenTable({ tokens, usage, now }: { tokens: LeaseRecord[]; usage: Map<
                   <Holder issuedTo={l.issuedTo} sub={<span className="flex items-center gap-1.5"><EnvDot env={l.environment.name} />{l.environment.name}{l.heartbeatIntervalSeconds ? ` · heartbeat ${l.heartbeatIntervalSeconds}s` : ""}</span>} />
                   {u?.secretEcho && <div className="mt-1.5 pl-[38px]" title="The provider sent the real key back in a response. AegisLease removed it before the agent saw it."><Tag tone="warn">Credential echo blocked</Tag></div>}
                   {u?.denials && u.denials.total > 0 && (
-                    <div className="mt-1.5 pl-[38px]" title={u.denials.lastCode ?? undefined}>
-                      <Tag tone="warn">{u.denials.total} refused · last: {u.denials.lastCode?.replace(/^PROXY_/, "").replace(/_/g, " ").toLowerCase()}</Tag>
+                    <div className="mt-1.5 pl-[38px]" title={`Refused: ${denialBreakdown(u.denials.byCode)}`}>
+                      <Tag tone="warn">{u.denials.total} refused{u.denials.lastCode ? ` · last: ${denialLabel(u.denials.lastCode)}` : ""}</Tag>
                     </div>
                   )}
                 </td>

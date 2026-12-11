@@ -1,6 +1,7 @@
 import type { AuditAction } from "@aegislease/shared";
 import type { AuditEntry } from "@/components/dashboard/types";
 import { formatLength, reasonLabel } from "../leases/lease-model";
+import { denialLabel } from "../proxy/denials";
 
 export type AuditCategory = "access" | "secrets" | "security" | "people" | "workspace";
 
@@ -79,7 +80,7 @@ export function describe(e: Pick<AuditEntry, "action" | "metadata" | "targetId">
     case "LEASE_RENEWED": return `Extended ${str(m.pgRoleName) ?? "a lease"}${n("newRemainingSeconds") ? `, ${formatLength(n("newRemainingSeconds")!)} left` : ""}`;
     case "LEASE_EXPIRED": return "A lease ran out and was removed";
     case "LEASE_REVOKED": return `Revoked a lease${str(m.reason) ? `: ${reasonLabel(String(m.reason))}` : ""}`;
-    case "PROXY_REQUEST_DENIED": return `The proxy refused ${n("count") ?? 1} request${n("count") === 1 ? "" : "s"} (${str(m.code) ?? "policy"}).`;
+    case "PROXY_REQUEST_DENIED": return `Refused ${n("count") ?? 1} proxy request${(n("count") ?? 1) === 1 ? "" : "s"}: ${denialLabel(m.code)}`;
     case "PROXY_SECRET_ECHO": return "Removed the proxy's key from an upstream response";
     case "LEASE_QUERY_EXECUTED": return `Ran a query${m.ok === false ? " that failed" : ""}${str(m.grantedRole) ? ` as ${m.grantedRole}` : ""}`;
     case "SANDBOX_QUERY_EXECUTED": return "Ran a query in the sandbox";

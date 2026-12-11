@@ -653,6 +653,8 @@ model AuditLog {
 
   @@index([organizationId, sequence])
   @@index([projectId, sequence])
+  // Finds a lease's latest entry of one kind without scanning the org's whole log.
+  @@index([targetId, action, sequence])
 }
 
 model BillingWebhookEvent {

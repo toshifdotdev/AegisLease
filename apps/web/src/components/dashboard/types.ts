@@ -224,8 +224,9 @@ export interface AgentUsageReport {
       maxRequests: number | null;
       /** Settled cost: the provider's token usage, or the fixed price per request. */
       spentUsd?: number | null;
-      /** The proxy removed the injected key from an upstream response. */
+      /** Requests the proxy refused, by reason, while Redis keeps the token's counters. */
       denials?: { total: number; byCode: Partial<Record<ProxyDenialCode, number>>; lastCode: ProxyDenialCode | null } | null;
+      /** The proxy removed the injected key from an upstream response. */
       secretEcho?: boolean;
       /** Held for calls still in flight. */
       reservedUsd?: number | null;

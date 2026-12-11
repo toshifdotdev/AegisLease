@@ -1,4 +1,3 @@
-import { denialSummary, DENIAL_WINDOW_SECONDS, PROBING_THRESHOLD } from "./proxy-denials";
 import crypto from "node:crypto";
 import { Readable } from "node:stream";
 import { buffer } from "node:stream/consumers";
@@ -32,6 +31,7 @@ import {
   type PriceOverride,
   type TokenUsage,
 } from "./proxy-metering";
+import { DENIAL_FLUSH_DELAY_MS, denialSummary, DENIAL_WINDOW_SECONDS, PROBING_CODES, PROBING_THRESHOLD } from "./proxy-denials";
 import { credentialPatterns, ResponseScrubber } from "./proxy-redaction";
 
 const PROXY_REDIS_PREFIX = "aegis:proxy:token:";
@@ -77,25 +77,30 @@ if redis.call("EXISTS", proxyKey) == 0 then
 end
 
 local leaseId = redis.call("HGET", proxyKey, "leaseId")
+-- Only policy refusals point at probing. Rate, quota and spend refusals are
+-- normal for a busy agent whose SDK retries, so they're counted but don't warn.
+local probingCodes = ",${PROBING_CODES.join(",")},"
 -- Keep just the newest 21 timestamps: the oldest of those determines exactly
 -- when the ten-minute warning expires, even when many requests arrive at once.
 local function refuse(number, label, publicCode, amount, limit)
   local count = redis.call("HINCRBY", proxyKey, "denied:" .. publicCode, 1)
   redis.call("HSET", proxyKey, "lastDenial", publicCode)
-  local recent = proxyKey .. ":refusals"
-  -- Concurrent API workers may submit requests out of timestamp order.
-  local clock = redis.call("TIME")
-  local refusedAt = tonumber(clock[1]) * 1000 + math.floor(tonumber(clock[2]) / 1000)
-  redis.call("LPUSH", recent, refusedAt)
-  redis.call("LTRIM", recent, 0, ${PROBING_THRESHOLD - 1})
-  redis.call("EXPIRE", recent, ${DENIAL_WINDOW_SECONDS})
-  local oldest = redis.call("LINDEX", recent, ${PROBING_THRESHOLD - 1})
   local project = redis.call("HGET", proxyKey, "projectId")
-  if oldest and project and tonumber(oldest) + ${DENIAL_WINDOW_SECONDS * 1000} > refusedAt then
-    local alerts = "aegis:proxy:probing:" .. project
-    redis.call("ZREMRANGEBYSCORE", alerts, "-inf", refusedAt)
-    redis.call("ZADD", alerts, tonumber(oldest) + ${DENIAL_WINDOW_SECONDS * 1000}, leaseId)
-    redis.call("EXPIRE", alerts, ${DENIAL_WINDOW_SECONDS})
+  if string.find(probingCodes, "," .. publicCode .. ",", 1, true) then
+    local recent = proxyKey .. ":refusals"
+    -- Concurrent API workers may submit requests out of timestamp order.
+    local clock = redis.call("TIME")
+    local refusedAt = tonumber(clock[1]) * 1000 + math.floor(tonumber(clock[2]) / 1000)
+    redis.call("LPUSH", recent, refusedAt)
+    redis.call("LTRIM", recent, 0, ${PROBING_THRESHOLD - 1})
+    redis.call("EXPIRE", recent, ${DENIAL_WINDOW_SECONDS})
+    local oldest = redis.call("LINDEX", recent, ${PROBING_THRESHOLD - 1})
+    if oldest and project and leaseId and tonumber(oldest) + ${DENIAL_WINDOW_SECONDS * 1000} > refusedAt then
+      local alerts = "aegis:proxy:probing:" .. project
+      redis.call("ZREMRANGEBYSCORE", alerts, "-inf", refusedAt)
+      redis.call("ZADD", alerts, tonumber(oldest) + ${DENIAL_WINDOW_SECONDS * 1000}, leaseId)
+      redis.call("EXPIRE", alerts, ${DENIAL_WINDOW_SECONDS})
+    end
   end
   local report = redis.call("SET", proxyKey .. ":audit:" .. publicCode, "1", "EX", 60, "NX")
   return {number, label, amount or "", limit or "", publicCode, project, leaseId,
@@ -510,6 +515,19 @@ export interface ScopedProxyUsage {
   secretEcho: boolean;
 }
 
+/** Audits refusals counted since the last entry for this reason. Safe to call twice: the audit keeps the watermark. */
+export async function flushProxyDenialAudit(d: {
+  proxyKey: string; organizationId: string; projectId: string; leaseId: string; code: string;
+}) {
+  try {
+    const total = Number(await redis.hget(d.proxyKey, `denied:${d.code}`));
+    if (!Number.isSafeInteger(total) || total <= 0) return;
+    await recordProxyDenialAudit(d.organizationId, d.projectId, d.leaseId, d.code, total);
+  } catch {
+    log("warn", "Proxy denial audit could not be flushed", { leaseId: d.leaseId, code: d.code });
+  }
+}
+
 export async function getScopedProxyUsage(leaseId: string): Promise<ScopedProxyUsage | null> {
   const indexKey = `aegis:proxy:lease-index:${leaseId}`;
   const proxyKey = await redis.get(indexKey);
@@ -615,11 +633,15 @@ export async function consumeAndForwardScopedProxy(params: {
     // Refusals return policy information only, never a path, query or credential.
     const [, , , , code, projectId, deniedLeaseId, auditTotal, organizationId] = luaResult;
     if (code && projectId && deniedLeaseId && organizationId && Number(auditTotal) > 0) {
+      const denial = { proxyKey, organizationId, projectId, leaseId: deniedLeaseId, code };
       try {
         await recordProxyDenialAudit(organizationId, projectId, deniedLeaseId, code, Number(auditTotal));
       } catch {
         log("warn", "Proxy denial audit could not be recorded", { leaseId: deniedLeaseId, code });
       }
+      // Refusals later in this minute have no reporter of their own. Without this, a
+      // burst that stops would stay out of the audit log for good.
+      setTimeout(() => void flushProxyDenialAudit(denial), DENIAL_FLUSH_DELAY_MS).unref();
     }
   }
   if (statusLabel === "LEASE_REVOKED") {

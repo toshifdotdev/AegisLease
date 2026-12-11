@@ -107,7 +107,7 @@ function describe(i: InboxApiItem, isAdmin: boolean): AttentionItem {
         detail: `${host(i.webhook.url)} · ${i.failedDeliveries} gave up in the last day${i.lastStatusCode ? ` (HTTP ${i.lastStatusCode})` : ""}` };
     case "proxy_probing":
       return { ...base, section: "proxy", title: "An agent may be probing",
-        detail: `${i.lease.issuedTo ?? i.lease.id} had more than 20 requests refused in 10 minutes.` };
+        detail: `${i.lease.issuedTo ?? i.lease.id} had more than 20 requests refused by its rules in 10 minutes` };
     case "proxy_limit": {
       const bySpend = i.spendCapUsd > 0 && i.spentUsd / i.spendCapUsd >= i.usedRequests / Math.max(1, i.maxRequests);
       return { ...base, section: "proxy", title: "Agent proxy is close to its limit",

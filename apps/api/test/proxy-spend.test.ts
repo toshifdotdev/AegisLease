@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app";
 import { prisma } from "../src/config/prisma";
 import { redis } from "../src/config/redis";
+import { flushProxyDenialAudit } from "../src/modules/proxy/proxy.service";
 import { leaseReaperQueue } from "../src/modules/reaper/reaper.queue";
 import { approveFixtureHttpDestination } from "./fixtures/http-egress";
 
@@ -171,6 +172,28 @@ describe("Spend caps metered on real token usage", () => {
     await call(lease.proxyToken, "/v1/search", {}).expect(403);
     expect((await usage(lease.leaseId)).denials).toEqual({ total: 5, lastCode: "LEASE_REVOKED",
       byCode: { PROXY_METHOD_FORBIDDEN: 1, PROXY_RATE_LIMITED: 1, QUOTA_EXHAUSTED: 1, LEASE_EXPIRED: 1, LEASE_REVOKED: 1 } });
+  });
+
+  it("audits the rest of a burst that stopped, and rate-limit refusals don't warn", async () => {
+    const lease = await issue({ maxRequestsPerMinute: 1, blockedPathPrefixes: ["/v1/token"] });
+    const key = (await redis.get(`aegis:proxy:lease-index:${lease.leaseId}`))!;
+    await Promise.all(Array.from({ length: 5 }, () => call(lease.proxyToken, "/v1/token", {}).expect(403)));
+    const denial = { proxyKey: key, organizationId: (await redis.hget(key, "organizationId"))!, projectId, leaseId: lease.leaseId, code: "PROXY_PATH_BLOCKED" };
+    await flushProxyDenialAudit(denial);
+    await flushProxyDenialAudit(denial);
+    const logs = await prisma.auditLog.findMany({
+      where: { targetId: lease.leaseId, action: "PROXY_REQUEST_DENIED" }, orderBy: { sequence: "asc" },
+    });
+    expect(logs.map((entry) => entry.metadata)).toEqual([
+      { code: "PROXY_PATH_BLOCKED", count: 1, totalForCode: 1 }, { code: "PROXY_PATH_BLOCKED", count: 4, totalForCode: 5 },
+    ]);
+
+    const minute = Math.floor(Date.now() / 60000);
+    for (const bucket of [minute, minute + 1]) await redis.set(`${key}:rpm:${bucket}`, "1", "EX", 65);
+    await Promise.all(Array.from({ length: 25 }, () => call(lease.proxyToken, "/v1/search", {}).expect(429)));
+    expect((await usage(lease.leaseId)).denials.byCode.PROXY_RATE_LIMITED).toBe(25);
+    const inbox = await request(app).get(`/api/projects/${projectId}/inbox`).set("Authorization", `Bearer ${token}`).expect(200);
+    expect(inbox.body.items.find((item: { id: string }) => item.id === `probing:${lease.leaseId}`)).toBeUndefined();
   });
 
   it("charges what the provider reports, priced by model", async () => {

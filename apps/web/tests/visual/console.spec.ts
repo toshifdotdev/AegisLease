@@ -248,7 +248,7 @@ test("access requests page reviews inline and hands over an approved credential"
 test("a refused token shows the last rule and its probing warning opens the token page", async ({ page }) => {
   await mockApi(page, { signedIn: true, probing: true });
   await page.goto("/dashboard/ai-proxy");
-  await expect(page.getByText("23 refused · last: path blocked")).toBeVisible();
+  await expect(page.getByText("23 refused · last: blocked path")).toBeVisible();
   await page.getByRole("button", { name: /^Inbox,/ }).click();
   const drawer = page.getByRole("dialog", { name: "Inbox" });
   await expect(drawer.getByText("An agent may be probing")).toBeVisible();
