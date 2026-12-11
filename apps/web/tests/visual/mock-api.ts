@@ -440,9 +440,9 @@ const routes: Array<[string, RegExp, unknown]> = [
 export interface ApiCall { method: string; path: string; body: unknown }
 
 /** Mocks the API. Returns the list of non-GET calls so tests can assert on them. */
-export async function mockApi(page: Page, { signedIn, probing = false, readyToClaim = false, twoFactor = true, plan = "subscribed", emergencyApprovers = false, productionReview, reviewLink }: {
+export async function mockApi(page: Page, { signedIn, probing = false, readyToClaim = false, twoFactor = true, plan = "subscribed", emergencyApprovers = false, productionReview, reviewLink, expiring = false }: {
   signedIn: boolean; probing?: boolean; readyToClaim?: boolean; twoFactor?: boolean; plan?: "subscribed" | "free";
-  emergencyApprovers?: boolean; productionReview?: "waiting" | "partial"; reviewLink?: "pending" | "approved";
+  emergencyApprovers?: boolean; productionReview?: "waiting" | "partial"; reviewLink?: "pending" | "approved"; expiring?: boolean;
 }) {
   // Checkout and the billing portal live on the payment provider; answer them here so tests stay offline.
   await page.route("https://billing.example.test/**", (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<title>Payment provider</title>" }));
@@ -466,7 +466,9 @@ export async function mockApi(page: Page, { signedIn, probing = false, readyToCl
     approvalsReceived: firstApprovedBy ? 1 : 0,
     firstApprovedBy,
   });
-  const projectLeases = readyToClaim ? [...leases, JIT_LEASE] : [...leases];
+  const projectLeases = (readyToClaim ? [...leases, JIT_LEASE] : [...leases]).map((entry) =>
+    expiring && (entry.id === "lse_b91e04" || entry.id === "lse_pxy771")
+      ? { ...entry, createdByUserId: profile.id, expiresAt: at(entry.id === "lse_pxy771" ? 250 : 200) } : entry);
   await page.clock.setFixedTime(NOW);
   if (signedIn) {
     await page.addInitScript(() => {
@@ -495,6 +497,11 @@ export async function mockApi(page: Page, { signedIn, probing = false, readyToCl
       return route.fulfill({ status: 200, headers: cors, json: { ...profile, twoFactorEnabled: false, recoveryCodesLeft: null } });
     }
     if (method !== "GET") calls.push({ method, path: pathname, body: req.postDataJSON() });
+    if (expiring && method === "POST" && pathname === "/api/leases/lse_b91e04/renew") {
+      const extended = projectLeases.find((entry) => entry.id === "lse_b91e04");
+      if (extended) extended.expiresAt = at(2000);
+      return route.fulfill({ status: 200, headers: cors, json: { remainingSeconds: 2000 } });
+    }
     if (reviewLink && pathname === "/api/access-requests/req_inc2304") {
       if (!authenticated) return route.fulfill({ status: 401, headers: cors, json: { message: "Unauthorized" } });
       return route.fulfill({ status: 200, headers: cors, json: { ...accessRequests[0], status: linkedStatus,

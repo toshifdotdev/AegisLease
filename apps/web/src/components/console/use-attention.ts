@@ -3,10 +3,11 @@
 import { useQuery } from "@tanstack/react-query";
 import type { EnvironmentName, LeaseScope } from "@aegislease/shared";
 import { apiFetch } from "@/lib/api";
-import { syncServerClock } from "@/lib/server-clock";
+import { syncServerClock, useServerNow } from "@/lib/server-clock";
 import type { AccessApprovalProgress, ConsoleSection, LeaseRecord } from "@/components/dashboard/types";
 import { approvalProgressLabel } from "./access/approval-progress";
 import { useConsole } from "./console-context";
+import { formatDuration, secondsLeft } from "./leases/lease-model";
 
 const REFRESH_MS = 30_000;
 const LEASES_REFRESH_MS = 15_000;
@@ -58,7 +59,7 @@ export function useInbox() {
 
 export interface AttentionItem {
   id: string;
-  kind: InboxApiItem["kind"];
+  kind: InboxApiItem["kind"] | "lease_expiring";
   severity: InboxApiItem["severity"];
   title: string;
   detail: string;
@@ -69,6 +70,8 @@ export interface AttentionItem {
   request?: RequestSummary & { canApprove: boolean; canDeny: boolean };
   /** Present when the viewer can collect an approved credential. */
   claim?: RequestSummary;
+  /** The viewer's PostgreSQL lease may be extended through the existing controls. */
+  expiringLease?: LeaseRecord;
   /** Present for an unconfirmed revocation the viewer can retry. */
   leaseId?: string;
   /** Present for a canary trip the viewer can mark handled. */
@@ -132,9 +135,29 @@ function describe(i: InboxApiItem, isAdmin: boolean): AttentionItem {
  * webhooks, proxy leases near their limits and secrets missing somewhere.
  */
 export function useAttention() {
+  const { profile, canManage } = useConsole();
   const inbox = useInbox();
+  const leases = useProjectLeases();
+  const now = useServerNow(5_000);
   // canReview is true for admins and owners, who also handle canary trips.
-  const items = (inbox.data?.items ?? []).map((i) => describe(i, inbox.data?.canReview === true));
+  const fromServer = (inbox.data?.items ?? []).map((i) => describe(i, inbox.data?.canReview === true));
+  const ordered = [...(leases.data ?? [])].sort((a, b) => Date.parse(a.expiresAt) - Date.parse(b.expiresAt));
+  const expiring = ordered.flatMap((lease): AttentionItem[] => {
+    const proxy = lease.type === "SCOPED_PROXY";
+    const holder = lease.issuedTo === profile.email || lease.issuedTo === `jit:${profile.email}`;
+    const mine = holder || (proxy && lease.createdByUserId === profile.id);
+    const left = secondsLeft(lease, now);
+    if (!mine || lease.status !== "ACTIVE" || !left || left > 300) return [];
+    const target = proxy ? lease.issuedTo : lease.databaseTarget?.name ?? "Environment bundle";
+    return [{
+      id: `expiring:${lease.id}`, kind: "lease_expiring", severity: "warning", at: null,
+      title: proxy ? "Your proxy token expires soon" : "Your lease expires soon",
+      detail: `${target} · ${lease.environment.name} · ${formatDuration(left)} left`,
+      section: proxy ? "proxy" : "leases",
+      ...(lease.type === "POSTGRES_DYNAMIC" && (canManage || lease.createdByUserId === profile.id) && { expiringLease: lease }),
+    }];
+  });
+  const items = [...fromServer.filter((i) => i.severity !== "info"), ...expiring, ...fromServer.filter((i) => i.severity === "info")];
   return {
     items,
     /** Items that ask for action. Drift is informational and not counted. */

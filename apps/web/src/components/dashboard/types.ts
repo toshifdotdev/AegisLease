@@ -189,6 +189,8 @@ export interface LeaseRecord {
   grantedRole?: string | null;
   databaseTargetId?: string | null;
   databaseTarget?: { id: string; name: string } | null;
+  /** User who issued the lease, when the API can attribute it. */
+  createdByUserId?: string | null;
   issuedTo: string;
   /** Operational labels stored for a scoped proxy token. */
   labels?: string[];
