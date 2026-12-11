@@ -5,7 +5,7 @@ import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
 import { Drawer } from "@heroui/react";
-import { AlertTriangle, CheckCircle2, Flame, GitCompare, Inbox, KeyRound, UserCheck, Webhook, Bot, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Flame, GitCompare, Inbox, KeyRound, UserCheck, Webhook, Bot, ShieldAlert, X } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { ClaimButton, ReviewControls, useAccessRefresh } from "./access/review-controls";
 import { useConsole } from "./console-context";
@@ -15,7 +15,7 @@ import { type AttentionItem, timeAgo, useAttention } from "./use-attention";
 
 const ICON: Record<AttentionItem["kind"], React.ComponentType<{ className?: string }>> = {
   canary_trip: Flame, access_request: UserCheck, ready_to_claim: KeyRound, unconfirmed_revocation: AlertTriangle,
-  webhook_failing: Webhook, proxy_limit: Bot, secret_drift: GitCompare,
+  webhook_failing: Webhook, proxy_limit: Bot, secret_drift: GitCompare, drill_failed: ShieldAlert,
 };
 const TONE = {
   critical: "text-[var(--al-red)]", review: "text-[var(--al-accent)]", warning: "text-brand-amber", info: "text-console-ink-3",

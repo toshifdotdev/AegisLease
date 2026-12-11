@@ -8,8 +8,9 @@ import { apiFetch } from "@/lib/api";
 import type { DatabaseTargetRoleRecord, DatabaseTargetSummary, LeaseRecord } from "@/components/dashboard/types";
 import { useConsole } from "../console-context";
 import { FormModal } from "../form-modal";
-import { ConsoleSelect, EnvDot, fieldClass } from "../ui";
-import { ENV_LABEL, formatLength, isLive } from "./lease-model";
+import { ConsoleSelect, EnvDot, fieldClass, Tag } from "../ui";
+import { DrillDialog } from "./drill-dialog";
+import { ENV_LABEL, formatLength, isLive, timeAgo } from "./lease-model";
 
 const th = "px-4 py-2.5 text-left text-xs font-medium text-console-ink-3";
 const td = "px-4 py-3 align-middle";
@@ -23,6 +24,7 @@ export function DatabasesTable({ targets, leases, onIssue }: {
   const { canManage, activeProject, notify, reloadProjects } = useConsole();
   const [rolesFor, setRolesFor] = useState<DatabaseTargetSummary | null>(null);
   const [assignFor, setAssignFor] = useState<DatabaseTargetSummary | null>(null);
+  const [drillFor, setDrillFor] = useState<DatabaseTargetSummary | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
   const rotate = async (t: DatabaseTargetSummary) => {
@@ -61,6 +63,7 @@ export function DatabasesTable({ targets, leases, onIssue }: {
               <th scope="col" className={th}>Environment</th>
               <th scope="col" className={`${th} hidden md:table-cell`}>Longest lease</th>
               <th scope="col" className={`${th} hidden md:table-cell`}>Approved roles</th>
+              <th scope="col" className={`${th} hidden lg:table-cell`}>Revocation drill</th>
               <th scope="col" className={`${th} text-right`}>Live leases</th>
               <th scope="col" className={`${th} w-px`}><span className="sr-only">Actions</span></th>
             </tr>
@@ -89,6 +92,7 @@ export function DatabasesTable({ targets, leases, onIssue }: {
                       </span>
                     ) : <span className="text-console-ink-3">Built-in scopes only</span>}
                   </td>
+                  <td className={`${td} hidden lg:table-cell`}><DrillStatus target={t} onOpen={() => setDrillFor(t)} /></td>
                   <td className={`${td} text-right tabular-nums ${n ? "text-console-ink" : "text-console-ink-3"}`}>{n}</td>
                   <td className={`${td} whitespace-nowrap text-right`}>
                     <span className="inline-flex items-center gap-1">
@@ -101,8 +105,9 @@ export function DatabasesTable({ targets, leases, onIssue }: {
                             <Ellipsis className="h-4 w-4" />
                           </Dropdown.Trigger>
                           <Dropdown.Popover placement="bottom end" className="min-w-56 font-console">
-                            <Dropdown.Menu aria-label={`Actions for ${t.name}`} onAction={(key) => (key === "roles" ? setRolesFor(t) : void rotate(t))}>
+                            <Dropdown.Menu aria-label={`Actions for ${t.name}`} onAction={(key) => (key === "roles" ? setRolesFor(t) : key === "drill" ? setDrillFor(t) : void rotate(t))}>
                               <Dropdown.Item id="roles" textValue="Approved roles">Approved roles…</Dropdown.Item>
+                              {t.environmentName && <Dropdown.Item id="drill" textValue="Revocation drill">Revocation drill…</Dropdown.Item>}
                               <Dropdown.Item id="rotate" textValue="Rotate admin password" isDisabled={busy === t.id}>{busy === t.id ? "Rotating…" : "Rotate admin password"}</Dropdown.Item>
                             </Dropdown.Menu>
                           </Dropdown.Popover>
@@ -118,7 +123,21 @@ export function DatabasesTable({ targets, leases, onIssue }: {
       </div>
       <RolesDialog target={rolesFor} onClose={() => setRolesFor(null)} />
       <AssignDialog target={assignFor} onClose={() => setAssignFor(null)} />
+      <DrillDialog target={drillFor} onClose={() => setDrillFor(null)} />
     </>
+  );
+}
+
+/** The last drill result, or whether drills are on. Opens the drill dialog. */
+function DrillStatus({ target: t, onOpen }: { target: DatabaseTargetSummary; onOpen: () => void }) {
+  if (!t.environmentName || t.disconnectRequestedAt) return <span className="text-console-ink-3">—</span>;
+  const when = t.drillLastRunAt ? timeAgo(t.drillLastRunAt, Date.now()) : null;
+  return (
+    <button type="button" onClick={onOpen} aria-label={`Revocation drill for ${t.name}`} className="group inline-flex items-center gap-2 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-[var(--al-accent)]">
+      {t.drillLastOk === true ? <Tag tone="ok" dot>Passed</Tag> : t.drillLastOk === false ? <Tag tone="danger" dot>Failed</Tag>
+        : t.drillEnabled ? <Tag tone="accent">Scheduled</Tag> : <Tag>Off</Tag>}
+      <span className="text-xs text-console-ink-3 group-hover:text-console-ink-2">{when ?? (t.drillEnabled ? "not run yet" : "set up")}</span>
+    </button>
   );
 }
 

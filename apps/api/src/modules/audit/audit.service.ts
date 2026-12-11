@@ -124,6 +124,8 @@ const CRITICAL_ALERT_ACTIONS = new Set([
   "REFRESH_TOKEN_REUSE",
   // A login the database hasn't confirmed gone may still work.
   "LEASE_REVOCATION_STALLED",
+  // Revoking access on that database may not work.
+  "REVOCATION_DRILL_FAILED",
 ]);
 const CRITICAL_ALERT_SUPPRESSION_SECONDS = 300;
 

@@ -82,6 +82,7 @@ const REASONS: Record<string, string> = {
   provisioning_abandoned: "issue didn't finish",
   provisioning_incomplete: "issue didn't finish",
   target_disconnect: "database disconnected",
+  revocation_drill: "revocation drill",
   cli_sigint_exit: "CLI stopped",
   sdk_process_exit: "process exited",
 };

@@ -73,6 +73,37 @@ export interface DatabaseTargetSummary {
   updatedAt: string;
   /** Existing database roles an admin approved for leases. */
   roles?: DatabaseTargetRoleRecord[];
+  drillEnabled?: boolean;
+  drillIntervalHours?: number;
+  drillBlocksLeases?: boolean;
+  drillLastRunAt?: string | null;
+  drillLastOk?: boolean | null;
+}
+
+/** One run of a database's revocation drill. */
+export interface RevocationDrillRecord {
+  id: string;
+  trigger: "schedule" | "manual";
+  requestedBy: string;
+  startedAt: string;
+  finishedAt: string | null;
+  ok: boolean | null;
+  failedStep: "issue" | "connect" | "revoke" | "session_survived" | "login_survived" | null;
+  error: string | null;
+  leaseId: string | null;
+  receiptId: string | null;
+  sessionsEnded: number | null;
+  durationMs: number | null;
+}
+
+export interface DrillSettings {
+  enabled: boolean;
+  intervalHours: number;
+  blocksLeases: boolean;
+  lastRunAt: string | null;
+  lastOk: boolean | null;
+  running: boolean;
+  nextRunAt: string | null;
 }
 
 export interface DatabaseTargetRoleRecord {

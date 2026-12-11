@@ -393,6 +393,10 @@ export async function issueDynamicPostgresLease(
   }
 
   const target = await findDatabaseTargetForEnvironment(project.id, environment.name, input.databaseTargetId);
+  // The admins asked for this: revocation may not work here until the drill passes again.
+  if (target.drillEnabled && target.drillBlocksLeases && target.drillLastOk === false) {
+    throw new HttpError(409, `New leases on ${target.name} are paused: its last revocation drill failed, so revoking access there may not work. An admin can run the drill again from Databases once it's fixed.`, "DRILL_FAILED");
+  }
 
   // An approved existing role brings its own declared access level.
   let scope = input.scope;
@@ -706,12 +710,14 @@ async function finishPostgresLease(
     }
     return updated.count;
   });
-  if (changed && status === "REVOKED") {
+  // Drills test revocation on a schedule; their test logins aren't news for webhook receivers.
+  const drill = savedReason === "revocation_drill";
+  if (changed && status === "REVOKED" && !drill) {
     dispatchProjectWebhooks(lease.projectId, "LEASE_REVOKED", {
       leaseId: lease.id, pgRoleName: lease.pgRoleName, reason: savedReason,
     }).catch(() => undefined);
   }
-  if (changed) {
+  if (changed && !drill) {
     dispatchProjectWebhooks(lease.projectId, "REVOCATION_RECEIPT_ISSUED", {
       leaseId: lease.id, receiptId: receiptBody.receiptId, url: `/api/leases/${lease.id}/revocation-receipt`,
       ...receiptDocument({ body: receiptBody, ...signed }),

@@ -126,6 +126,9 @@ enum AuditAction {
   ORG_LOGO_REMOVED
   REVOCATION_RECEIPT_ISSUED
   LEASE_REVOCATION_STALLED
+  REVOCATION_DRILL_PASSED
+  REVOCATION_DRILL_FAILED
+  REVOCATION_DRILL_SETTINGS_UPDATED
 }
 
 model User {
@@ -412,6 +415,15 @@ model DatabaseTarget {
   kekVersion         Int      @default(1)
   keyType            String?
   isSandbox          Boolean  @default(false)
+  /// Scheduled revocation drill: issue a test lease, connect, revoke, and check the session ended.
+  drillEnabled       Boolean  @default(false)
+  drillIntervalHours Int      @default(24)
+  /// Refuse new leases here while the last drill failed.
+  drillBlocksLeases  Boolean  @default(false)
+  drillLastRunAt     DateTime?
+  drillLastOk        Boolean?
+  /// Set while a drill runs, so two API instances never drill the same database at once.
+  drillRunningSince  DateTime?
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 
@@ -419,6 +431,7 @@ model DatabaseTarget {
   environment Environment? @relation(fields: [projectId, environmentName], references: [projectId, name], onDelete: NoAction, onUpdate: NoAction)
   leases  Lease[]
   roles   DatabaseTargetRole[]
+  drills  RevocationDrill[]
 
   @@unique([projectId, name])
   @@index([projectId, environmentName])
@@ -662,4 +675,27 @@ model RevocationReceipt {
   lease        Lease        @relation(fields: [leaseId], references: [id], onDelete: Cascade)
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   @@index([organizationId, createdAt])
+}
+
+/// One revocation drill on a database: did a test login really stop working when revoked?
+model RevocationDrill {
+  id               String    @id @default(uuid())
+  databaseTargetId String
+  projectId        String
+  organizationId   String
+  /// "schedule" or "manual".
+  trigger          String
+  requestedBy      String
+  startedAt        DateTime  @default(now())
+  finishedAt       DateTime?
+  ok               Boolean?
+  /// The step that failed: issue, connect, revoke, session_survived or login_survived.
+  failedStep       String?
+  error            String?
+  leaseId          String?
+  receiptId        String?
+  sessionsEnded    Int?
+  durationMs       Int?
+  databaseTarget DatabaseTarget @relation(fields: [databaseTargetId], references: [id], onDelete: Cascade)
+  @@index([databaseTargetId, startedAt])
 }

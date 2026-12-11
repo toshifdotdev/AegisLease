@@ -35,12 +35,13 @@ export const CATEGORY: Record<AuditAction, AuditCategory> = {
   PROJECT_CREATED: "workspace", BILLING_SUBSCRIPTION_UPDATED: "workspace",
   ORG_UPDATED: "workspace", ORG_LOGO_UPDATED: "workspace", ORG_LOGO_REMOVED: "workspace",
   REVOCATION_RECEIPT_ISSUED: "access", LEASE_REVOCATION_STALLED: "access",
+  REVOCATION_DRILL_PASSED: "access", REVOCATION_DRILL_FAILED: "access", REVOCATION_DRILL_SETTINGS_UPDATED: "access",
 };
 
 export const actionsIn = (c: AuditCategory) => (Object.keys(CATEGORY) as AuditAction[]).filter((a) => CATEGORY[a] === c);
 
 /** Someone may be attacking: shown in red. */
-export const CRITICAL = new Set(["CANARY_TRIGGERED", "KILL_SWITCH_TRIGGERED", "REFRESH_TOKEN_REUSE", "LEASE_REVOCATION_STALLED"]);
+export const CRITICAL = new Set(["CANARY_TRIGGERED", "KILL_SWITCH_TRIGGERED", "REFRESH_TOKEN_REUSE", "LEASE_REVOCATION_STALLED", "REVOCATION_DRILL_FAILED"]);
 /** Plaintext left the vault: marked so it stands out when reviewing. */
 export const PLAINTEXT = new Set(["SECRET_REVEALED", "SECRETS_EXPORTED", "BURN_LINK_CONSUMED"]);
 
@@ -109,6 +110,9 @@ export function describe(e: Pick<AuditEntry, "action" | "metadata" | "targetId">
     case "ORG_LOGO_UPDATED": return "Changed the workspace logo";
     case "ORG_LOGO_REMOVED": return "Removed the workspace logo";
     case "REVOCATION_RECEIPT_ISSUED": return `Signed the revocation receipt for ${str(m.pgRoleName) ?? "a lease"}${n("sessionsEnded") ? `: ${m.sessionsEnded} ${m.sessionsEnded === 1 ? "session" : "sessions"} ended` : ""}`;
+    case "REVOCATION_DRILL_PASSED": return `Revocation drill passed on ${str(m.targetName) ?? "a database"}`;
+    case "REVOCATION_DRILL_FAILED": return `Revocation drill failed on ${str(m.targetName) ?? "a database"}${str(m.failedStep) ? ` at "${String(m.failedStep).replace(/_/g, " ")}"` : ""}`;
+    case "REVOCATION_DRILL_SETTINGS_UPDATED": return m.enabled ? `Turned on revocation drills for ${str(m.targetName) ?? "a database"}, every ${n("intervalHours") ?? 24} h` : `Turned off revocation drills for ${str(m.targetName) ?? "a database"}`;
     case "LEASE_REVOCATION_STALLED": return `The database still hadn't confirmed ${str(m.pgRoleName) ?? "a lease"} gone after ${n("minutesPending") ?? "?"} min`;
     case "MEMBER_ADDED": return `Added ${who(m) ?? "a member"}${str(m.role) ? ` as ${role(m.role)}` : ""}`;
     case "MEMBER_INVITED": return `Invited ${who(m) ?? "someone"}${str(m.role) ? ` as ${role(m.role)}` : ""}`;

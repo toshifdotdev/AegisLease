@@ -23,6 +23,14 @@ December 2026. A working list to pick from, drawn from [MARKET_RESEARCH.md](MARK
 - Anyone can check a downloaded receipt offline with the public keys at `GET /api/revocation-receipts/keys`. The console checks it too, and shows it from the ended lease.
 - If a revocation is still unconfirmed 10 minutes after it was asked for (`AEGIS_REVOCATION_ALERT_MINUTES`), admins are emailed once, the Inbox item turns critical, the audit log records `LEASE_REVOCATION_STALLED`, and the webhook of the same name fires. `REVOCATION_RECEIPT_ISSUED` is a webhook too and carries the signed receipt.
 
+## Revocation drills (I5), as built
+
+- Per database, off by default. An admin turns it on (every 6 h, 12 h, day, 3 days or week) or runs it on demand from Databases.
+- Each drill creates a read-only test login that ends by itself within 2 minutes, connects with it and keeps the session open, revokes it through the same path as every real lease, then checks the open session was cut off and a fresh login is refused. The revoke produces a normal signed receipt.
+- A failure says which step failed and why in plain words (for example a missing `pg_signal_backend` grant), is audited as `REVOCATION_DRILL_FAILED`, emails admins, turns critical in the Inbox and fires the webhook of the same name.
+- Optional safeguard: pause new leases on that database while its last drill failed (409 `DRILL_FAILED`). Running leases aren't touched.
+- `AEGIS_REVOCATION_DRILLS=off` stops every scheduled drill on a server.
+
 ## What competitors have that we don't
 
 | # | Feature | Who has it | Value | Size | Status |
@@ -45,7 +53,7 @@ December 2026. A working list to pick from, drawn from [MARKET_RESEARCH.md](MARK
 | # | Opportunity | The problem it solves | Value | Size | Status |
 |---|---|---|---|---|---|
 | I2 | **Revocation receipts.** A signed record per lease that the database confirmed the login and its sessions are gone, plus an alert when that can't be confirmed | Credentials expire but sessions keep working; failed revocations stay failed and nobody hears (Vault issues #10681, #8602, #21558) | High; it turns our one unique claim into something a customer can hand an auditor | S–M | ✅ Built (see below) |
-| I5 | **Scheduled revocation drill per database.** Issue a lease, connect, revoke, confirm the session ended, and record pass or fail on the database | Revocation fails on a specific database (a lost privilege, RDS without a true superuser) and people find out during an incident | High; catches broken revocation before it matters | S–M | ⏳ Natural next step after I2 |
+| I5 | **Scheduled revocation drill per database.** Issue a lease, connect, revoke, confirm the session ended, and record pass or fail on the database | Revocation fails on a specific database (a lost privilege, RDS without a true superuser) and people find out during an incident | High; catches broken revocation before it matters | S–M | ✅ Built (see below) |
 | I4 | **Spend caps that can't be exceeded.** Reserve the maximum before each LLM call, refund the difference after | LiteLLM has at least seven 2025–2026 reports of budgets recorded but not enforced | Medium–high for agent fleets | M | ⏳ |
 | I7 | **Scrub the real key from proxy responses**, and block token-issuing paths per upstream | An upstream can echo the injected secret back, so the agent sees it anyway | Medium; closes a real hole in "the agent never sees the key" | S buffered, M streaming | ⏳ |
 | I3 | **Tie each SQL statement to a lease without a proxy** by turning on statement logging for the lease's role | Buyers want to know what was done, without deploying a gateway | Medium | S to set, M to pull logs | ⏳ Check what RDS, Neon and Supabase allow first |
@@ -56,7 +64,7 @@ December 2026. A working list to pick from, drawn from [MARKET_RESEARCH.md](MARK
 ## Suggested order
 
 1. ✅ **I2 revocation receipts.**
-2. **I5 revocation drill**, which reuses the same confirmation and makes receipts trustworthy per database.
+2. ✅ **I5 revocation drill.**
 3. **I4 + G3 real spend caps**, or rename the feature everywhere if they wait.
 4. **G1 private-network connector**, before opening hosted sign-up to companies with private databases.
 5. Small items in any order: named approvers, MCP read-only mode, proxy denial logging, I7.

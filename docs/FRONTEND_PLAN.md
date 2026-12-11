@@ -88,6 +88,7 @@ Each one swaps the old components for HeroUI plus our tokens and deletes the old
 The full list of gaps and opportunities, with status, is in [FEATURE_GAPS.md](FEATURE_GAPS.md).
 
 - ✅ **Revocation receipts** (18 Dec 2026): ended database leases get a Receipt button. The dialog checks the signature, shows what the database confirmed (sessions ended, nothing left, which server), the audit entry it is chained to, a download, and a Node.js snippet to check it offline. Revocations still unconfirmed after 10 minutes turn critical in the Inbox and email admins.
+- ✅ **Revocation drills** (19 Dec 2026): a Revocation drill column on Databases (Passed, Failed, Scheduled or Off) opens a dialog with the five steps, which tick off in turn while a drill runs, the result with its receipt, the schedule, the option to pause leases after a failure, and earlier runs.
 
 - **Lease horizon** on every database (built in Phase 2), plus an "expiring soon" notification you can act on.
 - **Blast-radius preview** before any destructive action, not only the kill switch.

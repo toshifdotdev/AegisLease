@@ -235,6 +235,9 @@ export const AuditActionSchema = z.enum([
   "ORG_LOGO_REMOVED",
   "REVOCATION_RECEIPT_ISSUED",
   "LEASE_REVOCATION_STALLED",
+  "REVOCATION_DRILL_PASSED",
+  "REVOCATION_DRILL_FAILED",
+  "REVOCATION_DRILL_SETTINGS_UPDATED",
 ]);
 export type AuditAction = z.infer<typeof AuditActionSchema>;
 
@@ -318,6 +321,16 @@ export const UpdateOrganizationSchema = z.object({
   name: z.string().trim().min(2).max(64),
 });
 export type UpdateOrganizationInput = z.infer<typeof UpdateOrganizationSchema>;
+
+/** How often a database's revocation drill runs. */
+export const DRILL_INTERVAL_HOURS = [6, 12, 24, 72, 168] as const;
+export const UpdateDrillSettingsSchema = z.object({
+  enabled: z.boolean(),
+  intervalHours: z.number().int().refine((h) => (DRILL_INTERVAL_HOURS as readonly number[]).includes(h), "Choose 6, 12, 24, 72 or 168 hours").default(24),
+  /** Refuse new leases on the database while its last drill failed. */
+  blocksLeases: z.boolean().default(false),
+});
+export type UpdateDrillSettingsInput = z.infer<typeof UpdateDrillSettingsSchema>;
 
 export const AddOrgMemberSchema = z.object({
   email: z.string().trim().toLowerCase().email(),
@@ -671,6 +684,7 @@ export const WEBHOOK_EVENTS = [
   "DB_TARGET_ROTATED",
   "REVOCATION_RECEIPT_ISSUED",
   "LEASE_REVOCATION_STALLED",
+  "REVOCATION_DRILL_FAILED",
 ] as const;
 export const WebhookEventSchema = z.enum(WEBHOOK_EVENTS);
 export type WebhookEvent = z.infer<typeof WebhookEventSchema>;

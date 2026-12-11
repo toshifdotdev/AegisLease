@@ -78,3 +78,8 @@ leaseRouter.get(
 leaseRouter.get("/leases/:leaseId/revocation-receipt", requireAuthOrServiceToken, asyncHandler(leaseController.handleGetRevocationReceipt));
 leaseRouter.get("/revocation-receipts/keys", asyncHandler(leaseController.handleListReceiptKeys));
 leaseRouter.post("/revocation-receipts/verify", requireAuth, asyncHandler(leaseController.handleVerifyRevocationReceipt));
+
+// Revocation drills: prove on a schedule that revoking access works on each database.
+leaseRouter.get("/projects/:projectId/db-targets/:targetId/drills", requireAuth, asyncHandler(leaseController.handleListRevocationDrills));
+leaseRouter.post("/projects/:projectId/db-targets/:targetId/drills", requireAuth, asyncHandler(leaseController.handleRunRevocationDrill));
+leaseRouter.put("/projects/:projectId/db-targets/:targetId/drill-settings", requireAuth, asyncHandler(leaseController.handleUpdateDrillSettings));

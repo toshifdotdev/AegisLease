@@ -6425,6 +6425,135 @@
           }
         }
       }
+    },
+    "/api/projects/{projectId}/db-targets/{targetId}/drills": {
+      "get": {
+        "tags": [
+          "Leases"
+        ],
+        "summary": "A database's revocation drill settings and its last 20 runs",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          },
+          {
+            "name": "targetId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ settings: { enabled, intervalHours, blocksLeases, lastRunAt, lastOk, running, nextRunAt }, drills: [...] }`"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Leases"
+        ],
+        "summary": "Run a revocation drill now (admins)",
+        "description": "Creates a short read-only test login, connects with it, revokes it through the normal path, and checks the open session was cut off and a fresh login is refused. Audited as REVOCATION_DRILL_PASSED or REVOCATION_DRILL_FAILED; a failure emails admins, shows in the Inbox and fires the REVOCATION_DRILL_FAILED webhook. failedStep is one of issue, connect, revoke, session_survived, login_survived.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          },
+          {
+            "name": "targetId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "`{ id, trigger, requestedBy, startedAt, finishedAt, ok, failedStep, error, leaseId, receiptId, sessionsEnded, durationMs }`"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "DRILL_RUNNING, or DRILL_UNAVAILABLE when the database has no environment or is disconnecting"
+          }
+        }
+      }
+    },
+    "/api/projects/{projectId}/db-targets/{targetId}/drill-settings": {
+      "put": {
+        "tags": [
+          "Leases"
+        ],
+        "summary": "Schedule revocation drills on a database (admins). Audited as REVOCATION_DRILL_SETTINGS_UPDATED.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          },
+          {
+            "name": "targetId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "enabled"
+                ],
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "intervalHours": {
+                    "type": "integer",
+                    "enum": [
+                      6,
+                      12,
+                      24,
+                      72,
+                      168
+                    ],
+                    "default": 24
+                  },
+                  "blocksLeases": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "While the last drill failed, new leases on this database answer 409 DRILL_FAILED"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The settings"
+          },
+          "400": {
+            "description": "VALIDATION_ERROR"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
     }
   },
   "components": {

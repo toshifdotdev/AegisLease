@@ -31,7 +31,7 @@ export async function getProjectInbox(principal: AuthenticatedPrincipal, project
   const now = Date.now();
   const safe = <T>(p: Promise<T>): Promise<T | null> => p.catch(() => null);
 
-  const [pending, approvedForMe, canaries, cleanups, failures, proxyLeases, drift] = await Promise.all([
+  const [pending, approvedForMe, canaries, cleanups, failures, proxyLeases, drift, failedDrills] = await Promise.all([
     safe(prisma.accessRequest.findMany({
       where: { projectId, status: "PENDING" }, orderBy: { createdAt: "asc" }, take: 100, include: { requestedBy: person },
     })),
@@ -61,6 +61,10 @@ export async function getProjectInbox(principal: AuthenticatedPrincipal, project
       select: { id: true, issuedTo: true, expiresAt: true, agentIdentity: { select: { name: true } } },
     })),
     safe(compareProjectEnvironments(principal, projectId)),
+    safe(prisma.databaseTarget.findMany({
+      where: { projectId, isSandbox: false, drillEnabled: true, drillLastOk: false, disconnectRequestedAt: null },
+      select: { id: true, name: true, environmentName: true, drillLastRunAt: true, drillBlocksLeases: true },
+    })),
   ]);
 
   const items: Array<{ id: string; kind: string; severity: Severity; at: string | null } & Record<string, unknown>> = [];
@@ -108,6 +112,11 @@ export async function getProjectInbox(principal: AuthenticatedPrincipal, project
     const entry = byWebhook.get(d.webhook.id) ?? { webhook: { id: d.webhook.id, url: d.webhook.url }, gaveUp: 0, retrying: 0, last: d };
     if (d.attempt >= d.maxAttempts) entry.gaveUp += 1; else entry.retrying += 1;
     byWebhook.set(d.webhook.id, entry);
+  }
+  // Revoking access on these databases may not work until their drill passes again.
+  for (const t of failedDrills ?? []) {
+    items.push({ id: `drill:${t.id}`, kind: "drill_failed", severity: "critical", at: iso(t.drillLastRunAt),
+      target: { id: t.id, name: t.name, environment: t.environmentName, blocksLeases: t.drillBlocksLeases } });
   }
   for (const w of byWebhook.values()) {
     if (!w.gaveUp) continue;

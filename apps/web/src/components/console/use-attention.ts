@@ -41,6 +41,7 @@ export type InboxApiItem = { id: string; severity: "critical" | "review" | "warn
   | { kind: "webhook_failing"; webhook: { id: string; url: string }; failedDeliveries: number; retrying: number; lastStatusCode: number | null; lastError: string | null }
   | { kind: "proxy_limit"; lease: { id: string; issuedTo: string; expiresAt: string | null }; usedRequests: number; maxRequests: number; spentUsd: number; spendCapUsd: number }
   | { kind: "secret_drift"; driftCount: number; missing: Record<EnvironmentName, number> }
+  | { kind: "drill_failed"; target: { id: string; name: string; environment: EnvironmentName | null; blocksLeases: boolean } }
 );
 
 export function useInbox() {
@@ -108,6 +109,9 @@ function describe(i: InboxApiItem, isAdmin: boolean): AttentionItem {
       return { ...base, section: "proxy", title: "Agent proxy is close to its limit",
         detail: `${i.lease.issuedTo} · ${bySpend ? `$${i.spentUsd.toFixed(2)} of $${i.spendCapUsd.toFixed(2)} estimated` : `${i.usedRequests} of ${i.maxRequests} requests`}` };
     }
+    case "drill_failed":
+      return { ...base, section: "leases", title: "Revocation drill failed",
+        detail: `${i.target.environment ? ` in ${i.target.environment}` : ""} · revoking access there may not work${i.target.blocksLeases ? ", so new leases are paused" : ""}` };
     case "secret_drift":
       return { ...base, section: "drift", title: `${i.driftCount} secret${i.driftCount === 1 ? " is" : "s are"} missing in some environments`,
         detail: (["prod", "staging", "dev"] as const).filter((e) => i.missing[e]).map((e) => `${i.missing[e]} missing in ${e}`).join(" · ") };

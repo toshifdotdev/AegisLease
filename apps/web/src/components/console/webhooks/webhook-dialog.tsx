@@ -20,6 +20,7 @@ export const EVENT_INFO: Record<WebhookEvent, { label: string; hint: string }> =
   SECRET_DELETED: { label: "Secret deleted", hint: "A key and its history were deleted" },
   DB_TARGET_ROTATED: { label: "Database password rotated", hint: "A database's admin password was replaced" },
   REVOCATION_RECEIPT_ISSUED: { label: "Revocation confirmed", hint: "The database confirmed a lease's login and sessions are gone; carries the signed receipt" },
+  REVOCATION_DRILL_FAILED: { label: "Revocation drill failed", hint: "A scheduled or manual drill showed revoking access on a database may not work" },
   LEASE_REVOCATION_STALLED: { label: "Revocation not confirmed", hint: "A lease still isn't confirmed gone several minutes after it should have ended" },
 };
 const DEFAULT_EVENTS: WebhookEvent[] = ["CANARY_TRIGGERED", "KILL_SWITCH_TRIGGERED", "LEASE_REVOKED", "LEASE_REVOCATION_STALLED"];

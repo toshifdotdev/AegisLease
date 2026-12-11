@@ -18,7 +18,17 @@ const profile = {
 const target = (id: string, name: string, env: string, roles: Array<{ roleName: string; access: string; description: string | null }> = []) => ({
   id, name, environmentName: env, disconnectRequestedAt: null, defaultSchema: "public",
   maxLeaseTtlSeconds: 14400, isSandbox: false, createdAt: at(-86400 * 30), updatedAt: at(-86400 * 3), roles,
+  // Staging runs daily drills; the others have them off.
+  drillEnabled: id === "tgt_staging", drillIntervalHours: 24, drillBlocksLeases: false,
+  drillLastRunAt: id === "tgt_staging" ? at(-3 * 3600) : null, drillLastOk: id === "tgt_staging" ? true : null,
 });
+const drill = (id: string, ok: boolean, ago: number, extra: Record<string, unknown> = {}) => ({
+  id, trigger: "schedule", requestedBy: "system:revocation-drill", startedAt: at(-ago - 2), finishedAt: at(-ago), ok,
+  failedStep: ok ? null : "revoke", error: ok ? null : "An open session didn't end within 5 seconds. Grant the connector role pg_signal_backend.",
+  leaseId: ok ? "lse_a1c9e5" : null, receiptId: ok ? "rcpt_drill" : null, sessionsEnded: ok ? 1 : null, durationMs: 1840, ...extra,
+});
+const DRILLS = [drill("drl_3", true, 3 * 3600), drill("drl_2", true, 27 * 3600), drill("drl_1", false, 51 * 3600)];
+const DRILL_SETTINGS = { enabled: true, intervalHours: 24, blocksLeases: false, lastRunAt: at(-3 * 3600), lastOk: true, running: false, nextRunAt: at(21 * 3600) };
 const TARGET_NAMES: Record<string, string> = {
   tgt_prod_replica: "payments-prod-replica", tgt_prod_primary: "payments-prod-primary", tgt_staging: "payments-staging-pg", tgt_dev: "payments-dev-pg",
 };
@@ -412,6 +422,9 @@ const routes: Array<[string, RegExp, unknown]> = [
   }],
   ["POST", /^\/api\/leases\/[^/]+\/revoke$/, { verification: { state: "CONFIRMED" } }],
   ["GET", /^\/api\/leases\/lse_a1c9e5\/revocation-receipt$/, RECEIPT],
+  ["GET", /^\/api\/projects\/[^/]+\/db-targets\/[^/]+\/drills$/, { settings: DRILL_SETTINGS, drills: DRILLS }],
+  ["POST", /^\/api\/projects\/[^/]+\/db-targets\/[^/]+\/drills$/, drill("drl_new", true, 0, { trigger: "manual", requestedBy: "clara@kestrel.systems" })],
+  ["PUT", /^\/api\/projects\/[^/]+\/db-targets\/[^/]+\/drill-settings$/, { ...DRILL_SETTINGS, blocksLeases: true }],
   ["POST", /^\/api\/revocation-receipts\/verify$/, { valid: true, keyId: "9f3c2a71d4e8b605", receiptId: "rcpt_mcp_session_ended", onRecord: true }],
   ["POST", /^\/api\/leases\/[^/]+\/renew$/, { remainingSeconds: 1800 }],
   ["PUT", /^\/api\/projects\/[^/]+\/db-targets\/[^/]+\/roles$/, { roles: [] }],

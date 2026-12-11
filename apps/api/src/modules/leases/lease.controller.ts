@@ -8,12 +8,14 @@ import {
   LeaseStatusSchema,
   RunLeaseQuerySchema,
   SetDatabaseTargetRolesSchema,
+  UpdateDrillSettingsSchema,
 } from "@aegislease/shared";
 import { z } from "zod";
 import { parseListPagination, buildPagination } from "../../utils/pagination";
 import { getRequiredPrincipal } from "../auth/auth.middleware";
 import { runReadOnlyQuery } from "./lease-query";
 import * as leaseService from "./lease.service";
+import * as drills from "./revocation-drill";
 
 export async function handleCreateProject(req: Request, res: Response) {
   const input = CreateProjectSchema.parse(req.body);
@@ -190,4 +192,23 @@ export async function handleListReceiptKeys(_req: Request, res: Response) {
 export async function handleVerifyRevocationReceipt(req: Request, res: Response) {
   const body = z.object({ document: z.record(z.unknown()) }).parse(req.body ?? {});
   res.json(await leaseService.checkRevocationReceipt(getRequiredPrincipal(req), body.document));
+}
+
+export async function handleListRevocationDrills(req: Request, res: Response) {
+  const projectId = z.string().uuid().parse(req.params.projectId);
+  const targetId = z.string().uuid().parse(req.params.targetId);
+  res.json(await drills.listRevocationDrills(getRequiredPrincipal(req), projectId, targetId));
+}
+
+export async function handleUpdateDrillSettings(req: Request, res: Response) {
+  const projectId = z.string().uuid().parse(req.params.projectId);
+  const targetId = z.string().uuid().parse(req.params.targetId);
+  const input = UpdateDrillSettingsSchema.parse(req.body);
+  res.json(await drills.updateDrillSettings(getRequiredPrincipal(req), projectId, targetId, input));
+}
+
+export async function handleRunRevocationDrill(req: Request, res: Response) {
+  const projectId = z.string().uuid().parse(req.params.projectId);
+  const targetId = z.string().uuid().parse(req.params.targetId);
+  res.status(201).json(await drills.runRevocationDrillNow(getRequiredPrincipal(req), projectId, targetId));
 }

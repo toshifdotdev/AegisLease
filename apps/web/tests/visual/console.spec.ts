@@ -701,3 +701,23 @@ test("an ended lease opens its signed revocation receipt, checks it and download
   await dialog.getByRole("button", { name: "Download JSON" }).click();
   expect((await download).suggestedFilename()).toBe("revocation-receipt-lse_a1c9e5.json");
 });
+
+test("a database's revocation drill runs on demand, shows each step and saves its schedule", async ({ page }) => {
+  const calls = await openConsole(page, "/dashboard/leases");
+  await page.getByRole("tab", { name: /Databases/ }).click();
+  const staging = page.getByRole("button", { name: "Revocation drill for payments-staging-pg" });
+  await expect(staging).toContainText("Passed");
+  await staging.click();
+  const dialog = page.getByRole("dialog", { name: "Revocation drill" });
+  await expect(dialog.getByRole("status").filter({ hasText: "Passed" })).toBeVisible();
+  await expect(dialog).toContainText("Earlier runs");
+
+  await dialog.getByRole("button", { name: "Run drill now" }).click();
+  await expect(dialog.getByText(/run by clara@kestrel\.systems/)).toBeVisible();
+  await expect(dialog.getByLabel("Done")).toHaveCount(5);
+  expect(calls.some((c) => c.method === "POST" && c.path === "/api/projects/prj_payments/db-targets/tgt_staging/drills")).toBe(true);
+
+  await dialog.getByLabel(/Pause new leases/).check();
+  await dialog.getByRole("button", { name: "Save schedule" }).click();
+  await expect.poll(() => calls.find((c) => c.method === "PUT")?.body).toEqual({ enabled: true, intervalHours: 24, blocksLeases: true });
+});
