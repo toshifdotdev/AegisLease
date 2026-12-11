@@ -51,7 +51,7 @@ Long-poll works through corporate proxies and load balancers without WebSocket s
 
 - **Revocation drills** need a test login held open from the API, which can't reach the network. They're unavailable on connector databases, and the console says so.
 - **Admin password rotation** happens on the connector host, because AegisLease never holds that password. The API answers `409 CONNECTOR_TARGET`.
-- **A job popped by a poll whose HTTP connection then drops is lost.** The API's wait times out. A provision is cleaned up by the reaper, as an abandoned intent. A revoke is retried.
+- **A poll stops waiting when its connection closes,** and returns any job it took afterwards to the front of the queue, so a restarted connector doesn't lose jobs to its old poll. A job is still lost if the connection drops after the response was sent. The API's wait times out: a provision is cleaned up by the reaper as an abandoned intent, and a revoke is retried.
 - **Packaging.** The connector runs with `npx @aegislease/connector` or from the workspace. A container image and systemd unit are next.
 
 ## Consequences

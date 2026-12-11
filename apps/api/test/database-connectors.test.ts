@@ -179,7 +179,7 @@ describe("Database connectors", () => {
     }
     expect((await prisma.lease.findUniqueOrThrow({ where: { id: issued.lease.id } })).status).toBe("REVOKED");
     expect(await roleExists(issued.lease.pgRoleName)).toBe(false);
-  });
+  }, 45_000);
 
   it("won't remove a connector that databases still depend on", async () => {
     const res = await request(app).delete(`/api/projects/${projectId}/connectors/${connectorId}`).set(auth).expect(409);

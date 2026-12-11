@@ -190,7 +190,7 @@ export function parseJsonBody(req: Request & { body: Buffer }): unknown {
 }
 
 /** Long-poll: waits up to 20 s for signed jobs. Also records that the connector is alive. */
-export async function pollConnectorJobs(connector: DatabaseConnector, body: unknown, onReconnect: (id: string) => void) {
+export async function pollConnectorJobs(connector: DatabaseConnector, body: unknown, onReconnect: (id: string) => void, signal?: AbortSignal) {
   const input = PollBodySchema.parse(body);
   requireProtocol(input.protocolVersion);
   const wasOnline = isConnectorOnline(connector);
@@ -200,13 +200,25 @@ export async function pollConnectorJobs(connector: DatabaseConnector, body: unkn
   // Revocations queued while it was away are retried first, right away.
   if (!wasOnline) onReconnect(connector.id);
 
+  // Redis gives a job to the longest-waiting BLPOP. A poll whose connector already
+  // hung up must stop waiting, or it takes the next job and the job is lost.
   const blocker = redis.duplicate();
+  const stop = () => blocker.disconnect();
+  signal?.addEventListener("abort", stop, { once: true });
   let raw: string[] = [];
   try {
-    const first = await blocker.blpop(queueKey(connector.id), POLL_SECONDS);
-    if (first) raw = [first[1], ...((await redis.lpop(queueKey(connector.id), MAX_JOBS_PER_POLL - 1)) ?? [])];
+    if (!signal?.aborted) {
+      const first = await blocker.blpop(queueKey(connector.id), POLL_SECONDS).catch(() => null);
+      if (first) raw = [first[1], ...((await redis.lpop(queueKey(connector.id), MAX_JOBS_PER_POLL - 1)) ?? [])];
+    }
   } finally {
+    signal?.removeEventListener("abort", stop);
     blocker.disconnect();
+  }
+  if (raw.length && signal?.aborted) {
+    // Taken after the connector left: put them back at the front, in order.
+    await redis.lpush(queueKey(connector.id), ...[...raw].reverse());
+    raw = [];
   }
   return { jobs: raw.map((j) => JSON.parse(j) as unknown), serverTime: new Date().toISOString() };
 }

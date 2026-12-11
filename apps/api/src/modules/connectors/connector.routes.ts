@@ -53,7 +53,10 @@ connectorAgentRouter.post("/enroll", createRedisRateLimiter(rateLimitProfiles.au
 connectorAgentRouter.post("/poll", asyncHandler(async (req: Request, res: Response) => {
   const signed = req as Request & { body: Buffer };
   const connector = await authenticateConnector(signed);
-  res.json(await pollConnectorJobs(connector, parseJsonBody(signed), retryPendingRevocations));
+  const gone = new AbortController();
+  res.on("close", () => { if (!res.writableFinished) gone.abort(); });
+  const result = await pollConnectorJobs(connector, parseJsonBody(signed), retryPendingRevocations, gone.signal);
+  if (!gone.signal.aborted) res.json(result);
 }));
 connectorAgentRouter.post("/results", asyncHandler(async (req: Request, res: Response) => {
   const signed = req as Request & { body: Buffer };
