@@ -31,3 +31,9 @@ playwright-report/
 
 # Local safety backup made before the Phase 0 upgrade
 .phase0-backup/
+# Review screenshots and design explorations, kept out of the repository
+design-previews/
+# RDS rehearsal certificate bundle, downloaded at run time
+rds-ca.pem
+# Local repository bundles
+*.bundle

@@ -1,4 +1,4 @@
-# Pre-install / pre-upgrade one-shot: pushes the Prisma schema to the Vault DB.
+# Pre-install / pre-upgrade one-shot: applies the tracked Prisma migrations to the Vault DB.
 # Uses the migrate image built from the API Dockerfile's `build` stage (it
 # carries the full node_modules incl. the Prisma CLI).
 apiVersion: batch/v1
@@ -26,7 +26,7 @@ spec:
           command:
             - sh
             - -c
-            - npx --workspace=@aegislease/api prisma db push --skip-generate
+            - npx --workspace=@aegislease/api prisma migrate deploy
           env:
             - name: DATABASE_URL
               value: {{ .Values.config.DATABASE_URL | quote }}

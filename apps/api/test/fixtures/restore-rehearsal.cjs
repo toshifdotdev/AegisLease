@@ -135,7 +135,7 @@ async function verify() {
     await assert.rejects(connection.query("SELECT 1"));
   } finally { await connection.end().catch(() => {}); }
   assert.deepEqual(await inspectLeaseTarget(state.targetId), {
-    targetId: state.targetId, findings: [], unattributedRoleCount: 0,
+    targetId: state.targetId, findings: [], unattributedRoleCount: 0, hasUnattributedSession: false,
   });
   await checkpoint(state);
   console.log("Verified login, secret reveal, tenant boundary, session termination, rejected reconnect, fresh issue/revoke and final clean inventory.");
