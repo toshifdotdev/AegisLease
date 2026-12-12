@@ -235,7 +235,10 @@ three-layer structure documented in [FEATURES_DEEP_DIVE.md](docs/FEATURES_DEEP_D
 ```bash
 npm install
 docker compose up -d              # vault db :5434, sandbox db :5433, redis :6379
-npm run db:push                   # or: npx --workspace=@aegislease/api prisma db push
+                                  # (set AEGIS_COMPOSE_PREFIX and AEGIS_*_PORT in .env for a second checkout)
+npm run db:generate               # Prisma client for this schema
+npx --workspace=@aegislease/api prisma migrate deploy
+npm --workspace=@aegislease/shared run build
 npm run dev:api                   # Express on :4000
 npm run dev:web                   # Next.js on :3000
 npm test                          # full integration suites (needs the services above)

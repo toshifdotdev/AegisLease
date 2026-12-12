@@ -1,14 +1,15 @@
 services:
   aegis-vault-db:
     image: postgres:16-alpine
-    container_name: aegis-vault-db
+    # Override the prefix and host ports in .env to run a second checkout beside this one.
+    container_name: ${AEGIS_COMPOSE_PREFIX:-aegis}-vault-db
     restart: unless-stopped
     environment:
       POSTGRES_USER: aegis_vault
       POSTGRES_PASSWORD: aegis_vault_dev
       POSTGRES_DB: aegislease_vault
     ports:
-      - "5434:5432"
+      - "${AEGIS_VAULT_DB_PORT:-5434}:5432"
     volumes:
       - aegis_vault_pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -19,14 +20,14 @@ services:
 
   aegis-sandbox-db:
     image: postgres:16-alpine
-    container_name: aegis-sandbox-db
+    container_name: ${AEGIS_COMPOSE_PREFIX:-aegis}-sandbox-db
     restart: unless-stopped
     environment:
       POSTGRES_USER: aegis_admin
       POSTGRES_PASSWORD: aegis_admin_dev
       POSTGRES_DB: aegislease_sandbox
     ports:
-      - "5433:5432"
+      - "${AEGIS_SANDBOX_DB_PORT:-5433}:5432"
     volumes:
       - aegis_sandbox_pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -37,11 +38,11 @@ services:
 
   aegis-redis:
     image: redis:7-alpine
-    container_name: aegis-redis
+    container_name: ${AEGIS_COMPOSE_PREFIX:-aegis}-redis
     restart: unless-stopped
     command: redis-server --appendonly yes
     ports:
-      - "6379:6379"
+      - "${AEGIS_REDIS_PORT:-6379}:6379"
     volumes:
       - aegis_redis_data:/data
     healthcheck:
