@@ -1,11 +1,22 @@
+import { CreateProjectSchema } from "@aegislease/shared";
 import { Router } from "express";
+import { z } from "zod";
 import { asyncHandler } from "../../utils/async-handler";
-import { requireAuth } from "../auth/auth.middleware";
+import { getRequiredPrincipal, requireAuth } from "../auth/auth.middleware";
 import { imageUploadBody } from "../media/images";
+import { changeProject } from "./lifecycle";
 import * as orgsController from "./orgs.controller";
 
 /** Workspace settings: name and logo. */
 export const orgsRouter = Router();
+
+orgsRouter.patch("/projects/:projectId", requireAuth, asyncHandler(async (req, res) => {
+  const { name } = CreateProjectSchema.pick({ name: true }).parse(req.body);
+  res.json(await changeProject(getRequiredPrincipal(req), z.string().uuid().parse(req.params.projectId), name));
+}));
+orgsRouter.delete("/projects/:projectId", requireAuth, asyncHandler(async (req, res) => {
+  res.json(await changeProject(getRequiredPrincipal(req), z.string().uuid().parse(req.params.projectId)));
+}));
 
 orgsRouter.get("/orgs/:orgId", requireAuth, asyncHandler(orgsController.handleGetWorkspace));
 orgsRouter.patch("/orgs/:orgId", requireAuth, asyncHandler(orgsController.handleRenameWorkspace));

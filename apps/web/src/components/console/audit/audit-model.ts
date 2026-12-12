@@ -37,7 +37,7 @@ export const CATEGORY: Record<AuditAction, AuditCategory> = {
   TWO_FACTOR_DISABLED: "people", TWO_FACTOR_RECOVERY_CODES_RESET: "people", SESSION_REVOKED: "people", OIDC_LOGIN: "people", SAML_CONFIGURED: "people", SAML_LOGIN: "people",
   SCIM_TOKEN_CREATED: "people", SCIM_TOKEN_REVOKED: "people", SCIM_USER_PROVISIONED: "people", SCIM_USER_UPDATED: "people",
   SCIM_USER_DEACTIVATED: "people",
-  PROJECT_CREATED: "workspace", BILLING_SUBSCRIPTION_UPDATED: "workspace",
+  PROJECT_CREATED: "workspace", PROJECT_RENAMED: "workspace", PROJECT_DELETED: "workspace", BILLING_SUBSCRIPTION_UPDATED: "workspace",
   ORG_UPDATED: "workspace", ORG_LOGO_UPDATED: "workspace", ORG_LOGO_REMOVED: "workspace",
   REVOCATION_RECEIPT_ISSUED: "access", LEASE_REVOCATION_STALLED: "access",
   REVOCATION_DRILL_PASSED: "access", REVOCATION_DRILL_FAILED: "access", REVOCATION_DRILL_SETTINGS_UPDATED: "access",
@@ -150,6 +150,8 @@ export function describe(e: Pick<AuditEntry, "action" | "metadata" | "targetId">
     case "SCIM_USER_PROVISIONED": return `Your directory added ${str(m.email) ?? "a person"}`;
     case "SCIM_USER_UPDATED": return `Your directory updated ${str(m.email) ?? "a person"}`;
     case "SCIM_USER_DEACTIVATED": return `Your directory deactivated ${str(m.email) ?? "a person"}`;
+    case "PROJECT_RENAMED": return `Renamed ${m.previousName} to ${m.name}`;
+    case "PROJECT_DELETED": return `Deleted project ${m.name}`;
     case "PROJECT_CREATED": return `Created the project ${str(m.name) ?? ""}`.trim();
     case "BILLING_SUBSCRIPTION_UPDATED":
       return m.previousTier && m.newTier && m.previousTier !== m.newTier
