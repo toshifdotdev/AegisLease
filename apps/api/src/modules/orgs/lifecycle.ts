@@ -1,10 +1,12 @@
+import type { DisableTwoFactorInput } from "@aegislease/shared";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../config/prisma";
 import { markLeasesRevokedInRedisBulk } from "../../config/redis";
 import { HttpError } from "../../utils/http-error";
 import { recordAuditEvent } from "../audit/audit.service";
 import { assertOrgRole, type AuthenticatedPrincipal } from "../auth/auth.middleware";
-import { requireJwtPrincipal } from "../auth/auth.service";
+import { reauthenticate, requireJwtPrincipal } from "../auth/auth.service";
+import { deleteMediaObject, readMediaStorageConfig } from "../media/storage";
 
 type Tx = Prisma.TransactionClient;
 
@@ -104,4 +106,36 @@ export async function leaveWorkspace(principal: AuthenticatedPrincipal, organiza
     }, tx);
     return { left: true };
   });
+}
+
+async function removeImage(key: string | null) {
+  const cfg = readMediaStorageConfig();
+  if (cfg && key) await deleteMediaObject(cfg, key);
+}
+
+export async function deleteWorkspace(principal: AuthenticatedPrincipal, organizationId: string, input: DisableTwoFactorInput) {
+  requireJwtPrincipal(principal);
+  await assertOrgRole(principal, organizationId, "OWNER");
+  const logoKey = await prisma.$transaction(async tx => {
+    await reauthenticate(tx, principal, input);
+    await lockWorkspace(tx, organizationId);
+    const { organization } = await assertOrgRole(principal, organizationId, "OWNER", tx);
+    // Targets reference projects, so lock those parents too before counting.
+    await tx.$queryRaw`SELECT id FROM "Project" WHERE "organizationId" = ${organizationId} ORDER BY id FOR UPDATE`;
+    const blockers = await deletionBlockers(tx, { organizationId });
+    const connectors = await tx.databaseConnector.count({ where: { organizationId, revokedAt: null } });
+    if (connectors) blockers.push({ kind: "connectors", count: connectors });
+    if ((organization.planTier !== "SPARK" || organization.dodoSubscriptionId) &&
+        ["active", "past_due"].includes(organization.subscriptionStatus)) {
+      blockers.push({ kind: "subscription", count: 1 });
+    }
+    if (blockers.length) throw new HttpError(409, "Resolve these items across all projects before deleting the workspace.", "WORKSPACE_BLOCKED", blockers);
+
+    await tx.organization.update({ where: { id: organizationId }, data: { orgKekEnvelope: null } });
+    await tx.organization.delete({ where: { id: organizationId } });
+    await recordAuditEvent({ actor: principal.email, action: "ORG_DELETED", targetId: organizationId }, tx);
+    return organization.logoKey;
+  });
+  await removeImage(logoKey);
+  return { deleted: true };
 }

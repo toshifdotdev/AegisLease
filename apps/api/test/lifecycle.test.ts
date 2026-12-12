@@ -4,7 +4,7 @@ import { afterAll, expect, it } from "vitest";
 import { createApp } from "../src/app";
 import { prisma } from "../src/config/prisma";
 import { redis } from "../src/config/redis";
-import { verifyOrganizationAuditChain } from "../src/modules/audit/audit.service";
+import { canonicalJsonStringify, computeAuditEntryHash, GENESIS_AUDIT_HASH, verifyOrganizationAuditChain } from "../src/modules/audit/audit.service";
 import { leaseReaperQueue } from "../src/modules/reaper/reaper.queue";
 
 const app = createApp();
@@ -87,3 +87,29 @@ it("serializes simultaneous departures and revokes credentials only in the works
   await request(app).get(`/api/orgs/${b.organizationId}`).set(b.auth).expect(200);
   expect(await prisma.auditLog.count({ where: { organizationId, action: "MEMBER_LEFT" } })).toBe(1);
 });
+
+it("protects workspace deletion and records it only on the platform chain", async () => {
+  const { organizationId, auth, email } = await register();
+  const url = `/api/orgs/${organizationId}`;
+  const project = await prisma.project.create({ data: { organizationId, name: "Lab" } });
+  const connector = await prisma.databaseConnector.create({ data: { projectId: project.id, organizationId, name: "Private" } });
+  await prisma.organization.update({ where: { id: organizationId }, data: { orgKekEnvelope: "synthetic", planTier: "WARD", subscriptionStatus: "active" } });
+  await request(app).delete(url).set(auth).send({ password: "wrong" }).expect(403);
+  const blocked = await request(app).delete(url).set(auth).send({ password }).expect(409);
+  expect(blocked.body.blockers).toHaveLength(2);
+  expect((await prisma.organization.findUniqueOrThrow({ where: { id: organizationId } })).orgKekEnvelope).toBe("synthetic");
+  await prisma.databaseConnector.update({ where: { id: connector.id }, data: { revokedAt: new Date() } });
+  await prisma.organization.update({ where: { id: organizationId }, data: { subscriptionStatus: "cancelled" } });
+  await request(app).delete(url).set(auth).send({ password }).expect(200);
+  expect(await prisma.organization.findUnique({ where: { id: organizationId } })).toBeNull();
+  expect(await prisma.auditLog.count({ where: { organizationId } })).toBe(0);
+  expect(await prisma.auditLog.count({ where: { actor: email, action: "ORG_CREATED" } })).toBe(0);
+  await verifyPlatformEntry(organizationId, "ORG_DELETED");
+});
+
+async function verifyPlatformEntry(targetId: string, action: "ORG_DELETED") {
+  const row = await prisma.auditLog.findFirstOrThrow({ where: { targetId, action, organizationId: null } });
+  const previous = await prisma.auditLog.findFirst({ where: { organizationId: null, sequence: { lt: row.sequence } }, orderBy: { sequence: "desc" } });
+  expect(row.prevHash).toBe(previous?.entryHash ?? GENESIS_AUDIT_HASH);
+  expect(row.entryHash).toBe(computeAuditEntryHash({ ...row, canonicalMetadataJson: canonicalJsonStringify(row.metadata), createdAtIso: row.createdAt.toISOString() }));
+}

@@ -119,6 +119,16 @@ export function WorkspacePage() {
               await refreshProfile();
               notify("ok", `Left ${d.name}`);
             }} />
+          {activeOrg.role === "OWNER" && <section>
+            <h2 className="mb-3 font-semibold">Danger zone</h2>
+            <LifecycleAction key={d.id + d.name} label="Delete workspace" name={d.name} reauth
+              description="Permanently delete every project, secret, workspace key and audit entry for all members."
+              onConfirm={async input => {
+                await apiFetch(`/api/orgs/${d.id}`, { method: "DELETE", body: JSON.stringify(input) });
+                await refreshProfile();
+                notify("ok", "Workspace deleted");
+              }} />
+          </section>}
         </div>
       )}
     </>

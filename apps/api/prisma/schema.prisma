@@ -137,6 +137,7 @@ enum AuditAction {
   REVOCATION_DRILL_PASSED
   REVOCATION_DRILL_FAILED
   REVOCATION_DRILL_SETTINGS_UPDATED
+  ORG_DELETED
   MEMBER_LEFT
   PROJECT_RENAMED
   PROJECT_DELETED
@@ -711,7 +712,7 @@ model AuditLog {
   entryHash      String
   createdAt      DateTime    @default(now())
 
-  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   @@index([organizationId, sequence])
   @@index([projectId, sequence])

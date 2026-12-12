@@ -1,10 +1,10 @@
-import { CreateProjectSchema } from "@aegislease/shared";
+import { CreateProjectSchema, DisableTwoFactorSchema } from "@aegislease/shared";
 import { Router } from "express";
 import { z } from "zod";
 import { asyncHandler } from "../../utils/async-handler";
 import { getRequiredPrincipal, requireAuth } from "../auth/auth.middleware";
 import { imageUploadBody } from "../media/images";
-import { changeProject, leaveWorkspace } from "./lifecycle";
+import { changeProject, deleteWorkspace, leaveWorkspace } from "./lifecycle";
 import * as orgsController from "./orgs.controller";
 
 /** Workspace settings: name and logo. */
@@ -20,6 +20,9 @@ orgsRouter.delete("/projects/:projectId", requireAuth, asyncHandler(async (req, 
 
 orgsRouter.post("/orgs/:orgId/leave", requireAuth, asyncHandler(async (req, res) => {
   res.json(await leaveWorkspace(getRequiredPrincipal(req), z.string().uuid().parse(req.params.orgId)));
+}));
+orgsRouter.delete("/orgs/:orgId", requireAuth, asyncHandler(async (req, res) => {
+  res.json(await deleteWorkspace(getRequiredPrincipal(req), z.string().uuid().parse(req.params.orgId), DisableTwoFactorSchema.parse(req.body)));
 }));
 orgsRouter.get("/orgs/:orgId", requireAuth, asyncHandler(orgsController.handleGetWorkspace));
 orgsRouter.patch("/orgs/:orgId", requireAuth, asyncHandler(orgsController.handleRenameWorkspace));

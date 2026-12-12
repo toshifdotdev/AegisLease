@@ -12,28 +12,33 @@ const destinations: Record<string, [string, string]> = {
   POSTGRES_DYNAMIC: ["Database leases", "/dashboard/leases"],
   STATIC_ENV_BUNDLE: ["Environment leases", "/dashboard/leases"],
   SCOPED_PROXY: ["Proxy tokens", "/dashboard/ai-proxy"],
+  subscription: ["Manage subscription", "/dashboard/billing"],
+  connectors: ["Revoke connectors", "/dashboard/leases?view=databases"],
   databases: ["Databases", "/dashboard/leases?view=databases"],
   requests: ["Access requests", "/dashboard/access-requests"],
 };
 
-export function LifecycleAction({ label, name, description, confirmName = true, onConfirm }: {
+export function LifecycleAction({ label, name, description, confirmName = true, reauth, onConfirm }: {
   label: string; name: string; description: string; confirmName?: boolean;
-  onConfirm: () => Promise<void>;
+  reauth?: boolean; onConfirm: (input: { password?: string; code?: string }) => Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState("");
+  const [method, setMethod] = useState<"password" | "code">("password");
+  const [credential, setCredential] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [blockers, setBlockers] = useState<Blocker[]>([]);
-  const close = () => { setOpen(false); setTyped(""); setError(""); setBlockers([]); };
-  const valid = !confirmName || typed === name;
+  const close = () => { setOpen(false); setCredential(""); setTyped(""); setError(""); setBlockers([]); };
+  const valid = (!confirmName || typed === name) && (!reauth || credential.length > 0);
   async function submit() {
     if (!valid || busy) return;
     setBusy(true);
     try {
-      await onConfirm();
+      await onConfirm(reauth ? { [method]: credential } : {});
       close();
     } catch (err) {
+      setCredential("");
       setError((err as Error).message);
       setBlockers(err instanceof ApiError ? (err.payload.blockers as Blocker[] | undefined) ?? [] : []);
     } finally {
@@ -50,6 +55,18 @@ export function LifecycleAction({ label, name, description, confirmName = true, 
         {confirmName && <label className="block">Type <strong className="break-all">{name}</strong> to confirm
           <input className={`${fieldClass} mt-1.5`} required autoComplete="off" value={typed} onChange={e => setTyped(e.target.value)} />
         </label>}
+        {reauth && <div>
+          <label className="block">{method === "code" ? "Authenticator or recovery code" : "Current password"}
+            <input className={`${fieldClass} mt-1.5`} type="password" required maxLength={128}
+              autoComplete={method === "code" ? "one-time-code" : "current-password"}
+              value={credential} onChange={e => setCredential(e.target.value)} />
+          </label>
+          <button type="button" className="mt-2 underline" onClick={() => {
+            setCredential("");
+            setMethod(method === "code" ? "password" : "code");
+          }}>{method === "code" ? "Use password" : "Use a two-factor code"}</button>
+          <p className="mt-2 text-xs text-console-ink-3">SSO only? Set up two-factor authentication in Sign-in &amp; SSO first.</p>
+        </div>}
         {error && <div role="alert" className="space-y-2">
           <p className="text-[var(--al-red)]">{error}</p>
           {blockers.map(b => {
