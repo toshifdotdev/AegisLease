@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Dropdown } from "@heroui/react";
 import { ChevronDown, CircleCheck, Ellipsis, Flame, Plus } from "lucide-react";
+import { PLAN_QUOTAS } from "@aegislease/shared";
 import { apiFetch } from "@/lib/api";
 import { useServerNow } from "@/lib/server-clock";
 import type { CanaryRecord, CanaryTrip } from "@/components/dashboard/types";
@@ -13,6 +14,7 @@ import { FormModal } from "../form-modal";
 import { ENV_LABEL, timeAgo } from "../leases/lease-model";
 import { useSecretsRefresh } from "../secrets/use-secrets";
 import { PageHeader } from "../section-page";
+import { sectionHref } from "../sections";
 import { EnvDot } from "../ui";
 import { PlantCanaryDialog } from "./plant-canary-dialog";
 
@@ -27,7 +29,8 @@ const order = (a: CanaryRecord, b: CanaryRecord) =>
   Date.parse(b.lastTriggeredAt ?? b.createdAt) - Date.parse(a.lastTriggeredAt ?? a.createdAt);
 
 export function CanariesPage() {
-  const { activeProject, canManage } = useConsole();
+  const { activeOrg, activeProject, canManage } = useConsole();
+  const limit = activeOrg?.quotas.maxCanaries;
   const now = useServerNow(30_000);
   const canaries = useQuery({
     queryKey: ["canaries", activeProject?.id],
@@ -52,7 +55,14 @@ export function CanariesPage() {
   const open = list.filter(isOpen).length;
   return (
     <>
-      <PageHeader id="canaries" actions={canManage && <Button size="sm" variant="primary" onPress={() => setPlanting(true)}><Plus className="h-3.5 w-3.5" />Plant canary</Button>} />
+      <PageHeader id="canaries" actions={canManage && <Button size="sm" variant="primary" isDisabled={limit !== undefined && list.length >= limit} onPress={() => setPlanting(true)}><Plus className="h-3.5 w-3.5" />Plant canary</Button>} />
+
+      {limit !== undefined && limit < 1000 && (canaries.data?.length ?? 0) >= limit && (
+        <p className="mb-4 text-xs text-console-ink-3">
+          Your plan includes {limit === 1 ? "1 canary" : `${limit} canaries`} across the workspace, and they&apos;re all planted.{" "}
+          <Link href={`${sectionHref("billing")}?upgrade=${limit < PLAN_QUOTAS.WARD.maxCanaries ? "WARD" : "SHIELD"}`} className="text-console-ink-2 underline hover:text-console-ink">Compare plans</Link>
+        </p>
+      )}
 
       {list.length > 0 && (
         <p className="mb-4 text-console-ink-2">

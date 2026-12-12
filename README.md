@@ -39,14 +39,18 @@ Checked against public documentation in December 2026. Every cell, with its sour
 | The database confirms access ended, including open sessions | ✅ NOLOGIN, terminate, verify | partial (PAM ends at disconnect; lease revocation SQL is user-written) | ? | partial (user-written revocation SQL) | ✅ through its proxy | ? |
 | An agent reads a database without the credential entering the model's context | ✅ `aegis_query`, read-only | ✅ | ❌ | ❌ | ✅ | partial |
 | An agent calls an API without seeing the key | ✅ | ✅ | ❌ | — | partial | partial |
-| Reach a database in a private network without opening it | ❌ planned connector ([decision](docs/decisions/0001-private-network-connector.md)) | ✅ | partial | partial (self-host inside the network) | ✅ | ? |
-| Request and approve temporary access | partial (one approver, no chat approvals) | ✅ | ? | ? | ✅ | ✅ |
+| Reach a database in a private network without opening it | ✅ outbound connector ([guide](docs/CONNECTOR.md)) | ✅ | partial | partial (self-host inside the network) | ✅ | ? |
+| Request and approve temporary access | ✅ named approvers, two for production, Slack and Teams review links | ✅ | ? | ? | ✅ | ✅ |
 | Record what was done during database access | partial (grants and `aegis_query` statements only) | ✅ | — | ❌ | ✅ | ✅ |
 | Detect and contain a leaked credential | ✅ canary key → kill switch | partial (scanning) | ? | ? | ✅ manual lock | ? |
 | Tamper-evident audit log with SIEM export | ✅ hash chain, CEF/JSONL | ✅ | partial (3 or 90 days) | partial (no hash chain documented) | ? | ✅ |
 | Self-host | ✅ Helm | ✅ (some features paid) | partial (Enterprise) | ✅ | ✅ | ? |
 
 Where AegisLease is different: revocation the database itself confirms without a gateway in the connection path, and per-request policy checks in the agent proxy (revocation, expiry, method, path, rate and quota in one Redis Lua call). The console reports refused proxy calls and warns about repeated denials. The proxy scrubs literal credential echoes from replies, and leases can block provider token-issuing paths. The proxy's dollar cap is metered on the token usage OpenAI and Anthropic report: each call holds its worst-case cost before it's sent and pays its real cost afterwards, so concurrent calls can't jointly pass the cap.
+
+## Plans
+
+Four workspace plans: Spark (free), Ward, Shield and Citadel. Leases, the private-network connector, revocation receipts, the MCP server and the audit log come with every plan. The AI proxy and webhooks start at Ward; scheduled revocation drills, approval policies and workspace key rotation at Shield. Limits count across the whole workspace, and each person can own one free workspace. [docs/PLANS.md](docs/PLANS.md) lists every limit, where it's enforced and what happens on a downgrade.
 
 ## Architecture
 

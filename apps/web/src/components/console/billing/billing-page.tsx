@@ -27,7 +27,12 @@ const ROWS: Array<{ label: string; value: (q: PlanQuota, t: PlanTier) => string 
   { label: "Secrets per project", value: (q) => amount(q.maxSecretsPerProject) },
   { label: "Databases", value: (q) => amount(q.maxDbTargets) },
   { label: "Longest lease", value: (q) => (q.maxLeaseTtlSeconds >= 86400 ? `${q.maxLeaseTtlSeconds / 86400} ${q.maxLeaseTtlSeconds === 86400 ? "day" : "days"}` : formatLength(q.maxLeaseTtlSeconds)) },
+  { label: "Canary keys", value: (q) => amount(q.maxCanaries) },
+  { label: "Audit history", value: (q) => `Up to ${q.maxAuditRetentionDays / 365} ${q.maxAuditRetentionDays === 365 ? "year" : "years"}` },
   { label: "AI proxy tokens", value: (q) => (q.allowScopedProxy ? "Yes" : "—") },
+  { label: "Webhooks", value: (q) => (q.allowWebhooks ? "Yes" : "—") },
+  { label: "Scheduled revocation drills", value: (q) => (q.allowScheduledDrills ? "Yes" : "—") },
+  { label: "Approval policies", value: (q) => (q.allowApprovalPolicies ? "Yes" : "—") },
   { label: "Workspace key rotation", value: (q) => (q.allowKekRotation ? "Yes" : "—") },
   // Included in Citadel, but held on the server for now (see Sign-in & SSO).
   { label: "SAML and SCIM", value: (q) => (q.allowEnterpriseSso ? "Paused" : "—") },
@@ -152,11 +157,12 @@ function Usage({ summary: s }: { summary: BillingSummary }) {
     { label: "Seats", used: s.usage.seatsUsed, max: s.quotas.maxSeats, hint: "Members of the workspace" },
     { label: "Projects", used: s.usage.projectsUsed, max: s.quotas.maxProjects, hint: "Across the workspace" },
     { label: "Databases", used: s.usage.dbTargetsUsed, max: s.quotas.maxDbTargets, hint: "Registered for leases, not counting the sandbox" },
+    { label: "Canary keys", used: s.usage.canariesUsed, max: s.quotas.maxCanaries, hint: "Planted across all projects" },
   ];
   return (
     <section aria-labelledby="usage" className="mt-6">
       <h2 id="usage" className="mb-3 text-[13px] font-semibold">What you're using</h2>
-      <div className="grid gap-px overflow-hidden console-card bg-console-line sm:grid-cols-3">
+      <div className="grid gap-px overflow-hidden console-card bg-console-line sm:grid-cols-2 xl:grid-cols-4">
         {rows.map((r) => {
           const unlimited = r.max >= UNLIMITED;
           const ratio = unlimited ? 0 : Math.min(1, r.used / Math.max(1, r.max));

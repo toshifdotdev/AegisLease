@@ -121,18 +121,18 @@ const HOME_TIER_PREVIEW: Array<{
   seats: string;
   highlight?: boolean;
 }> = [
-  { tier: "SPARK", name: "Spark", seats: "1 seat · 2 projects · Dynamic PG" },
-  { tier: "WARD", name: "Ward", seats: "5 seats · AI Proxy · MCP Server" },
+  { tier: "SPARK", name: "Spark", seats: "1 seat · Dynamic PG · Receipts · Connector" },
+  { tier: "WARD", name: "Ward", seats: "5 seats · AI proxy · Webhooks" },
   {
     tier: "SHIELD",
     name: "Shield",
-    seats: "15 seats · Tenant KEK Rotate · SIEM",
+    seats: "15 seats · Scheduled drills · Approval policies",
     highlight: true,
   },
   {
     tier: "CITADEL",
     name: "Citadel",
-    seats: "Unlimited · SAML 2.0 · SCIM 2.0 · KMS",
+    seats: "Unlimited · 10-year audit · SAML and SCIM",
   },
 ];
 

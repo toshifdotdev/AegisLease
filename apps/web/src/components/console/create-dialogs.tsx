@@ -94,7 +94,7 @@ export function CreateWorkspaceDialog() {
   };
 
   return (
-    <FormDialog open={overlay === "newOrg"} onClose={close} title="Create workspace" description="Workspaces keep teams, billing and audit logs separate." submitLabel="Create workspace" busy={busy} onSubmit={submit}>
+    <FormDialog open={overlay === "newOrg"} onClose={close} title="Create workspace" description="Workspaces keep teams, billing and audit logs separate. Each has its own plan, and you can own one free workspace." submitLabel="Create workspace" busy={busy} onSubmit={submit}>
       <label className="block">Name<input autoFocus required value={name} onChange={(e) => setName(e.target.value)} placeholder="Kestrel Systems" className={field} /></label>
     </FormDialog>
   );

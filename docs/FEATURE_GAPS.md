@@ -5,8 +5,11 @@ December 2026. A working list to pick from, drawn from [MARKET_RESEARCH.md](MARK
 - **Value:** who it helps and how much, judged from the evidence in the research.
 - **Size:** S is days, M is one to two weeks, L is a month or more.
 - **Status:** ✅ built · 🔨 in progress · ⏳ open · ✋ decided against for now.
+- **Plan:** which plan each built feature is on, and what a downgrade keeps, is in [PLANS.md](PLANS.md).
 
-## Already built on `web/console-redesign`
+Every item marked to build is built and merged to `main`. The open items (G7, G4, I3) wait for customer demand or research, as noted in their rows.
+
+## Already built
 
 | Item | What shipped |
 |---|---|
@@ -43,7 +46,7 @@ December 2026. A working list to pick from, drawn from [MARKET_RESEARCH.md](MARK
 
 | # | Feature | Who has it | Value | Size | Status |
 |---|---|---|---|---|---|
-| G1 | **Reach a database inside a private network.** A small connector inside the customer's network that dials out, so no database is exposed to the internet | Infisical, Teleport, Tailscale PAM, Akeyless, Hoop | High for hosted customers; most production databases sit in a VPC | L | ✅ Built; container image and systemd unit next |
+| G1 | **Reach a database inside a private network.** A small connector inside the customer's network that dials out, so no database is exposed to the internet | Infisical, Teleport, Tailscale PAM, Akeyless, Hoop | High for hosted customers; most production databases sit in a VPC | L | ✅ Built, published as `ghcr.io/toshifdotdev/aegislease-connector` with a systemd unit, and tested on Amazon RDS |
 | G3 | **Spend caps from real token usage.** Read each LLM response's `usage` and charge its actual cost, instead of a fixed price per request | LiteLLM, Portkey | Medium–high while "spend cap" is in the marketing | M | ✅ Built with I4 |
 | G5 | **Review link in Slack or Teams**, with decisions made in the signed-in console | StrongDM, Tailscale PAM | Medium; reviewers live in chat | S | ✅ |
 | G6 | **Session recording**: what was run during a person's access | Infisical, StrongDM, Teleport, Hoop (paid tiers) | Medium for teams with audit duties | L (needs a wire proxy) | ✋ Use I3 instead for now |
@@ -74,8 +77,8 @@ December 2026. A working list to pick from, drawn from [MARKET_RESEARCH.md](MARK
 1. ✅ **I2 revocation receipts.**
 2. ✅ **I5 revocation drill.**
 3. ✅ **I4 + G3 real spend caps.**
-4. **G1 private-network connector**, before opening hosted sign-up to companies with private databases.
-5. Small items in any order: named approvers, MCP read-only mode, proxy denial logging, I7.
+4. ✅ **G1 private-network connector.**
+5. ✅ Small items: named approvers, MCP read-only mode, proxy denial logging, I7.
 
 ## Proxy response scrubbing (I7), as built
 

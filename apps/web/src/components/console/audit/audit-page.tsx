@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Dropdown } from "@heroui/react";
 import { Bot, ChevronDown, CircleCheck, CircleX, Download, KeyRound, Search, ShieldAlert, Workflow } from "lucide-react";
@@ -12,6 +13,7 @@ import { useConsole } from "../console-context";
 import { FormModal } from "../form-modal";
 import { initials, timeAgo } from "../leases/lease-model";
 import { PageHeader } from "../section-page";
+import { sectionHref } from "../sections";
 import { ConsoleSelect, fieldClass, Segmented, Tag } from "../ui";
 import { actionsIn, actorLabel, CATEGORY, CATEGORY_LABEL, CRITICAL, describe, PLAINTEXT, type AuditCategory } from "./audit-model";
 
@@ -327,7 +329,8 @@ const daysLabel = (d: number) => (d % 365 === 0 ? `${d / 365} ${d === 365 ? "yea
 function RetentionSettings({ orgId, canManage, retentionDays, prunedThroughSequence, prunedAt, now, onSaved }: {
   orgId: string; canManage: boolean; retentionDays: number | null; prunedThroughSequence: number | null; prunedAt: string | null; now: number; onSaved: () => void;
 }) {
-  const { notify } = useConsole();
+  const { activeOrg, notify } = useConsole();
+  const planMax = activeOrg?.quotas.maxAuditRetentionDays ?? 3650;
   const [days, setDays] = useState(retentionDays ?? 365);
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -360,11 +363,12 @@ function RetentionSettings({ orgId, canManage, retentionDays, prunedThroughSeque
             Older entries are removed once an hour, oldest first, and the removal is itself logged. The chain still verifies from the last removed entry.
             {prunedThroughSequence ? ` Entries up to #${prunedThroughSequence} were removed${prunedAt ? ` ${timeAgo(prunedAt, now)}` : ""}.` : ""}
             {!canManage && " Admins can change this."}
+            {canManage && planMax < 3650 && <> Your plan keeps entries for up to {daysLabel(planMax)}. <Link href={`${sectionHref("billing")}?upgrade=${planMax < 1095 ? "SHIELD" : "CITADEL"}`} className="text-console-ink-2 underline hover:text-console-ink">Compare plans</Link></>}
           </p>
         </div>
         <div className="flex items-center gap-2">
           <ConsoleSelect label="Keep entries for" hideLabel value={String(days)} onChange={(v) => setDays(Number(v))} className="w-32"
-            options={options.map((d) => ({ id: String(d), textValue: daysLabel(d), label: daysLabel(d), disabled: !canManage }))} />
+            options={options.map((d) => ({ id: String(d), textValue: daysLabel(d), label: daysLabel(d), disabled: !canManage || (d > planMax && d > retentionDays) }))} />
           {canManage && <Button size="sm" variant="secondary" isDisabled={busy || days === retentionDays} onPress={() => (shorter ? setConfirm(true) : void save())}>{busy ? "Saving…" : "Save"}</Button>}
         </div>
       </div>
