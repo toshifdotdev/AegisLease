@@ -4,7 +4,7 @@ import { prisma } from "../../config/prisma";
 import { redis } from "../../config/redis";
 import { HttpError } from "../../utils/http-error";
 import { recordAuditEvent } from "../audit/audit.service";
-import { issueSessionTokens, linkOrCreateUser } from "./oidc.service";
+import { issueSessionTokens, linkOrCreateUser, type ExternalSignIn } from "./oidc.service";
 import { syncProviderAvatar } from "../media/avatars.service";
 
 export type SocialOAuthProvider = "google" | "github" | "microsoft";
@@ -137,11 +137,7 @@ export async function completeSocialOAuthCallback(
   provider: SocialOAuthProvider,
   code: string,
   state: string
-): Promise<{
-  accessToken: string;
-  refreshToken: string;
-  user: { id: string; email: string; name: string };
-}> {
+): Promise<ExternalSignIn & { user: { id: string; email: string; name: string } }> {
   const creds = readOAuthCredentials(provider);
   if (!creds.clientId || !creds.clientSecret) {
     throw new HttpError(

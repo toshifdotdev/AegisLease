@@ -4,9 +4,10 @@ import { useState } from "react";
 import { Button, Tooltip } from "@heroui/react";
 import { CircleCheck, Clock3, FileCheck2, HeartPulse, Plus, RotateCw } from "lucide-react";
 import type { LeaseRecord } from "@/components/dashboard/types";
+import { useConsole } from "../console-context";
 import { EnvDot, Holder } from "../ui";
 import {
-  accessLabel, endedSummary, formatDuration, isEndingSoon, reasonLabel, secondsLeft, timeAgo,
+  accessLabel, canExtendLease, endedSummary, formatDuration, isEndingSoon, reasonLabel, secondsLeft, timeAgo,
 } from "./lease-model";
 import { ReceiptDialog } from "./receipt-dialog";
 import { RevokeGrantPreview } from "./revoke-grant-preview";
@@ -193,6 +194,7 @@ function Ended({ lease }: { lease: LeaseRecord }) {
 }
 
 function LiveActions({ lease, actions }: { lease: LeaseRecord; actions: ReturnType<typeof useLeaseActions> }) {
+  const { canManage } = useConsole();
   const [confirming, setConfirming] = useState(false);
   const busy = actions.busy[lease.id];
   if (lease.status !== "ACTIVE") return null;
@@ -208,12 +210,14 @@ function LiveActions({ lease, actions }: { lease: LeaseRecord; actions: ReturnTy
           <Tooltip.Content>Send heartbeat</Tooltip.Content>
         </Tooltip>
       )}
-      <Tooltip delay={300}>
-        <Button isIconOnly size="sm" variant="ghost" aria-label="Extend by 30 minutes" isDisabled={!!busy} onPress={() => void actions.extend(lease)} className={icon}>
-          {busy === "extend" ? <RotateCw className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
-        </Button>
-        <Tooltip.Content>Extend by 30 minutes</Tooltip.Content>
-      </Tooltip>
+      {canExtendLease(lease, canManage) && (
+        <Tooltip delay={300}>
+          <Button isIconOnly size="sm" variant="ghost" aria-label="Extend by 30 minutes" isDisabled={!!busy} onPress={() => void actions.extend(lease)} className={icon}>
+            {busy === "extend" ? <RotateCw className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
+          </Button>
+          <Tooltip.Content>Extend by 30 minutes</Tooltip.Content>
+        </Tooltip>
+      )}
       <button type="button" disabled={!!busy} onClick={() => setConfirming(true)}
         className="h-7 rounded-md px-2.5 text-xs font-medium text-[var(--al-red)] transition-colors hover:bg-[var(--al-red)]/10 disabled:opacity-50">
         {busy === "revoke" ? "Revoking…" : "Revoke"}

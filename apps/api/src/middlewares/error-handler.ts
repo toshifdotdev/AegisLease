@@ -30,6 +30,17 @@ export function errorHandler(
     return;
   }
 
+  // Body-parser errors are the client's: malformed JSON or an oversized body.
+  const parserType = typeof err === "object" && err !== null ? (err as { type?: unknown }).type : undefined;
+  if (parserType === "entity.parse.failed") {
+    res.status(400).json({ error: "INVALID_JSON", message: "The request body isn't valid JSON" });
+    return;
+  }
+  if (parserType === "entity.too.large") {
+    res.status(413).json({ error: "PAYLOAD_TOO_LARGE", message: "The request body is too large" });
+    return;
+  }
+
   log("error", "unhandled API error", {
     requestId: (res.locals.requestId as string | undefined) ?? null,
     error: err instanceof Error ? err.message : String(err),

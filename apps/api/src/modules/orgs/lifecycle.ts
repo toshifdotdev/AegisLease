@@ -1,12 +1,12 @@
 import type { DisableTwoFactorInput } from "@aegislease/shared";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../config/prisma";
-import { markLeasesRevokedInRedisBulk } from "../../config/redis";
 import { HttpError } from "../../utils/http-error";
 import { recordAuditEvent } from "../audit/audit.service";
 import { assertOrgRole, type AuthenticatedPrincipal } from "../auth/auth.middleware";
 import { reauthenticate, requireJwtPrincipal } from "../auth/auth.service";
 import { deleteMediaObject, readMediaStorageConfig } from "../media/storage";
+import { endMemberAccess, liveDatabaseLeaseIds, revokeMemberCredentials } from "./member-access";
 
 type Tx = Prisma.TransactionClient;
 
@@ -67,45 +67,26 @@ async function otherOwner(tx: Tx, organizationId: string, userId: string) {
   });
 }
 
-// Browser sessions span workspaces. Membership gates each request and the live
-// audit stream. Invalidate workspace credentials even if the user later rejoins.
-async function revokeCredentials(tx: Tx, userId: string, organizationId?: string) {
-  const revokedAt = new Date();
-  const personal = await tx.apiToken.updateMany({ where: { userId, organizationId, revokedAt: null }, data: { revokedAt } });
-  const service = await tx.serviceToken.updateMany({ where: { createdByUserId: userId, organizationId, revokedAt: null }, data: { revokedAt } });
-  const proxies = await tx.lease.findMany({
-    where: { organizationId, createdByUserId: userId, type: "SCOPED_PROXY", status: "ACTIVE" },
-    select: { id: true, expiresAt: true },
-  });
-  if (proxies.length) {
-    const ids = proxies.map(p => p.id);
-    const ttl = proxies.reduce((max, p) => Math.max(max, Math.ceil((p.expiresAt.getTime() - Date.now()) / 1000)), 86400);
-    await markLeasesRevokedInRedisBulk(ids, ttl);
-    await tx.lease.updateMany({
-      where: { id: { in: ids }, status: "ACTIVE" },
-      data: { status: "REVOKED", revokedAt, revocationReason: organizationId ? "member_left" : "account_deleted" },
-    });
-  }
-  return { personal: personal.count, service: service.count, proxies: proxies.length };
-}
-
 export async function leaveWorkspace(principal: AuthenticatedPrincipal, organizationId: string) {
   requireJwtPrincipal(principal);
   const { userId } = principal;
-  return prisma.$transaction(async tx => {
+  const ended = await prisma.$transaction(async tx => {
     await lockWorkspace(tx, organizationId);
     const { membership } = await assertOrgRole(principal, organizationId, "READER", tx);
     if (membership.role === "OWNER" && !await otherOwner(tx, organizationId, userId)) {
       throw new HttpError(409, "You are the last owner. Transfer ownership or delete this workspace before leaving.", "LAST_OWNER");
     }
-    const revoked = await revokeCredentials(tx, userId, organizationId);
+    const { counts, tokenHashes } = await revokeMemberCredentials(tx, userId, organizationId, "member_left");
+    const leaseIds = await liveDatabaseLeaseIds(tx, userId, organizationId);
     await tx.orgMember.delete({ where: { id: membership.id } });
     await recordAuditEvent({
       organizationId, actor: principal.email, action: "MEMBER_LEFT", targetId: userId,
-      metadata: { role: membership.role, revoked },
+      metadata: { role: membership.role, revoked: { ...counts, databaseLeases: leaseIds.length } },
     }, tx);
-    return { left: true };
+    return { leaseIds, tokenHashes };
   });
+  await endMemberAccess(ended.leaseIds, ended.tokenHashes, principal.email, "member_left");
+  return { left: true };
 }
 
 async function removeImage(key: string | null) {
@@ -165,7 +146,7 @@ export async function exportAccount(principal: AuthenticatedPrincipal) {
 
 export async function deleteAccount(principal: AuthenticatedPrincipal, input: DisableTwoFactorInput) {
   const { userId } = principal;
-  const avatarKey = await prisma.$transaction(async tx => {
+  const { avatarKey, leaseIds, tokenHashes } = await prisma.$transaction(async tx => {
     const user = await reauthenticate(tx, principal, input);
     // Lock owned workspaces in stable order, shared with concurrent leaves.
     const owned = await tx.orgMember.findMany({
@@ -182,12 +163,16 @@ export async function deleteAccount(principal: AuthenticatedPrincipal, input: Di
     if (blockers.length) throw new HttpError(409, "Transfer ownership or delete these workspaces first.", "SOLE_OWNER", blockers);
 
     await tx.refreshSession.updateMany({ where: { userId }, data: { revokedAt: new Date(), revokedReason: "account_deleted" } });
-    const revoked = await revokeCredentials(tx, userId);
-    await recordAuditEvent({ actor: user.email, targetId: userId, action: "ACCOUNT_DELETED", metadata: { revoked } }, tx);
+    const { counts, tokenHashes } = await revokeMemberCredentials(tx, userId, undefined, "account_deleted");
+    // Read before the delete clears each lease's creator.
+    const leaseIds = await liveDatabaseLeaseIds(tx, userId);
+    await recordAuditEvent({ actor: user.email, targetId: userId, action: "ACCOUNT_DELETED",
+      metadata: { revoked: { ...counts, databaseLeases: leaseIds.length } } }, tx);
     // Auth rows, memberships and personal overrides cascade. Audit actors are immutable text.
     await tx.user.delete({ where: { id: userId } });
-    return user.avatarKey;
+    return { avatarKey: user.avatarKey, leaseIds, tokenHashes };
   });
+  await endMemberAccess(leaseIds, tokenHashes, principal.email, "account_deleted");
   await removeImage(avatarKey);
   return { deleted: true };
 }

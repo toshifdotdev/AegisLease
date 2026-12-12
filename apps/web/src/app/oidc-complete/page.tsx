@@ -5,17 +5,23 @@ import { takeAuthDestination } from "@/lib/auth-destination";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertTriangle } from "lucide-react";
-import { saveStoredSession } from "@/lib/api";
+import { apiFetch, saveStoredSession } from "@/lib/api";
 import { AegisLogoMark } from "@/components/aegis-logos";
 
 /**
- * Completes OIDC PKCE and SAML 2.0 HTTP-POST ACS flows.
- * Tokens arrive exclusively via `#access_token=...&refresh_token=...` URL
- * fragment so credentials are never transmitted in HTTP Referer or access logs.
+ * Completes Google, GitHub, Microsoft, OIDC and SAML sign-in.
+ * Tokens arrive only in the `#access_token=...&refresh_token=...` fragment, so they
+ * never reach a server log or a Referer header. An account with two-factor
+ * authentication gets `#two_factor=<ticket>` instead, and finishes here with a code.
  */
 export default function OidcCompletePage() {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
+  const [ticket, setTicket] = useState<string | null>(null);
+  const [useRecovery, setUseRecovery] = useState(false);
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [codeError, setCodeError] = useState<string | null>(null);
 
   const handled = useRef(false);
   useEffect(() => {
@@ -26,6 +32,7 @@ export default function OidcCompletePage() {
     const err = params.get("error");
     const accessToken = params.get("access_token");
     const refreshToken = params.get("refresh_token");
+    const twoFactor = params.get("two_factor");
 
     // Scrub tokens from browser address bar immediately
     window.history.replaceState(null, "", window.location.pathname);
@@ -35,13 +42,38 @@ export default function OidcCompletePage() {
       return;
     }
 
-    if (accessToken && refreshToken) {
+    if (twoFactor) {
+      setTicket(twoFactor);
+    } else if (accessToken && refreshToken) {
       saveStoredSession({ accessToken, refreshToken });
       router.replace(takeAuthDestination());
     } else {
       setError("No SSO session tokens were found in the callback fragment.");
     }
   }, [router]);
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!ticket || !code.trim() || busy) return;
+    setBusy(true);
+    setCodeError(null);
+    try {
+      const session = await apiFetch<{ accessToken: string; refreshToken: string }>("/api/auth/2fa/sso", {
+        method: "POST",
+        skipAuth: true,
+        body: JSON.stringify({ ticket, ...(useRecovery ? { recoveryCode: code.trim() } : { totpCode: code.trim() }) }),
+      });
+      saveStoredSession(session);
+      router.replace(takeAuthDestination());
+    } catch (err) {
+      const message = (err as Error).message;
+      if (/sign in again/i.test(message)) setError(message);
+      else setCodeError(message);
+      setCode("");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
     <div className="film-grain flex min-h-screen flex-col items-center justify-center bg-canvas px-4">
@@ -64,6 +96,43 @@ export default function OidcCompletePage() {
               Return to Sign In
             </Link>
           </div>
+        ) : ticket ? (
+          <form onSubmit={submit} className="space-y-4 text-left">
+            <div className="text-center">
+              <h1 className="text-lg font-semibold text-white">Two-factor authentication</h1>
+              <p className="mt-1 text-xs text-neutral-400">
+                {useRecovery ? "Enter one of your recovery codes." : "Enter the 6-digit code from your authenticator app."}
+              </p>
+            </div>
+            <label className="block text-xs text-neutral-300">
+              {useRecovery ? "Recovery code" : "Authenticator code"}
+              <input
+                autoFocus
+                required
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+                inputMode={useRecovery ? "text" : "numeric"}
+                autoComplete="one-time-code"
+                maxLength={useRecovery ? 64 : 6}
+                className="mt-1.5 w-full rounded-xl border border-white/15 bg-white/4 px-3 py-2.5 font-mono text-sm text-white outline-none focus:border-white/40"
+              />
+            </label>
+            {codeError && <p role="alert" className="text-xs text-rose-300">{codeError}</p>}
+            <button
+              type="submit"
+              disabled={busy || !code.trim()}
+              className="w-full rounded-xl bg-white py-2.5 text-xs font-semibold text-neutral-950 transition hover:bg-neutral-200 disabled:opacity-50"
+            >
+              {busy ? "Checking…" : "Continue"}
+            </button>
+            <button
+              type="button"
+              onClick={() => { setUseRecovery(!useRecovery); setCode(""); setCodeError(null); }}
+              className="w-full text-center text-xs text-neutral-400 underline hover:text-white"
+            >
+              {useRecovery ? "Use your authenticator app" : "Use a recovery code"}
+            </button>
+          </form>
         ) : (
           <div className="space-y-3 py-2">
             <div className="mx-auto h-6 w-6 animate-spin rounded-full border-2 border-white/20 border-t-white" />

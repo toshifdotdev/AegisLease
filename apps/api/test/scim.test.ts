@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
 import { prisma } from "../src/config/prisma";
 import { redis } from "../src/config/redis";
+import { hashPassword } from "../src/modules/auth/crypto-auth";
 import { leaseReaperQueue } from "../src/modules/reaper/reaper.queue";
 
 const app = createApp();
@@ -147,6 +148,12 @@ describe("SCIM 2.0 — token auth, provisioning, Okta & Entra PATCH, deactivatio
     });
     expect(refreshed.revokedAt).not.toBeNull();
 
+    // Login says an account is deactivated only after the right password,
+    // so give the provisioned account a known one.
+    await prisma.user.update({
+      where: { id: provisioningTargetUserId },
+      data: { passwordHash: await hashPassword("AnyPassword123!") },
+    });
     const loginAfter = await request(app)
       .post("/api/auth/login")
       .send({

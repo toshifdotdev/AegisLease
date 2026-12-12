@@ -12,7 +12,7 @@ import {
   type AuthenticatedPrincipal,
 } from "../auth/auth.middleware";
 import { sha256Hex } from "../auth/crypto-auth";
-import { linkOrCreateUser, issueSessionTokens } from "../auth/oidc.service";
+import { linkOrCreateUser, issueSessionTokens, type ExternalSignIn } from "../auth/oidc.service";
 import { extractInResponseToSafe, verifySignedAssertionSafe } from "./xml";
 
 /**
@@ -543,11 +543,7 @@ function decodeSamlResponse(samlResponseBase64: string): string {
 export async function consumeSamlResponse(params: {
   organizationId: string;
   samlResponseBase64: string;
-}): Promise<{
-  accessToken: string;
-  refreshToken: string;
-  user: { id: string; email: string; name: string };
-}> {
+}): Promise<ExternalSignIn & { user: { id: string; email: string; name: string } }> {
   requireIsolatedDirectoryTest();
   const org = await prisma.organization.findUnique({
     where: { id: params.organizationId },

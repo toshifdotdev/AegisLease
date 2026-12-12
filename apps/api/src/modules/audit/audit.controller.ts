@@ -15,7 +15,7 @@ export function allowQueryTokenForSse(
   _res: Response,
   next: NextFunction
 ) {
-  if (!req.headers.authorization && typeof req.query.token === "string") {
+  if (!req.headers.authorization && typeof req.query.token === "string" && !/^agl_/.test(req.query.token)) {
     req.headers.authorization = `Bearer ${req.query.token}`;
   }
   next();

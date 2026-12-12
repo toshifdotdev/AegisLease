@@ -307,11 +307,7 @@ export async function handleOidcCallbackGet(req: Request, res: Response) {
 
   const result = await oidcService.handleOidcCallback(query.code, query.state);
   // Tokens travel in the URL fragment — fragments are never sent to servers.
-  res.redirect(
-    `${env.APP_BASE_URL}/oidc-complete#access_token=${encodeURIComponent(
-      result.accessToken
-    )}&refresh_token=${encodeURIComponent(result.refreshToken)}`
-  );
+  res.redirect(`${env.APP_BASE_URL}/oidc-complete#${oidcService.signInFragment(result)}`);
 }
 
 export async function handleOidcCallbackPost(req: Request, res: Response) {
@@ -363,11 +359,7 @@ export async function handleSocialOAuthCallback(req: Request, res: Response) {
       query.code,
       query.state
     );
-    res.redirect(
-      `${env.APP_BASE_URL}/oidc-complete#access_token=${encodeURIComponent(
-        result.accessToken
-      )}&refresh_token=${encodeURIComponent(result.refreshToken)}`
-    );
+    res.redirect(`${env.APP_BASE_URL}/oidc-complete#${oidcService.signInFragment(result)}`);
   } catch (err) {
     const msg = err instanceof Error ? err.message : "OAuth sign-in failed";
     res.redirect(

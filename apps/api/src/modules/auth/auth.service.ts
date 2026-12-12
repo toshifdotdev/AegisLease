@@ -1,4 +1,6 @@
 import { lockWorkspacePlan } from "../billing/plan-lock";
+import { endMemberAccess, liveDatabaseLeaseIds, revokeMemberCredentials } from "../orgs/member-access";
+import { createExternalSession, takeTwoFactorTicket } from "./oidc.service";
 import crypto from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import {
@@ -62,6 +64,9 @@ const PASSWORD_RESET_MAX_REQUESTS_PER_HOUR = 5;
 const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const RECOVERY_CODE_COUNT = 8;
 
+// Same shape and cost as a real hash; no password matches it.
+const UNKNOWN_ACCOUNT_HASH = `${"0".repeat(32)}:${"0".repeat(128)}`;
+const TOTP_USED_PREFIX = "aegis:totp-used:";
 const VERIFY_EMAIL_PREFIX = "aegis:verify-email:";
 const PASSWORD_RESET_PREFIX = "aegis:pwreset:";
 const PASSWORD_RESET_REQUEST_PREFIX = "aegis:pwreset:req:";
@@ -232,6 +237,64 @@ export async function registerUser(
   };
 }
 
+const SSO_TWO_FACTOR_MAX_ATTEMPTS = 5;
+
+/**
+ * Finishes a Google, GitHub, Microsoft, OIDC or SAML sign-in for an account with
+ * two-factor authentication. The ticket proves the identity provider step; the code
+ * proves the second factor. A ticket allows five wrong codes, then it's discarded.
+ */
+export async function completeSsoTwoFactor(input: { ticket: string; totpCode?: string; recoveryCode?: string }) {
+  const userId = await takeTwoFactorTicket(input.ticket, false);
+  if (!userId) throw new HttpError(401, "This sign-in expired. Sign in again.", "TWO_FACTOR_TICKET_INVALID");
+  const attemptsKey = `aegis:sso-2fa:attempts:${sha256Hex(input.ticket)}`;
+  const user = await prisma.user.findUnique({ where: { id: userId } });
+  if (!user || user.deactivatedAt || !user.twoFactorEnabled) {
+    await takeTwoFactorTicket(input.ticket, true);
+    throw new HttpError(401, "This sign-in expired. Sign in again.", "TWO_FACTOR_TICKET_INVALID");
+  }
+
+  let ok = false;
+  if (input.totpCode) {
+    ok = verifyTotpCode(await decryptUserTwoFactorSecret(user), input.totpCode) && await claimTotpCode(user.id, input.totpCode);
+  } else if (input.recoveryCode) {
+    const hashes = JSON.parse(user.twoFactorRecoveryCodes ?? "[]") as string[];
+    const index = hashes.indexOf(sha256Hex(normalizeRecoveryCode(input.recoveryCode)));
+    if (index !== -1) {
+      hashes.splice(index, 1);
+      const burned = await prisma.user.updateMany({
+        where: { id: user.id, twoFactorRecoveryCodes: user.twoFactorRecoveryCodes },
+        data: { twoFactorRecoveryCodes: JSON.stringify(hashes) },
+      });
+      ok = burned.count === 1;
+    }
+  }
+  if (!ok) {
+    const attempts = await redis.incr(attemptsKey);
+    if (attempts === 1) await redis.expire(attemptsKey, 300);
+    if (attempts >= SSO_TWO_FACTOR_MAX_ATTEMPTS) {
+      await takeTwoFactorTicket(input.ticket, true);
+      throw new HttpError(401, "Too many wrong codes. Sign in again.", "TWO_FACTOR_TICKET_INVALID");
+    }
+    throw new HttpError(401, "That code didn't match", "TWO_FACTOR_INVALID");
+  }
+  // Only the request that removes the ticket opens a session.
+  if (!(await takeTwoFactorTicket(input.ticket, true))) {
+    throw new HttpError(401, "This sign-in expired. Sign in again.", "TWO_FACTOR_TICKET_INVALID");
+  }
+  await redis.del(attemptsKey);
+  return createExternalSession(user);
+}
+
+/**
+ * An authenticator code works once. A code seen over someone's shoulder, or
+ * captured by a phishing page, can't be replayed while it's still current.
+ * The key outlives the code's acceptance window (now ± one 30 s step).
+ */
+async function claimTotpCode(userId: string, code: string): Promise<boolean> {
+  return (await redis.set(`${TOTP_USED_PREFIX}${userId}:${code.trim()}`, "1", "EX", 120, "NX")) === "OK";
+}
+
 async function assertAccountNotLocked(emailHash: string): Promise<void> {
   const lockKey = `${ACCOUNT_LOCKOUT_PREFIX}${emailHash}`;
   const failCount = await redis.get(lockKey);
@@ -272,19 +335,21 @@ export async function loginUser(
     },
   });
 
-  if (user && user.deactivatedAt !== null) {
+  // Count failures for unknown emails too, and check the password before saying an
+  // account is deactivated, so neither the lockout nor that message reveals who has an account.
+  // An unknown email still pays for one scrypt, so response time doesn't reveal it either.
+  const passwordOk = await verifyPassword(input.password, user?.passwordHash ?? UNKNOWN_ACCOUNT_HASH);
+  if (!user || !passwordOk) {
+    await recordFailedLoginAttempt(emailHash);
+    throw new HttpError(401, "Invalid email or password", "INVALID_CREDENTIALS");
+  }
+
+  if (user.deactivatedAt !== null) {
     throw new HttpError(
       403,
       "This account has been deactivated by your organization. Contact your administrator.",
       "ACCOUNT_DEACTIVATED"
     );
-  }
-
-  if (!user || !(await verifyPassword(input.password, user.passwordHash))) {
-    if (user) {
-      await recordFailedLoginAttempt(emailHash);
-    }
-    throw new HttpError(401, "Invalid email or password", "INVALID_CREDENTIALS");
   }
 
   if (!user.emailVerified) {
@@ -304,7 +369,7 @@ export async function loginUser(
   if (user.twoFactorEnabled) {
     if (input.totpCode) {
       const secretBase32 = await decryptUserTwoFactorSecret(user);
-      if (!verifyTotpCode(secretBase32, input.totpCode)) {
+      if (!verifyTotpCode(secretBase32, input.totpCode) || !(await claimTotpCode(user.id, input.totpCode))) {
         await recordFailedLoginAttempt(emailHash);
         throw new HttpError(401, "Invalid two-factor code", "TWO_FACTOR_INVALID");
       }
@@ -317,12 +382,16 @@ export async function loginUser(
         await recordFailedLoginAttempt(emailHash);
         throw new HttpError(401, "Invalid two-factor recovery code", "TWO_FACTOR_INVALID");
       }
-      // Single-use: burn the recovery code on success.
+      // Single-use: burn the recovery code on success. The write only lands if the
+      // list is unchanged, so two sign-ins racing with one code can't both succeed.
       hashes.splice(index, 1);
-      await prisma.user.update({
-        where: { id: user.id },
+      const burned = await prisma.user.updateMany({
+        where: { id: user.id, twoFactorRecoveryCodes: user.twoFactorRecoveryCodes },
         data: { twoFactorRecoveryCodes: JSON.stringify(hashes) },
       });
+      if (burned.count !== 1) {
+        throw new HttpError(401, "Invalid two-factor recovery code", "TWO_FACTOR_INVALID");
+      }
     } else {
       throw new HttpError(
         401,
@@ -402,10 +471,20 @@ export async function rotateRefreshToken(
     );
   }
 
-  await prisma.refreshSession.update({
-    where: { id: session.id },
+  if (session.user.deactivatedAt !== null) {
+    throw new HttpError(401, "Invalid or expired refresh token", "UNAUTHORIZED");
+  }
+
+  // Only one presentation of a refresh token can rotate it. Without the revokedAt
+  // condition, two requests racing with the same token would both get a session,
+  // so a stolen copy could be used alongside the real one without tripping reuse detection.
+  const rotated = await prisma.refreshSession.updateMany({
+    where: { id: session.id, revokedAt: null },
     data: { revokedAt: new Date(), revokedReason: "rotation", lastUsedAt: new Date() },
   });
+  if (rotated.count !== 1) {
+    throw new HttpError(401, "This session was just refreshed elsewhere. Sign in again if this keeps happening.", "UNAUTHORIZED");
+  }
 
   return issueAuthTokens(session.user, device);
 }
@@ -529,6 +608,13 @@ export async function addOrganizationMember(
   organizationId: string,
   input: AddOrgMemberInput
 ) {
+  requireJwtPrincipal(principal);
+  // Adding an existing account without its owner agreeing would let any admin pull
+  // people into a workspace and probe which emails have accounts. People join by
+  // accepting an emailed invite; this shortcut remains only for test fixtures.
+  if (process.env.NODE_ENV !== "test") {
+    throw new HttpError(403, "Invite people by email instead. They join when they accept the invite.", "DIRECT_ADD_DISABLED");
+  }
   const { membership } = await assertOrgRole(principal, organizationId, "ADMIN");
   if (input.role === "OWNER" && membership.role !== "OWNER") {
     throw new HttpError(403, "Only an OWNER can grant OWNER access", "INSUFFICIENT_ROLE");
@@ -590,6 +676,8 @@ export async function createCliApiToken(
   organizationId: string,
   input: CreateApiTokenInput
 ) {
+  // A token can't mint more tokens, or revoking a leaked one would leave its offspring alive.
+  requireJwtPrincipal(principal);
   await assertOrgRole(principal, organizationId, "READER");
   const generated = generateCliApiToken();
   const expiresAt = new Date(
@@ -701,6 +789,7 @@ export async function createEnvironmentServiceToken(
       "FORBIDDEN"
     );
   }
+  requireJwtPrincipal(principal);
 
   const project = await prisma.project.findUnique({
     where: { id: input.projectId },
@@ -1344,6 +1433,7 @@ export async function removeOrgMember(
   organizationId: string,
   targetUserId: string
 ): Promise<{ removed: boolean }> {
+  requireJwtPrincipal(principal);
   const { membership: actorMembership } = await assertOrgRole(principal, organizationId, "ADMIN");
 
   const target = await prisma.orgMember.findUnique({
@@ -1358,22 +1448,15 @@ export async function removeOrgMember(
   }
   await assertTargetWeightBelowActor(actorMembership.role, target.role, "remove");
 
-  const orgTokens = await prisma.apiToken.findMany({
-    where: { organizationId, userId: target.userId, revokedAt: null },
-    select: { id: true, tokenHash: true, tokenPrefix: true },
-  });
-
-  await prisma.$transaction(async (tx) => {
+  const ended = await prisma.$transaction(async (tx) => {
     if (target.role === "OWNER") {
       await assertNotLastOwner(tx, organizationId);
     }
+    // Everything the person could still use here ends with the membership:
+    // CLI and service tokens, AI proxy tokens and database logins.
+    const { counts, tokenHashes } = await revokeMemberCredentials(tx, target.userId, organizationId, "member_removed");
+    const leaseIds = await liveDatabaseLeaseIds(tx, target.userId, organizationId);
     await tx.orgMember.delete({ where: { id: target.id } });
-    // Human sessions can belong to multiple workspaces. The removed
-    // membership blocks future requests to this workspace at authorization.
-    await tx.apiToken.updateMany({
-      where: { id: { in: orgTokens.map((t) => t.id) }, revokedAt: null },
-      data: { revokedAt: new Date() },
-    });
     await recordAuditEvent(
       {
         organizationId,
@@ -1383,17 +1466,16 @@ export async function removeOrgMember(
         metadata: {
           memberEmail: target.user.email,
           role: target.role,
-          revokedApiTokens: orgTokens.length,
+          revokedApiTokens: counts.personal,
+          revoked: { ...counts, databaseLeases: leaseIds.length },
         },
       },
       tx
     );
+    return { leaseIds, tokenHashes };
   });
 
-  for (const token of orgTokens) {
-    await markApiTokenRevokedInRedis(token.tokenHash);
-  }
-
+  await endMemberAccess(ended.leaseIds, ended.tokenHashes, principal.email, "member_removed");
   return { removed: true };
 }
 
@@ -1403,6 +1485,7 @@ export async function updateOrgMemberRole(
   targetUserId: string,
   input: UpdateOrgMemberRoleInput
 ) {
+  requireJwtPrincipal(principal);
   const { membership: actorMembership } = await assertOrgRole(principal, organizationId, "ADMIN");
 
   const target = await prisma.orgMember.findUnique({
@@ -1501,6 +1584,7 @@ export async function createOrgInvite(
   organizationId: string,
   input: CreateOrgInviteInput
 ) {
+  requireJwtPrincipal(principal);
   const { membership: actorMembership, organization } = await assertOrgRole(
     principal,
     organizationId,

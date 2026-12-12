@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import type { Client } from "pg";
 import { PLAN_QUOTAS, PlanTierSchema, type UpdateDrillSettingsInput } from "@aegislease/shared";
 import { prisma } from "../../config/prisma";
@@ -5,7 +6,7 @@ import { HttpError } from "../../utils/http-error";
 import { log } from "../../utils/logger";
 import { recordAuditEvent } from "../audit/audit.service";
 import { assertOrgRole, type AuthenticatedPrincipal } from "../auth/auth.middleware";
-import { assertPlanFeature } from "../billing/plan-lock";
+import { assertPlanFeature, lockWorkspacePlan } from "../billing/plan-lock";
 import { dispatchProjectWebhooks } from "../webhooks/webhook.service";
 import { DRILL_STALE_MS, explainDrillFailure, isDrillDue, nextDrillAt, type DrillStep } from "./drill-rules";
 import { reapOrRevokeLease } from "./lease.service";
@@ -34,12 +35,32 @@ class StepFailure extends Error {
   constructor(readonly step: DrillStep, message: string) { super(message); }
 }
 
+const isPrismaError = (err: unknown) =>
+  err instanceof Prisma.PrismaClientKnownRequestError || err instanceof Prisma.PrismaClientUnknownRequestError ||
+  err instanceof Prisma.PrismaClientValidationError || err instanceof Prisma.PrismaClientInitializationError ||
+  err instanceof Prisma.PrismaClientRustPanicError;
+
+/**
+ * The message a failed step shows in the console, audit log, alerts and webhooks.
+ * Database and network errors from the target are kept: they say what to fix. AegisLease's
+ * own storage errors name source files and queries, so they're logged and summarized.
+ */
+export function drillStepMessage(step: DrillStep, err: unknown): string {
+  if (isPrismaError(err)) {
+    log("error", "revocation drill step failed in AegisLease's own storage", { step, error: err instanceof Error ? err.message : String(err) });
+    return "AegisLease couldn't save this step's progress. Run the drill again; if it keeps failing, the server log has the details.";
+  }
+  const raw = err instanceof Error ? err.message : String(err);
+  // Defense in depth: no absolute paths from this server.
+  return raw.replace(/(?:[A-Za-z]:\\|\/(?:app|home|usr|opt|srv|var|tmp)\/)[^\s'"`)]+/g, "[path]");
+}
+
 async function withStep<T>(step: DrillStep, fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
   } catch (err) {
     if (err instanceof StepFailure) throw err;
-    throw new StepFailure(step, err instanceof Error ? err.message : String(err));
+    throw new StepFailure(step, drillStepMessage(step, err));
   }
 }
 
@@ -109,7 +130,7 @@ export async function runRevocationDrill(targetId: string, trigger: "schedule" |
       if (loggedIn) throw new StepFailure("login_survived", "A fresh login with the revoked password still worked.");
     });
   } catch (err) {
-    failure = err instanceof StepFailure ? err : new StepFailure("issue", err instanceof Error ? err.message : String(err));
+    failure = err instanceof StepFailure ? err : new StepFailure("issue", drillStepMessage("issue", err));
   } finally {
     await (held as Client | null)?.end().catch(() => undefined);
     // A drill that failed before its revoke must not leave the test login behind.
@@ -198,18 +219,23 @@ export async function listRevocationDrills(principal: AuthenticatedPrincipal, pr
 }
 
 export async function updateDrillSettings(principal: AuthenticatedPrincipal, projectId: string, targetId: string, input: UpdateDrillSettingsInput) {
-  const { project, organization, target } = await loadTarget(principal, projectId, targetId, "ADMIN");
-  // Turning a schedule off, or changing the lease safeguard, stays open on every plan.
-  if (input.enabled && (!target.drillEnabled || input.intervalHours !== target.drillIntervalHours)) {
-    assertPlanFeature(organization.planTier, "allowScheduledDrills", "Scheduled revocation drills");
-  }
-  const updated = await prisma.databaseTarget.update({
-    where: { id: target.id },
-    data: { drillEnabled: input.enabled, drillIntervalHours: input.intervalHours, drillBlocksLeases: input.blocksLeases },
-  });
-  await recordAuditEvent({
-    organizationId: project.organizationId, projectId, actor: principal.email, action: "REVOCATION_DRILL_SETTINGS_UPDATED", targetId: target.id,
-    metadata: { targetName: target.name, enabled: input.enabled, intervalHours: input.intervalHours, blocksLeases: input.blocksLeases },
+  const { project, target } = await loadTarget(principal, projectId, targetId, "ADMIN");
+  // The change and its audit entry commit together: a failed request leaves the schedule as it was.
+  const updated = await prisma.$transaction(async (tx) => {
+    const { tier } = await lockWorkspacePlan(tx, project.organizationId);
+    // Turning a schedule off, or changing the lease safeguard, stays open on every plan.
+    if (input.enabled && (!target.drillEnabled || input.intervalHours !== target.drillIntervalHours)) {
+      assertPlanFeature(tier, "allowScheduledDrills", "Scheduled revocation drills");
+    }
+    const row = await tx.databaseTarget.update({
+      where: { id: target.id },
+      data: { drillEnabled: input.enabled, drillIntervalHours: input.intervalHours, drillBlocksLeases: input.blocksLeases },
+    });
+    await recordAuditEvent({
+      organizationId: project.organizationId, projectId, actor: principal.email, action: "REVOCATION_DRILL_SETTINGS_UPDATED", targetId: target.id,
+      metadata: { targetName: target.name, enabled: input.enabled, intervalHours: input.intervalHours, blocksLeases: input.blocksLeases },
+    }, tx);
+    return row;
   });
   return settingsOf(updated);
 }

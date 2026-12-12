@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { revokeDynamicPostgresRole } from "../src/modules/leases/pg-provisioner";
 
-const pg = vi.hoisted(() => ({ connect: vi.fn(), query: vi.fn(), end: vi.fn() }));
+const pg = vi.hoisted(() => ({ connect: vi.fn(), query: vi.fn(), end: vi.fn(), on: vi.fn() }));
 vi.mock("../src/modules/leases/target-egress", () => ({ targetClient: async () => pg }));
 
 describe("PostgreSQL cleanup verification", () => {

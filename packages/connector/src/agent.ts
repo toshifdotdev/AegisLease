@@ -4,7 +4,7 @@ import path from "node:path";
 import { Client, DatabaseError } from "pg";
 import {
   checkGrantableRoles, extendRoleExpiry, inspectLeaseRoles, parseDatabaseName, provisionRole,
-  revokeRole, RoleNotGrantableError, runReadOnlyCursor, verifyConnectivity, type ClientSource,
+  ResultTooLargeError, revokeRole, RoleNotGrantableError, runReadOnlyCursor, verifyConnectivity, type ClientSource,
 } from "./pg-ops";
 import {
   CONNECTOR_PROTOCOL_VERSION, DATABASE_KEY_REGEX, exportPublicKey, importPublicKey, keyIdOf,
@@ -159,6 +159,8 @@ async function rotateKeyIfOld(config: ConnectorConfig, api: ApiClient, state: Co
 
 function failure(jobId: string, err: unknown): JobResult {
   if (err instanceof RoleNotGrantableError) return { jobId, ok: false, code: err.code, message: err.message };
+  // The API reports this like a database refusal, with its own code in place of a SQLSTATE.
+  if (err instanceof ResultTooLargeError) return { jobId, ok: false, code: "DATABASE_ERROR", message: err.message, sqlState: err.code };
   if (err instanceof DatabaseError) {
     return { jobId, ok: false, code: "DATABASE_ERROR", message: err.message.slice(0, 2000), ...(err.code && { sqlState: err.code }) };
   }

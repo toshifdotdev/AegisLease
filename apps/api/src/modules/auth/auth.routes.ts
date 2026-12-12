@@ -1,8 +1,10 @@
 import { DisableTwoFactorSchema } from "@aegislease/shared";
 import { Router } from "express";
+import { z } from "zod";
 import { asyncHandler } from "../../utils/async-handler";
 import { deleteAccount, exportAccount } from "../orgs/lifecycle";
 import * as authController from "./auth.controller";
+import { completeSsoTwoFactor } from "./auth.service";
 import { getRequiredPrincipal, requireAuth, requireAuthOrServiceToken } from "./auth.middleware";
 
 export const authRouter = Router();
@@ -34,6 +36,15 @@ authRouter.delete("/auth/me", requireAuth, asyncHandler(async (req, res) => {
 authRouter.get("/auth/me", requireAuthOrServiceToken, asyncHandler(authController.handleGetCurrentUser));
 
 // ── Two-factor authentication ────────────────────────────────────────────────
+// No session yet: the ticket from an identity provider sign-in stands in for it.
+authRouter.post("/auth/2fa/sso", asyncHandler(async (req, res) => {
+  const input = z.object({
+    ticket: z.string().min(1).max(200),
+    totpCode: z.string().trim().regex(/^\d{6}$/).optional(),
+    recoveryCode: z.string().trim().min(1).max(64).optional(),
+  }).refine((v) => Boolean(v.totpCode) !== Boolean(v.recoveryCode), "Give an authenticator code or a recovery code").parse(req.body);
+  res.json(await completeSsoTwoFactor(input));
+}));
 authRouter.post(
   "/auth/2fa/enroll",
   requireAuth,

@@ -77,5 +77,9 @@ export async function targetClientConfig(raw: string, sandbox = false): Promise<
 }
 
 export async function targetClient(raw: string, sandbox = false) {
-  return new Client({ ...await targetClientConfig(raw, sandbox), connectionTimeoutMillis: 5000, statement_timeout: 10000 });
+  const client = new Client({ ...await targetClientConfig(raw, sandbox), connectionTimeoutMillis: 5000, statement_timeout: 10000 });
+  // A customer database that drops the connection fails the query in flight. pg also emits
+  // it as an 'error' event, which would crash the API with no listener.
+  client.on("error", () => undefined);
+  return client;
 }

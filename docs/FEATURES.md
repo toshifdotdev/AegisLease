@@ -79,7 +79,7 @@ _(branch `account-access-hardening`)_
 
 ## Public SQL Sandbox
 
-- **Zero-login demo leasing** — `POST /api/sandbox/lease` provisions real ephemeral roles on a public sandbox DB (service-level IP limiter, SQL-guarded queries, kill endpoint, public audit trail).
+- **Zero-login demo leasing** — `POST /api/sandbox/lease` provisions real ephemeral roles on a public sandbox DB (service-level IP limiter, read-only role grants, kill endpoint, public audit trail). Each query is one statement with a 5-second limit; the API reads at most 50 rows and 1 MB of its result. Only the visitor who started a lease can kill it, and the public trail shows visitors by pseudonym, not IP address.
 
 ## Production Hardening & Infrastructure
 
@@ -89,7 +89,7 @@ _(branch `account-access-hardening`, batch 2 — reliability, observability, ope
 - **Pagination on every list endpoint** — shared `?offset=&limit=` contract (max 200) with a `pagination { total, offset, limit, hasMore }` block next to the existing array key: org projects, environment secrets, project leases, webhooks, webhook deliveries, canaries, service tokens, org members, org invites, access requests, and audit entries (old clients keep working — no params still returns data).
 - **Production fail-fast config guard** — the API **refuses to boot** in `NODE_ENV=production` on the public development `AEGIS_MASTER_KEK` or `JWT_SECRET` defaults (`assertProductionSecretSafety`).
 - **Rate limiter fail mode** — `AEGIS_RATE_LIMIT_FAIL_MODE=open|closed`: the auth surface can fail **closed** (503 `RATE_LIMIT_UNAVAILABLE`) during a Redis outage instead of serving un-metered login attempts; burn/sandbox stay fail-open for availability.
-- **Prometheus `/metrics` endpoint** — zero-dependency exposition: `aegislease_http_requests_total{method,route,status}`, `aegislease_http_request_duration_ms` histogram (standard buckets), uptime + heap gauges; route labels are Express route templates (bounded cardinality), unmatched 404 paths collapse into `route="unmatched"`.
+- **Prometheus `/metrics` endpoint** — zero-dependency exposition: `aegislease_http_requests_total{method,route,status}`, `aegislease_http_request_duration_ms` histogram (standard buckets), uptime + heap gauges; route labels are Express route templates (bounded cardinality), unmatched 404 paths collapse into `route="unmatched"`. In production it needs `Authorization: Bearer $AEGIS_METRICS_TOKEN` and answers 404 without it.
 - **Structured JSON logging** — `utils/logger.ts`; unhandled errors log with the `x-request-id` correlation id (matching the response header), shutdown/bootstrap/limiter failures emit JSON lines instead of free-text console output.
 - **KEK break-glass & backup runbook** — `docs/RECOVERY.md`: offline KEK backup procedure (split knowledge), break-glass steps when a KEK version goes missing, rotation-with-archive guidance, Vault DB pg_dump/PITR backup + restore runbook with audit-chain verification, Redis persistence semantics, and a full-stack recovery checklist; production boot warns when `AEGIS_KEK_ARCHIVE` is unset.
 - **`aegislease burn` CLI command** — `npx aegislease burn --payload <text> | --file <path> [--ttl 15m|--label …]` (the landing page's advertised command): human-duration parsing (30s/15m/1h/24h or seconds), file payloads, anonymous or token-scoped creation, prints the shareable `/burn/<token>` URL + expiry. New `createBurnLink` in the CLI API client.

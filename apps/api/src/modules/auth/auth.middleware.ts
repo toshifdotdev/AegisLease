@@ -102,12 +102,15 @@ async function authenticate(
 
       const st = await prisma.serviceToken.findUnique({
         where: { tokenHash },
-        include: { createdBy: { select: { deactivatedAt: true, memberships: { select: { organizationId: true } } } } },
+        include: { createdBy: { select: { deactivatedAt: true, memberships: { select: { organizationId: true, role: true } } } } },
       });
+      // A token works only while its creator could still create it: a demoted
+      // admin's production token stops, rather than outliving their role.
+      const creatorRole = st?.createdBy.memberships.find((member) => member.organizationId === st.organizationId)?.role;
 
       if (!st || st.revokedAt !== null || st.expiresAt.getTime() <= Date.now() ||
-          st.createdBy.deactivatedAt !== null ||
-          !st.createdBy.memberships.some((member) => member.organizationId === st.organizationId)) {
+          st.createdBy.deactivatedAt !== null || !creatorRole ||
+          !hasMinimumOrgRole(creatorRole, st.environmentName === "prod" ? "ADMIN" : "DEVELOPER")) {
         throw new HttpError(
           401,
           "Invalid or expired CI/CD service token",
@@ -207,7 +210,8 @@ async function authenticate(
     }
     // A signed-out session stops working now, not when its access token expires.
     // Rotation also marks the old session revoked, and its token stays valid until expiry.
-    if (payload.sid && (!session || session.userId !== payload.sub || (session.revokedAt && session.revokedReason !== "rotation"))) {
+    // Every issuer binds the token to a session, so a token without one can't be signed out.
+    if (!payload.sid || !session || session.userId !== payload.sub || (session.revokedAt && session.revokedReason !== "rotation")) {
       throw new HttpError(401, "This session has been signed out", "SESSION_REVOKED");
     }
     req.principal = {

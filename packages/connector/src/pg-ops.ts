@@ -56,6 +56,9 @@ export function buildLeasedPostgresUrl(baseUrl: string, roleName: string, passwo
 
 async function withClient<T>(connect: ClientSource, fn: (client: Client) => Promise<T>, lock = false): Promise<T> {
   const client = await connect();
+  // A dropped connection (failover, a DBA ending the session) already fails the query
+  // in flight. pg also emits it as an 'error' event, which would crash the process unheard.
+  client.on("error", () => undefined);
   await client.connect();
   try {
     if (lock) await client.query("SELECT pg_advisory_lock($1);", [DDL_ADVISORY_LOCK_KEY]);
@@ -442,10 +445,42 @@ export function toCell(value: unknown): unknown {
   return value;
 }
 
+// Cells are cut to MAX_CELL_CHARS after they arrive, so the bytes read are capped as they arrive.
+const MAX_FETCH_BYTES = 8 * 1024 * 1024;
+
+/** A result larger than the reader holds. Reported as a refusal with this code. */
+export class ResultTooLargeError extends Error {
+  readonly code = "RESULT_TOO_LARGE";
+  constructor() { super("The result is too large. Select fewer or narrower columns, or fewer rows."); }
+}
+
+/** Runs `query`, cutting the connection if the server sends more than `maxBytes`. */
+async function withByteBudget<T>(client: Client, maxBytes: number, query: () => Promise<T>): Promise<T> {
+  const socket = client.connection.stream;
+  let received = 0;
+  let exceeded = false;
+  const onData = (chunk: Buffer) => {
+    received += chunk.length;
+    if (received > maxBytes && !exceeded) {
+      exceeded = true;
+      socket.destroy();
+    }
+  };
+  socket.on("data", onData);
+  try {
+    return await query();
+  } catch (err) {
+    throw exceeded ? new ResultTooLargeError() : err;
+  } finally {
+    socket.off("data", onData);
+  }
+}
+
 /**
  * Reads at most `maxRows + 1` rows of one statement inside a read-only transaction.
  * `connect` must log in as the lease, never as the admin role. A named statement
- * forces the extended protocol, which refuses multiple commands.
+ * forces the extended protocol, which refuses multiple commands. One huge value
+ * (`SELECT repeat('x', 500000000)`) can't fill memory: the read stops at MAX_FETCH_BYTES.
  */
 export async function runReadOnlyCursor(connect: ClientSource, sql: string, maxRows: number) {
   return withClient(connect, async (client) => {
@@ -454,7 +489,8 @@ export async function runReadOnlyCursor(connect: ClientSource, sql: string, maxR
       name: `aegis_q_${crypto.randomBytes(4).toString("hex")}`,
       text: `DECLARE aegis_query NO SCROLL CURSOR FOR\n${sql}\n`,
     });
-    const fetched = await client.query({ text: `FETCH FORWARD ${maxRows + 1} FROM aegis_query`, rowMode: "array" });
+    const fetched = await withByteBudget(client, MAX_FETCH_BYTES, () =>
+      client.query({ text: `FETCH FORWARD ${maxRows + 1} FROM aegis_query`, rowMode: "array" }));
     await client.query("ROLLBACK");
     return {
       columns: fetched.fields.map((f) => f.name),

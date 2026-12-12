@@ -56,6 +56,10 @@ export function identity(issuedTo: string): { kind: IdentityKind; name: string }
   return { kind: "other", name: issuedTo };
 }
 
+/** A lease from an approved access request ends when the approval does; only admins can extend it. */
+export const canExtendLease = (l: Pick<LeaseRecord, "issuedTo">, canManage: boolean) =>
+  canManage || !l.issuedTo.startsWith("jit:");
+
 export const initials = (s: string) =>
   s.split(/[@.\s_-]+/).filter(Boolean).slice(0, 2).map((p) => p[0]!.toUpperCase()).join("") || "?";
 

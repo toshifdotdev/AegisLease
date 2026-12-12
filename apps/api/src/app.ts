@@ -66,11 +66,12 @@ export function createApp() {
   const app = express();
 
   app.disable("x-powered-by");
-  if (
-    process.env.NODE_ENV === "production" ||
-    process.env.TRUST_PROXY === "1"
-  ) {
-    app.set("trust proxy", 1);
+  // Reverse proxies in front of the API: 1 behind a load balancer, 2 behind CloudFront and
+  // a load balancer. The client IP keys rate limits, so too few hops puts every visitor
+  // behind the CDN's address, and too many trusts a forged X-Forwarded-For.
+  const proxyHops = Number.parseInt(process.env.TRUST_PROXY ?? (process.env.NODE_ENV === "production" ? "1" : "0"), 10);
+  if (proxyHops > 0) {
+    app.set("trust proxy", proxyHops);
   }
   app.use(attachRequestId);
   app.use(securityHeaders);
@@ -102,6 +103,7 @@ export function createApp() {
   app.use("/api/auth/forgot-password", authRateLimiter);
   // Re-authentication checks a password or 2FA code before destructive actions.
   app.post("/api/auth/2fa/disable", authRateLimiter);
+  app.post("/api/auth/2fa/sso", authRateLimiter);
   app.delete("/api/auth/me", authRateLimiter);
   app.delete("/api/orgs/:orgId", authRateLimiter);
   app.use("/api/sandbox", sandboxRateLimiter);

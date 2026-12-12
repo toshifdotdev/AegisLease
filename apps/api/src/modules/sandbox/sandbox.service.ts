@@ -1,5 +1,6 @@
 import { issueTrackedPostgresLease } from "../leases/tracked-postgres";
-import { Client, DatabaseError } from "pg";
+import crypto from "node:crypto";
+import { Client, DatabaseError, Query } from "pg";
 import type {
   ExecuteSandboxQueryInput,
   IssueSandboxLeaseInput,
@@ -27,6 +28,75 @@ import {
 const SANDBOX_ORG_SLUG = "public-recruiter-sandbox";
 const SANDBOX_PROJECT_NAME = "live-sql-sandbox";
 const SANDBOX_DB_TARGET_NAME = "demo-commerce-pg";
+// The public demo's audit chain is shown to anyone, so it is checked over a recent
+// window, and visitors appear under a pseudonym rather than their IP address.
+const SANDBOX_AUDIT_WINDOW = 200;
+const SANDBOX_AUDIT_RETENTION_DAYS = 7;
+const visitorActor = (ip: string) =>
+  `sandbox-visitor:${crypto.createHash("sha256").update(`${env.JWT_SECRET}:${ip}`).digest("hex").slice(0, 12)}`;
+
+// Anyone can run SQL here without signing in. Without bounds, `SELECT repeat('x', 500000000)`
+// or a hundred-million-row series would be buffered whole in the API's memory, and
+// `SELECT pg_sleep(3600)` would hold a connection for an hour.
+const SANDBOX_STATEMENT_TIMEOUT_MS = 5_000;
+const SANDBOX_MAX_ROWS = 50;
+const SANDBOX_MAX_RESULT_BYTES = 1024 * 1024;
+
+class SandboxLimitError extends Error {
+  constructor(message: string, readonly code: string) {
+    super(message);
+  }
+}
+
+type SandboxStatementResult = { command: string; rowCount: number; fields: string[]; rows: Record<string, unknown>[] };
+
+/**
+ * Runs one visitor statement and reads at most the first rows and bytes of its result.
+ * The extended protocol accepts a single statement, so `SET statement_timeout = 0; ...`
+ * can't lift the time limit the connection started with.
+ */
+function runSandboxStatement(client: Client, sql: string): Promise<SandboxStatementResult> {
+  return new Promise((resolve, reject) => {
+    const socket = client.connection.stream;
+    let limit: SandboxLimitError | null = null;
+    const stop = (err: SandboxLimitError) => {
+      limit ??= err;
+      socket.destroy();
+    };
+    let received = 0;
+    const onData = (chunk: Buffer) => {
+      received += chunk.length;
+      if (received > SANDBOX_MAX_RESULT_BYTES) {
+        stop(new SandboxLimitError("The result is larger than the sandbox returns. Add a LIMIT or select fewer columns.", "RESULT_TOO_LARGE"));
+      }
+    };
+    socket.on("data", onData);
+    // Backstop for a stalled network; the database's own statement_timeout normally ends it first.
+    const timer = setTimeout(() => stop(new SandboxLimitError("The query took too long.", "TIMEOUT")), SANDBOX_STATEMENT_TIMEOUT_MS + 2_000);
+    const finish = () => {
+      clearTimeout(timer);
+      socket.off("data", onData);
+    };
+
+    const rows: Record<string, unknown>[] = [];
+    const config = { text: sql, queryMode: "extended" };
+    // A row listener and no callback: pg hands over each row without keeping the rest.
+    const query = new Query<Record<string, unknown>>(config);
+    query.on("row", (row) => {
+      if (rows.length < SANDBOX_MAX_ROWS) rows.push(row);
+    });
+    query.on("error", (err) => {
+      finish();
+      reject(limit ?? err);
+    });
+    query.on("end", (result) => {
+      finish();
+      const last = (Array.isArray(result) ? result[result.length - 1] : result) as typeof result;
+      resolve({ command: last.command, rowCount: last.rowCount ?? 0, fields: last.fields.map((f) => f.name), rows });
+    });
+    client.query(query);
+  });
+}
 
 let sandboxInitPromise: Promise<{
   organizationId: string;
@@ -41,6 +111,7 @@ async function bootstrapSandboxResources() {
     connectionString: env.SANDBOX_TARGET_DATABASE_URL,
     connectionTimeoutMillis: 5000,
   });
+  adminClient.on("error", () => undefined);
   await adminClient.connect();
   try {
     await adminClient.query(`
@@ -97,8 +168,12 @@ async function bootstrapSandboxResources() {
         name: "Public Live SQL Sandbox",
         slug: SANDBOX_ORG_SLUG,
         planTier: "CITADEL",
+        auditRetentionDays: SANDBOX_AUDIT_RETENTION_DAYS,
       },
     });
+  } else if (org.auditRetentionDays !== SANDBOX_AUDIT_RETENTION_DAYS) {
+    // Every visitor query adds an entry; keep the public chain from growing without bound.
+    org = await prisma.organization.update({ where: { id: org.id }, data: { auditRetentionDays: SANDBOX_AUDIT_RETENTION_DAYS } });
   }
 
   let project = await prisma.project.findUnique({
@@ -201,7 +276,7 @@ export async function issuePublicSandboxLease(
   const ttlSeconds = Math.min(Math.max(input.ttlSeconds, 10), 120);
   const expiresAt = new Date(Date.now() + ttlSeconds * 1000);
 
-  const actor = `sandbox-visitor:${visitorIp}`;
+  const actor = visitorActor(visitorIp);
   const { lease, creds, provisioned } = await issueTrackedPostgresLease({
     organizationId: ctx.organizationId, projectId: ctx.projectId, environmentId: ctx.environmentId,
     databaseTargetId: ctx.databaseTargetId, scope: "READ_ONLY", issuedTo: actor, ttlSeconds, expiresAt,
@@ -234,6 +309,8 @@ export async function executePublicSandboxQuery(
   const lease = await prisma.lease.findFirst({
     where: {
       id: input.leaseId,
+      // The audit entry names this lease, so the login must be the lease's own.
+      pgRoleName: input.username,
       projectId: ctx.projectId,
       environmentId: ctx.environmentId,
       databaseTargetId: ctx.databaseTargetId,
@@ -282,11 +359,14 @@ export async function executePublicSandboxQuery(
   const client = new Client({
     connectionString: targetUrl,
     connectionTimeoutMillis: 3000,
+    statement_timeout: SANDBOX_STATEMENT_TIMEOUT_MS,
   });
+  // A dropped connection is reported through the query; without a listener it would crash the process.
+  client.on("error", () => undefined);
 
   try {
     await client.connect();
-    const res = await client.query(input.sql);
+    const res = await runSandboxStatement(client, input.sql);
     const durationMs = Date.now() - startedAt;
 
     await recordAuditEvent({
@@ -298,7 +378,7 @@ export async function executePublicSandboxQuery(
       metadata: {
         allowed: true,
         command: res.command,
-        rowCount: res.rowCount ?? 0,
+        rowCount: res.rowCount,
         sqlPreview: input.sql.slice(0, 120),
         durationMs,
       },
@@ -307,14 +387,14 @@ export async function executePublicSandboxQuery(
     return {
       allowed: true,
       command: res.command,
-      rowCount: res.rowCount ?? 0,
-      fields: res.fields.map((f) => f.name),
-      rows: res.rows.slice(0, 50),
+      rowCount: res.rowCount,
+      fields: res.fields,
+      rows: res.rows,
       durationMs,
     };
   } catch (err) {
     const durationMs = Date.now() - startedAt;
-    const pgCode = err instanceof DatabaseError ? err.code ?? "PG_ERR" : "CONN_FAILED";
+    const pgCode = err instanceof DatabaseError ? err.code ?? "PG_ERR" : err instanceof SandboxLimitError ? err.code : "CONN_FAILED";
     const message = (err as Error).message;
 
     await recordAuditEvent({
@@ -347,10 +427,12 @@ export async function killPublicSandboxLease(leaseId: string, visitorIp: string)
   await enforceSandboxIpRateLimit(visitorIp);
   const ctx = await ensureSandboxInitialized();
 
+  // Only the visitor who started a lease can end it early; the audit feed shows lease ids to everyone.
   const lease = await prisma.lease.findFirst({
     where: {
       id: leaseId,
       projectId: ctx.projectId,
+      issuedTo: visitorActor(visitorIp),
     },
   });
   if (!lease) {
@@ -360,7 +442,7 @@ export async function killPublicSandboxLease(leaseId: string, visitorIp: string)
   return reapOrRevokeLease(
     lease.id,
     "REVOKED",
-    `sandbox-visitor:${visitorIp}`,
+    visitorActor(visitorIp),
     "sandbox_emergency_kill_switch"
   );
 }
@@ -368,12 +450,19 @@ export async function killPublicSandboxLease(leaseId: string, visitorIp: string)
 export async function getPublicSandboxAuditTrail() {
   const ctx = await ensureSandboxInitialized();
 
-  const allLogs = await prisma.auditLog.findMany({
-    where: { organizationId: ctx.organizationId },
-    orderBy: { sequence: "asc" },
-  });
+  // An unauthenticated endpoint can't re-hash an ever-growing log on every request.
+  // Check the newest window: each entry must hash correctly and link to the one before it.
+  const [windowDesc, total] = await Promise.all([
+    prisma.auditLog.findMany({
+      where: { organizationId: ctx.organizationId },
+      orderBy: { sequence: "desc" },
+      take: SANDBOX_AUDIT_WINDOW,
+    }),
+    prisma.auditLog.count({ where: { organizationId: ctx.organizationId } }),
+  ]);
+  const allLogs = windowDesc.reverse();
 
-  let expectedPrevHash = GENESIS_AUDIT_HASH;
+  let expectedPrevHash = allLogs[0]?.prevHash ?? GENESIS_AUDIT_HASH;
   let chainValid = true;
 
   for (const row of allLogs) {
@@ -402,8 +491,13 @@ export async function getPublicSandboxAuditTrail() {
     chainIntegrity: {
       valid: chainValid,
       totalVerifiedEntries: allLogs.length,
+      totalEntries: total,
       headHash: expectedPrevHash,
     },
-    recentEntries: allLogs.slice(-20).reverse(),
+    // Older entries recorded the visitor's IP address as the actor; never show it.
+    recentEntries: allLogs.slice(-20).reverse().map((row) => ({
+      ...row,
+      actor: row.actor.startsWith("sandbox-visitor:") && /\d+\.\d+|:.*:/.test(row.actor.slice(16)) ? "sandbox-visitor" : row.actor,
+    })),
   };
 }
