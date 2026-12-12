@@ -354,7 +354,7 @@ export async function issueScopedProxyLease(
 
   const normalizedBaseUrl = proxyBase(input.upstreamBaseUrl).href.replace(/\/+$/, "");
   requireProxyCredentialHeader(input.headerName);
-  requireApprovedHttpDestination(normalizedBaseUrl, { kind: "proxy", projectId: project.id, environment: environment.name });
+  await requireApprovedHttpDestination(normalizedBaseUrl, { kind: "proxy", projectId: project.id, environment: environment.name });
   const normalizedMethods = Array.from(
     new Set(input.allowedMethods.map((m) => m.toUpperCase()))
   );
@@ -740,7 +740,7 @@ export async function consumeAndForwardScopedProxy(params: {
       environment: secret.environment.name,
     };
     requireProxyCredentialHeader(headerName);
-    requireApprovedHttpDestination(targetUrl, destination);
+    await requireApprovedHttpDestination(targetUrl, destination);
 
     const secretVersion = await prisma.secretVersion.findUnique({
       where: {

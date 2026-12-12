@@ -45,7 +45,7 @@ export async function createProjectWebhook(
 
   const { organization } = await assertOrgRole(principal, project.organizationId, "ADMIN");
   assertWebhooksIncluded(organization);
-  requireApprovedHttpDestination(input.url, { kind: "webhook", projectId: project.id });
+  await requireApprovedHttpDestination(input.url, { kind: "webhook", projectId: project.id });
 
   const rawSigningSecret = `whsec_${crypto.randomBytes(24).toString("hex")}`;
   const orgKek = await getOrgKek(project.organizationId);
@@ -370,7 +370,7 @@ export async function performWebhookDelivery(
 
   try {
     const destination = { kind: "webhook" as const, projectId: hook.projectId };
-    requireApprovedHttpDestination(hook.url, destination);
+    await requireApprovedHttpDestination(hook.url, destination);
     const signingSecret = decryptSecret(
       {
         ciphertext: hook.ciphertext,
