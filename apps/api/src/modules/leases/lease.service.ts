@@ -6,6 +6,7 @@ import { assertDatabaseTargetEnvironment, findDatabaseTargetForEnvironment, lock
 import { lockWorkspacePlan } from "../billing/plan-lock";
 import {
   PLAN_QUOTAS,
+  hasMinimumOrgRole,
   type EnvironmentName,
   type CreateLeaseInput,
   type CreateProjectInput,
@@ -550,6 +551,14 @@ export async function renewActiveLease(
   const identity = await prisma.lease.findUnique({ where: { id: leaseId }, include: { environment: true, databaseTarget: true } });
   if (!identity) throw new HttpError(404, "Lease not found", "NOT_FOUND");
   await authorizeLeaseControl(principal, identity);
+  // A reviewer approved this lease for a set time. Letting the requester extend it
+  // would turn a 5-minute approval into open-ended access, so only admins can.
+  if (await prisma.accessRequest.findFirst({ where: { issuedLeaseId: leaseId }, select: { id: true } })) {
+    const { membership } = await assertOrgRole(principal, identity.organizationId, "READER");
+    if (!hasMinimumOrgRole(membership.role, "ADMIN")) {
+      throw new HttpError(403, "This lease came from an access request, so it ends when the approval does. Ask for more time with a new request.", "APPROVED_LEASE_NOT_RENEWABLE");
+    }
+  }
   const target = identity.databaseTarget;
 
   const result = await prisma.$transaction(async (tx) => {
@@ -974,9 +983,9 @@ function leaseVerification(lease: Lease) {
 
 /** The signed receipt for one lease, as the downloadable document. */
 export async function getLeaseRevocationReceipt(principal: AuthenticatedPrincipal, leaseId: string) {
-  const lease = await prisma.lease.findUnique({ where: { id: leaseId }, include: { receipt: true } });
+  const lease = await prisma.lease.findUnique({ where: { id: leaseId }, include: { receipt: true, environment: { select: { name: true } } } });
   if (!lease) throw new HttpError(404, "Lease not found", "NOT_FOUND");
-  assertServiceTokenScope(principal, lease.projectId);
+  assertServiceTokenScope(principal, lease.projectId, lease.environment.name);
   await assertOrgRole(principal, lease.organizationId, "READER");
   if (!lease.receipt) {
     const pending = lease.status === "REVOKING" || lease.status === "EXPIRING";
@@ -1004,7 +1013,8 @@ export async function checkRevocationReceipt(principal: AuthenticatedPrincipal, 
   let onRecord: boolean | null = null;
   if (result.receiptId) {
     const row = await prisma.revocationReceipt.findUnique({ where: { id: result.receiptId }, select: { organizationId: true, bodySha256: true } });
-    const member = row && await prisma.orgMember.findFirst({ where: { organizationId: row.organizationId, userId: principal.userId }, select: { id: true } });
+    // The same check as reading the receipt, so a token scoped to one workspace learns nothing about another.
+    const member = row && await assertOrgRole(principal, row.organizationId, "READER").then(() => true, () => false);
     const doc = document as { receipt?: unknown };
     onRecord = row && member ? row.bodySha256 === receiptSha256(doc.receipt) : null;
   }

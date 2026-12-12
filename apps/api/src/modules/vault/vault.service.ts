@@ -1198,8 +1198,10 @@ export async function rotateOrganizationMasterKek(
   organizationId: string,
   input: RotateMasterKekInput
 ) {
-  if (principal.authType === "SERVICE_TOKEN") {
-    throw new HttpError(403, "Service tokens cannot rotate Master KEKs", "FORBIDDEN");
+  // Key rotation, possibly to a caller-chosen key, is an owner action in a browser
+  // session, never something a leaked CLI or CI token can trigger.
+  if (principal.authType !== "JWT") {
+    throw new HttpError(403, "Rotate the workspace key from the console", "FORBIDDEN");
   }
 
   const { organization } = await assertOrgRole(principal, organizationId, "OWNER");

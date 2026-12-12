@@ -72,6 +72,12 @@ async function refreshSessionOnce(currentRefreshToken: string): Promise<StoredSe
       });
 
       if (!refreshRes.ok) {
+        // Another tab may have rotated the same token a moment earlier. Use its tokens
+        // rather than signing every tab out.
+        const rotatedElsewhere = getStoredSession();
+        if (rotatedElsewhere && rotatedElsewhere.refreshToken !== currentRefreshToken) {
+          return rotatedElsewhere;
+        }
         clearStoredSession();
         return null;
       }

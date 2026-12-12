@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { PLAN_QUOTAS, PlanTierSchema, type AuditAction, type PlanTier, type CreateProjectWebhookInput, type UpdateProjectWebhookInput } from "@aegislease/shared";
+import { PLAN_QUOTAS, PlanTierSchema, hasMinimumOrgRole, type AuditAction, type PlanTier, type CreateProjectWebhookInput, type UpdateProjectWebhookInput } from "@aegislease/shared";
 import { prisma } from "../../config/prisma";
 import { HttpError } from "../../utils/http-error";
 import { requireApprovedHttpDestination, requestApprovedHttpDestination } from "../../utils/http-egress";
@@ -104,7 +104,9 @@ export async function listProjectWebhooks(
   if (!project) {
     throw new HttpError(404, "Project not found", "NOT_FOUND");
   }
-  await assertOrgRole(principal, project.organizationId, "READER");
+  const { membership } = await assertOrgRole(principal, project.organizationId, "READER");
+  // Slack and Teams put a secret in the URL path, so only admins see more than the host.
+  const fullUrls = hasMinimumOrgRole(membership.role, "ADMIN");
 
   const { offset, limit } = pagination ?? { offset: 0, limit: 50 };
   const [webhooks, total] = await Promise.all([
@@ -118,7 +120,10 @@ export async function listProjectWebhooks(
     prisma.projectWebhook.count({ where: { projectId } }),
   ]);
 
-  return { webhooks, pagination: buildPagination(total, offset, limit) };
+  return {
+    webhooks: fullUrls ? webhooks : webhooks.map((w) => ({ ...w, url: `${new URL(w.url).origin}/…` })),
+    pagination: buildPagination(total, offset, limit),
+  };
 }
 
 export async function listWebhookDeliveries(
@@ -132,7 +137,8 @@ export async function listWebhookDeliveries(
   if (!project) {
     throw new HttpError(404, "Project not found", "NOT_FOUND");
   }
-  await assertOrgRole(principal, project.organizationId, "READER");
+  // Delivery bodies hold event details, including review links and receipts.
+  await assertOrgRole(principal, project.organizationId, "ADMIN");
 
   const webhook = await prisma.projectWebhook.findFirst({
     where: { id: webhookId, projectId },

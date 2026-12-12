@@ -102,6 +102,7 @@ export function createApp() {
   app.use("/api/auth/forgot-password", authRateLimiter);
   // Re-authentication checks a password or 2FA code before destructive actions.
   app.post("/api/auth/2fa/disable", authRateLimiter);
+  app.post("/api/auth/2fa/sso", authRateLimiter);
   app.delete("/api/auth/me", authRateLimiter);
   app.delete("/api/orgs/:orgId", authRateLimiter);
   app.use("/api/sandbox", sandboxRateLimiter);

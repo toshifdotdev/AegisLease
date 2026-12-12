@@ -3,6 +3,7 @@ import { ConfigureSamlSchema } from "@aegislease/shared";
 import { z } from "zod";
 import { env } from "../../config/env";
 import { getRequiredPrincipal } from "../auth/auth.middleware";
+import { signInFragment } from "../auth/oidc.service";
 import * as samlService from "./saml.service";
 import * as scimService from "../scim/scim.service";
 
@@ -62,12 +63,7 @@ export async function handleConsumeSamlResponse(req: Request, res: Response) {
     organizationId: orgId,
     samlResponseBase64: SAMLResponse,
   });
-  res.redirect(
-    302,
-    `${env.APP_BASE_URL}/oidc-complete#access_token=${encodeURIComponent(
-      result.accessToken
-    )}&refresh_token=${encodeURIComponent(result.refreshToken)}`
-  );
+  res.redirect(302, `${env.APP_BASE_URL}/oidc-complete#${signInFragment(result)}`);
 }
 
 export async function handleCreateScimToken(req: Request, res: Response) {

@@ -385,7 +385,9 @@ export async function updateAuditRetentionPolicy(
   organizationId: string,
   input: UpdateAuditRetentionPolicyInput
 ) {
-  const { organization } = await assertOrgRole(principal, organizationId, "ADMIN");
+  // Shortening retention deletes history, including the record of whoever shortened it.
+  if (principal.authType !== "JWT") throw new HttpError(403, "Change audit retention from the console", "FORBIDDEN");
+  const { organization } = await assertOrgRole(principal, organizationId, "OWNER");
   // A longer period than the plan allows can't be chosen. A period saved on a
   // higher plan is kept after a downgrade, so nothing is pruned by a plan change.
   const { maxAuditRetentionDays } = PLAN_QUOTAS[organization.planTier];

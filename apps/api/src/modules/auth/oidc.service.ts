@@ -6,9 +6,29 @@ import { HttpError } from "../../utils/http-error";
 import { recordAuditEvent } from "../audit/audit.service";
 import {
   hashPassword,
+  sha256Hex,
   signAccessToken,
   generateRefreshToken,
 } from "./crypto-auth";
+
+const TWO_FACTOR_TICKET_PREFIX = "aegis:sso-2fa:";
+const TWO_FACTOR_TICKET_TTL_SECONDS = 300;
+
+/** What Google, GitHub, Microsoft, OIDC and SAML sign-in hand back to the browser. */
+export type ExternalSignIn = { accessToken: string; refreshToken: string } | { twoFactorTicket: string };
+
+/** The callback fragment for /oidc-complete: a session, or a ticket to finish with a second factor. */
+export function signInFragment(result: ExternalSignIn) {
+  return "twoFactorTicket" in result
+    ? `two_factor=${encodeURIComponent(result.twoFactorTicket)}`
+    : `access_token=${encodeURIComponent(result.accessToken)}&refresh_token=${encodeURIComponent(result.refreshToken)}`;
+}
+
+/** Reads (and on success removes) a second-factor ticket. Returns the user it belongs to. */
+export async function takeTwoFactorTicket(ticket: string, consume: boolean): Promise<string | null> {
+  const key = `${TWO_FACTOR_TICKET_PREFIX}${sha256Hex(ticket)}`;
+  return consume ? redis.getdel(key) : redis.get(key);
+}
 
 /**
  * OIDC SSO — authorization-code flow with PKCE against any standard provider
@@ -184,11 +204,26 @@ async function fetchProfile(accessToken: string): Promise<OidcProfile> {
   };
 }
 
-export async function issueSessionTokens(user: {
-  id: string;
-  email: string;
-  name: string;
-}): Promise<{ accessToken: string; refreshToken: string }> {
+/**
+ * An identity provider proves who someone is, but an account with two-factor
+ * authentication still needs its second factor: otherwise anyone holding the
+ * linked Google or GitHub account would skip it.
+ */
+export async function issueSessionTokens(user: { id: string; email: string; name: string }): Promise<ExternalSignIn> {
+  const row = await prisma.user.findUnique({ where: { id: user.id }, select: { twoFactorEnabled: true, deactivatedAt: true } });
+  if (!row || row.deactivatedAt) {
+    throw new HttpError(403, "This account has been deactivated by your organization. Contact your administrator.", "ACCOUNT_DEACTIVATED");
+  }
+  if (row.twoFactorEnabled) {
+    const ticket = `agl_2fa_${crypto.randomBytes(24).toString("hex")}`;
+    await redis.set(`${TWO_FACTOR_TICKET_PREFIX}${sha256Hex(ticket)}`, user.id, "EX", TWO_FACTOR_TICKET_TTL_SECONDS);
+    return { twoFactorTicket: ticket };
+  }
+  return createExternalSession(user);
+}
+
+/** Opens a session for a person whose identity (and second factor, if any) has been checked. */
+export async function createExternalSession(user: { id: string; email: string; name: string }) {
   const refresh = generateRefreshToken();
   const session = await prisma.refreshSession.create({
     data: {
@@ -269,12 +304,7 @@ export async function linkOrCreateUser(
 export async function handleOidcCallback(
   code: string,
   state: string
-): Promise<{
-  accessToken: string;
-  refreshToken: string;
-  user: { id: string; email: string; name: string };
-  isNewUser: boolean;
-}> {
+): Promise<ExternalSignIn & { user: { id: string; email: string; name: string }; isNewUser: boolean }> {
   if (!isOidcConfigured()) {
     throw new HttpError(503, "OIDC SSO is not configured", "OIDC_NOT_CONFIGURED");
   }

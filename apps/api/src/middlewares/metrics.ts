@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import type { NextFunction, Request, RequestHandler, Response } from "express";
 
 /**
@@ -100,8 +101,21 @@ export function renderPrometheusMetrics(): string {
   return `${lines.join("\n")}\n`;
 }
 
-/** GET /metrics — Prometheus scrape endpoint (protect via network policy / reverse proxy ACLs). */
-export const metricsEndpoint: RequestHandler = (_req, res) => {
+/**
+ * GET /metrics — Prometheus scrape endpoint. Behind a public load balancer it would
+ * show anyone the API's traffic, so production requires `AEGIS_METRICS_TOKEN` as a
+ * bearer token and answers 404 when none is configured.
+ */
+export const metricsEndpoint: RequestHandler = (req, res) => {
+  const token = process.env.AEGIS_METRICS_TOKEN;
+  const presented = req.headers.authorization?.replace(/^Bearer\s+/i, "") ?? "";
+  const allowed = token
+    ? presented.length === token.length && crypto.timingSafeEqual(Buffer.from(presented), Buffer.from(token))
+    : process.env.NODE_ENV !== "production";
+  if (!allowed) {
+    res.status(404).json({ error: "NOT_FOUND", message: "Not found" });
+    return;
+  }
   res.setHeader("Content-Type", "text/plain; version=0.0.4; charset=utf-8");
   res.send(renderPrometheusMetrics());
 };
