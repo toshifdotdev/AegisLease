@@ -247,8 +247,12 @@ describe("Dodo Payments SaaS Billing & Signed Webhook Reconciliation", () => {
   });
 
   it("reconciles a mocked checkout through renewal, dunning, downgrade and cancellation", async () => {
-    const org = (await request(app).post("/api/orgs").set("Authorization", `Bearer ${accessToken}`)
-      .send({ name: "Synthetic Billing Lifecycle" }).expect(201)).body;
+    const createWorkspace = () => request(app).post("/api/orgs").set("Authorization", `Bearer ${accessToken}`)
+      .send({ name: "Synthetic Billing Lifecycle" });
+    // The owner already has a free workspace, so a second free one would double the free limits.
+    expect((await createWorkspace().expect(403)).body.error).toBe("PLAN_QUOTA_EXCEEDED");
+    await prisma.organization.update({ where: { id: orgId }, data: { planTier: "WARD" } });
+    const org = (await createWorkspace().expect(201)).body;
     vi.stubEnv("DODO_PAYMENTS_API_KEY", "synthetic-fixture-only");
     vi.stubEnv("DODO_PAYMENTS_ENVIRONMENT", "test_mode");
     vi.stubEnv("DODO_PRODUCT_WARD_MONTHLY", "pdt_ward_monthly_fixture");

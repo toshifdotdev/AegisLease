@@ -16,6 +16,7 @@ import {
   type ResetPasswordInput,
   type SecretEnvelope,
   type UpdateOrgMemberRoleInput,
+  FREE_WORKSPACES_PER_OWNER,
 } from "@aegislease/shared";
 import { prisma } from "../../config/prisma";
 import { markApiTokenRevokedInRedis, redis } from "../../config/redis";
@@ -469,6 +470,23 @@ export async function createOrganization(
   }
 
   return prisma.$transaction(async (tx) => {
+    // Plans are per workspace, so the free plan's limits would multiply with
+    // every new free workspace. Each person owns at most one; the user row lock
+    // stops two simultaneous requests from both passing the count.
+    await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${principal.userId} FOR UPDATE`;
+    const free = await tx.orgMember.findMany({
+      where: { userId: principal.userId, role: "OWNER", organization: { planTier: "SPARK" } },
+      select: { organization: { select: { name: true } } },
+      take: FREE_WORKSPACES_PER_OWNER,
+    });
+    if (free.length >= FREE_WORKSPACES_PER_OWNER) {
+      throw new HttpError(
+        403,
+        `You already own a free workspace (${free[0]!.organization.name}). Upgrade it to a paid plan, or delete it, to create another.`,
+        "PLAN_QUOTA_EXCEEDED"
+      );
+    }
+
     const org = await tx.organization.create({
       data: {
         name: input.name,

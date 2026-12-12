@@ -27,7 +27,7 @@ _(branch `account-access-hardening`)_
 ## Core Vault
 
 - Two-layer **AES-256-GCM envelope encryption** — unique 256-bit DEK per secret version, wrapped by a versioned Master KEK (`crypto/envelope.ts`).
-- **Zero-re-encryption KEK rotation** — `POST /api/orgs/:orgId/rotate-kek` re-wraps DEKs only (secrets, DB target URLs, personal overrides, webhook signing secrets) without decrypting a single secret value; SHIELD tier+.
+- **Zero-re-encryption KEK rotation** — `POST /api/orgs/:orgId/rotate-kek` re-wraps DEKs only (secrets, DB target URLs, personal overrides, webhook signing secrets) without decrypting a single secret value; Shield plan and above (see [PLANS.md](PLANS.md)).
 - **Versioned secrets** with rollback (`POST /api/secrets/:id/rollback`), metadata-only listing (no plaintext for READER), plaintext reveal for DEVELOPER+/ADMIN+ on prod.
 - **`.env` bulk import / export** — `parseDotenvContent` (comments, quotes, escaped values, inline comments) and `${VAR}` interpolation with cycle detection (`400 CIRCULAR_SECRET_REFERENCE`).
 - **Cross-environment drift matrix** — `GET /api/projects/:projectId/secrets/compare` (metadata-only, READER-safe).
@@ -195,6 +195,9 @@ _(branch `agentic-vault`)_
 
 - **Dodo Payments Merchant-of-Record Billing (`apps/api/src/modules/billing/`)** — server-mapped subscription checkout sessions (`POST /api/orgs/:orgId/billing/checkout` for `WARD`, `SHIELD`, `CITADEL` across `monthly` and `annual`), 24-hour hosted Customer Portal sessions (`POST /api/orgs/:orgId/billing/portal`), live quota & usage telemetry (`GET /api/orgs/:orgId/billing`), and raw-body Standard Webhooks verification (`POST /api/webhooks/dodo` via `client.webhooks.unwrap` mounted prior to `express.json()`). Webhook deliveries are atomically deduplicated in PostgreSQL (`BillingWebhookEvent`) inside the same transaction that updates `Organization.planTier`/`subscriptionStatus` and appends `BILLING_SUBSCRIPTION_UPDATED` to the `SHA-256` hash-chained audit ledger.
 - **Monochrome Noir Web Experience & 11-Module Security Console (`apps/web/`)** — custom GPU GLSL volumetric light-curtain fragment shader (`NoirBeamCanvas` with 2D fallback), split-pane authentication supporting RFC 6238 TOTP / recovery codes / OIDC PKCE / SAML 2.0 / HIBP-screened password reset / email verification, Honey-Burn link generator, `⌘K` command bar, and dedicated console views for Secrets Explorer, Cross-Env Drift Matrix, Dynamic PostgreSQL Leases + Verified Target Rotation, AI Spend-Capped Proxy + Agent Registry + MCP config, JIT Break-Glass, Canary Honey-Secrets, Signed Webhooks + Delivery Retry Logs, Live SSE Audit + JSONL/CEF SIEM export, Team RBAC + Invites + PATs + CI/CD Service Tokens, SAML/SCIM/2FA/Sessions, and Workspace Billing.
+
+- **Plan entitlements across every feature** _(branch `feat/plan-entitlements`)_ — `PLAN_QUOTAS` gains canary and audit-retention limits and feature flags for webhooks, scheduled drills and approval policies. The API checks them with `assertPlanFeature` (403 `PLAN_QUOTA_EXCEEDED`, naming the plan needed); webhook dispatch and the drill scheduler skip workspaces below the plan; each person can own one free workspace. The pricing page, console billing table, upgrade notices and [PLANS.md](PLANS.md) all read the same quotas, and PLANS.md records what a downgrade keeps.
+  **Why:** most features shipped without a plan decision, so the pricing page promised gates the API never enforced, and free limits could be multiplied by creating more workspaces.
 
 ## Future Extensions
 

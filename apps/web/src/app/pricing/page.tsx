@@ -11,6 +11,15 @@ import { InteractiveHeroField, SpotlightCard } from "@/components/visual-effects
 import { AnimatedPrice } from "@/components/motion-primitives";
 import { getStoredSession } from "@/lib/api";
 
+const ORDER: PlanTier[] = ["SPARK", "WARD", "SHIELD", "CITADEL"];
+const UNLIMITED = 1000;
+const count = (n: number, one: string, many = `${one}s`) =>
+  n >= UNLIMITED ? `Unlimited ${many}` : `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
+const leaseLength = (seconds: number) =>
+  seconds >= 86400 ? `${seconds / 86400} ${seconds === 86400 ? "day" : "days"}` : `${seconds / 3600} ${seconds === 3600 ? "hour" : "hours"}`;
+const auditYears = (days: number) => `${days / 365} ${days === 365 ? "year" : "years"}`;
+const q = PLAN_QUOTAS;
+
 const TIERS: Array<{
   tier: PlanTier;
   name: string;
@@ -22,24 +31,24 @@ const TIERS: Array<{
     tier: "SPARK",
     name: "Spark",
     features: [
-      `${PLAN_QUOTAS.SPARK.maxProjects} encrypted projects (${PLAN_QUOTAS.SPARK.maxSecretsPerProject} secrets/project)`,
-      `${PLAN_QUOTAS.SPARK.maxDbTargets} dynamic PostgreSQL target (up to 1h TTL)`,
-      "Google and GitHub sign-in + TOTP 2FA",
-      "RAM-only CLI + [REDACTED:AEGIS] stdout scrubbing",
-      "Bot-safe Redis GETDEL burn-after-reading links",
-      "Per-tenant SHA-256 hash-chained audit ledger",
+      `${count(q.SPARK.maxProjects, "project")}, ${q.SPARK.maxSecretsPerProject} secrets each`,
+      `${count(q.SPARK.maxDbTargets, "PostgreSQL database")}, leases up to ${leaseLength(q.SPARK.maxLeaseTtlSeconds)}`,
+      "Signed revocation receipts and on-demand drills",
+      "Private-network connector for databases in a VPC",
+      "MCP server with read-only SQL for agents",
+      "Hash-chained audit log with JSONL and CEF export",
     ],
   },
   {
     tier: "WARD",
     name: "Ward",
     features: [
-      `${PLAN_QUOTAS.WARD.maxProjects} encrypted projects (${PLAN_QUOTAS.WARD.maxSecretsPerProject} secrets/project)`,
-      `${PLAN_QUOTAS.WARD.maxDbTargets} dynamic PostgreSQL targets (up to 4h TTL)`,
-      `Up to ${PLAN_QUOTAS.WARD.maxSeats} team RBAC seats + email invites`,
-      "AI-Agent API Proxy (RPM + request quotas)",
-      "MCP Agent Server + CI/CD Service Tokens",
-      "Canary Honey-Secrets & Honey-Burn tripwires",
+      `Up to ${count(q.WARD.maxSeats, "seat")} with roles and invites`,
+      `${count(q.WARD.maxProjects, "project")}, ${q.WARD.maxSecretsPerProject} secrets each`,
+      `${count(q.WARD.maxDbTargets, "PostgreSQL database")}, leases up to ${leaseLength(q.WARD.maxLeaseTtlSeconds)}`,
+      "AI proxy tokens with hard spend caps",
+      "Signed webhooks with Slack and Teams review links",
+      `${count(q.WARD.maxCanaries, "canary key")}`,
     ],
   },
   {
@@ -48,133 +57,60 @@ const TIERS: Array<{
     badge: "For production teams",
     featured: true,
     features: [
-      `${PLAN_QUOTAS.SHIELD.maxProjects} encrypted projects (${PLAN_QUOTAS.SHIELD.maxSecretsPerProject.toLocaleString()} secrets/project)`,
-      `${PLAN_QUOTAS.SHIELD.maxDbTargets} dynamic PostgreSQL targets + verified rotation`,
-      `Up to ${PLAN_QUOTAS.SHIELD.maxSeats} team RBAC seats (up to 24h lease TTL)`,
-      "Zero-decryption per-tenant Master KEK rotation",
-      "JIT Break-Glass approvals + live SSE audit stream",
-      "JSONL / ArcSight CEF SIEM export + signed webhooks",
+      `Up to ${count(q.SHIELD.maxSeats, "seat")}, ${count(q.SHIELD.maxProjects, "project")}`,
+      `${count(q.SHIELD.maxDbTargets, "PostgreSQL database")}, leases up to ${leaseLength(q.SHIELD.maxLeaseTtlSeconds)}`,
+      "Revocation drills on a schedule",
+      "Named emergency approvers and two approvals for production",
+      "Workspace key rotation without decrypting secrets",
+      `${auditYears(q.SHIELD.maxAuditRetentionDays)} of audit history, ${count(q.SHIELD.maxCanaries, "canary key")}`,
     ],
   },
   {
     tier: "CITADEL",
     name: "Citadel",
     features: [
-      `${PLAN_QUOTAS.CITADEL.maxProjects.toLocaleString("en-US")} projects, ${PLAN_QUOTAS.CITADEL.maxSecretsPerProject.toLocaleString("en-US")} secrets/project and ${PLAN_QUOTAS.CITADEL.maxDbTargets.toLocaleString("en-US")} targets`,
-      "Up to 7-day custom lease TTLs + Dead-Man's Switch",
-      "Enterprise SAML sign-in temporarily unavailable",
-      "SCIM provisioning temporarily unavailable",
-      "Cloud KMS / Transit auto-unseal keyring",
-      "Custom up to 10-year compliance audit retention",
+      "Unlimited seats, projects and databases",
+      `Leases up to ${leaseLength(q.CITADEL.maxLeaseTtlSeconds)}`,
+      `${auditYears(q.CITADEL.maxAuditRetentionDays)} of audit history`,
+      "Unlimited canary keys",
+      "Workspace SAML sign-in (temporarily unavailable)",
+      "SCIM provisioning (temporarily unavailable)",
     ],
   },
 ];
 
-const MATRIX_ROWS: Array<{
-  feature: string;
-  spark: string | boolean;
-  ward: string | boolean;
-  shield: string | boolean;
-  citadel: string | boolean;
-}> = [
-  {
-    feature: "Workspace RBAC Seats Included",
-    spark: "1 seat",
-    ward: "5 seats",
-    shield: "15 seats",
-    citadel: `${PLAN_QUOTAS.CITADEL.maxSeats.toLocaleString("en-US")} seats`,
-  },
-  {
-    feature: "Encrypted Projects",
-    spark: "2",
-    ward: "5",
-    shield: "20",
-    citadel: `${PLAN_QUOTAS.CITADEL.maxProjects.toLocaleString("en-US")}`,
-  },
-  {
-    feature: "Secrets per Project",
-    spark: "25",
-    ward: "150",
-    shield: "1,000",
-    citadel: `${PLAN_QUOTAS.CITADEL.maxSecretsPerProject.toLocaleString("en-US")}`,
-  },
-  {
-    feature: "Dynamic PostgreSQL Targets",
-    spark: "1 target",
-    ward: "3 targets",
-    shield: "10 targets",
-    citadel: `${PLAN_QUOTAS.CITADEL.maxDbTargets.toLocaleString("en-US")} targets`,
-  },
-  {
-    feature: "Maximum Ephemeral Lease TTL",
-    spark: "1 hour",
-    ward: "4 hours",
-    shield: "24 hours",
-    citadel: "7 days",
-  },
-  {
-    feature: "Google and GitHub sign-in + 2FA",
-    spark: true,
-    ward: true,
-    shield: true,
-    citadel: true,
-  },
-  {
-    feature: "RAM-Only CLI + Stdout Redaction",
-    spark: true,
-    ward: true,
-    shield: true,
-    citadel: true,
-  },
-  {
-    feature: "AI-Agent Proxy Firewall + Request Quotas",
-    spark: false,
-    ward: true,
-    shield: true,
-    citadel: true,
-  },
-  {
-    feature: "MCP server (tool permissions vary by plan)",
-    spark: true,
-    ward: true,
-    shield: true,
-    citadel: true,
-  },
-  {
-    feature: "Zero-Decryption Tenant KEK Rotation",
-    spark: false,
-    ward: false,
-    shield: true,
-    citadel: true,
-  },
-  {
-    feature: "Verified DB Root Rotation (Auto-Rollback)",
-    spark: true,
-    ward: true,
-    shield: true,
-    citadel: true,
-  },
-  {
-    feature: "JSONL & ArcSight CEF SIEM Export",
-    spark: true,
-    ward: true,
-    shield: true,
-    citadel: true,
-  },
-  {
-    feature: "Workspace SAML sign-in",
-    spark: false,
-    ward: false,
-    shield: false,
-    citadel: "On hold",
-  },
-  {
-    feature: "RFC 7644 SCIM 2.0 Directory Provisioning",
-    spark: false,
-    ward: false,
-    shield: false,
-    citadel: "On hold",
-  },
+type Cell = string | boolean;
+const perPlan = (value: (tier: PlanTier) => Cell) =>
+  Object.fromEntries(ORDER.map((tier) => [tier, value(tier)])) as Record<PlanTier, Cell>;
+const everyPlan = perPlan(() => true);
+
+/** Limits come from the quotas the API enforces; features list the lowest plan that includes them. */
+const MATRIX_ROWS: Array<{ feature: string; values: Record<PlanTier, Cell> }> = [
+  { feature: "Seats", values: perPlan((t) => count(q[t].maxSeats, "seat")) },
+  { feature: "Projects", values: perPlan((t) => count(q[t].maxProjects, "project")) },
+  { feature: "Secrets per project", values: perPlan((t) => q[t].maxSecretsPerProject >= UNLIMITED * 10 ? "Unlimited" : q[t].maxSecretsPerProject.toLocaleString("en-US")) },
+  { feature: "PostgreSQL databases", values: perPlan((t) => count(q[t].maxDbTargets, "database")) },
+  { feature: "Longest lease", values: perPlan((t) => leaseLength(q[t].maxLeaseTtlSeconds)) },
+  { feature: "Canary keys", values: perPlan((t) => count(q[t].maxCanaries, "key")) },
+  { feature: "Audit history", values: perPlan((t) => `Up to ${auditYears(q[t].maxAuditRetentionDays)}`) },
+  { feature: "Dynamic PostgreSQL leases and existing-role grants", values: everyPlan },
+  { feature: "Private-network connector", values: everyPlan },
+  { feature: "Signed revocation receipts", values: everyPlan },
+  { feature: "Revocation drills on demand", values: everyPlan },
+  { feature: "Kill switch with blast-radius preview", values: everyPlan },
+  { feature: "MCP server, read-only mode and read-only SQL", values: everyPlan },
+  { feature: "Break-glass access requests", values: everyPlan },
+  { feature: "Audit export (JSONL and CEF) and live stream", values: everyPlan },
+  { feature: "Admin password rotation with rollback", values: everyPlan },
+  { feature: "Google and GitHub sign-in, 2FA", values: everyPlan },
+  { feature: "RAM-only CLI and stdout redaction", values: everyPlan },
+  { feature: "AI proxy tokens with spend caps", values: perPlan((t) => q[t].allowScopedProxy) },
+  { feature: "Signed webhooks, Slack and Teams review links", values: perPlan((t) => q[t].allowWebhooks) },
+  { feature: "Scheduled revocation drills", values: perPlan((t) => q[t].allowScheduledDrills) },
+  { feature: "Named emergency approvers, two production approvers", values: perPlan((t) => q[t].allowApprovalPolicies) },
+  { feature: "Workspace key rotation", values: perPlan((t) => q[t].allowKekRotation) },
+  { feature: "Workspace SAML sign-in", values: perPlan((t) => (q[t].allowEnterpriseSso ? "On hold" : false)) },
+  { feature: "SCIM 2.0 directory provisioning", values: perPlan((t) => (q[t].allowEnterpriseSso ? "On hold" : false)) },
 ];
 
 const FAQS = [
@@ -192,11 +128,15 @@ const FAQS = [
   },
   {
     q: "Can the hosted service reach a database inside our private network?",
-    a: "Not on its own yet. Hosted AegisLease connects directly, so the database needs a reachable endpoint with an IP allowlist (Neon, Supabase and RDS all support this), and we add each database during onboarding. An outbound-only connector that runs inside your network is planned before self-serve sign-up. Self-hosted deployments already run next to your databases.",
+    a: "Yes, on every plan. Run the AegisLease connector, a small container, next to the database. It dials out to AegisLease over HTTPS, so nothing needs to be opened to the internet, and the database admin password never leaves your network. A database behind a connector counts toward your plan's databases like any other.",
   },
   {
     q: "How do AI proxy limits work without inspecting prompt contents?",
     a: "Each scoped proxy lease carries a request quota, an optional per-minute rate and an optional spend cap in dollars. Before a call is forwarded, one Redis Lua script checks them all and holds the most the call could cost; afterwards the call pays what the provider's token usage says it cost. Calls running at the same time can't pass the cap together, which stops runaway agent loops. AegisLease reads only the usage numbers, never the prompt or the answer.",
+  },
+  {
+    q: "What happens if we move to a lower plan?",
+    a: "Nothing is deleted. Anything over the new limits keeps working, but you can't add more until you're back under them. Webhooks stop sending and scheduled drills stop running until you upgrade again. Canary keys keep watching, approval policies keep applying until an owner clears them, and your audit history keeps its current retention.",
   },
 ];
 
@@ -262,9 +202,9 @@ export default function PricingPage() {
                 </span>
               </h1>
               <p className="mt-3 text-sm leading-relaxed text-neutral-400">
-                Every tier includes dynamic PostgreSQL role provisioning,
-                Google, GitHub &amp; Microsoft OAuth, RAM-only CLI injection,
-                and per-tenant SHA-256 audit chains.
+                Every plan includes dynamic PostgreSQL leases with signed
+                revocation receipts, the private-network connector, the MCP
+                server, RAM-only CLI injection and a hash-chained audit log.
               </p>
             </div>
 
@@ -496,22 +436,23 @@ export default function PricingPage() {
                     <td className="px-5 py-3.5 font-medium text-neutral-200">
                       {row.feature}
                     </td>
-                    {[row.spark, row.ward, row.shield, row.citadel].map(
-                      (val, idx) => (
+                    {ORDER.map((tier) => {
+                      const val = row.values[tier];
+                      return (
                         <td
-                          key={idx}
+                          key={tier}
                           className="px-5 py-3.5 font-mono text-neutral-300"
                         >
                           {val === true ? (
-                            <Check className="h-4 w-4 text-white" />
+                            <><Check className="h-4 w-4 text-white" aria-hidden /><span className="sr-only">Included</span></>
                           ) : val === false ? (
-                            <Minus className="h-3.5 w-3.5 text-neutral-600" />
+                            <><Minus className="h-3.5 w-3.5 text-neutral-600" aria-hidden /><span className="sr-only">Not included</span></>
                           ) : (
                             val
                           )}
                         </td>
-                      )
-                    )}
+                      );
+                    })}
                   </tr>
                 ))}
               </tbody>

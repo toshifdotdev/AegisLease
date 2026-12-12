@@ -1,6 +1,8 @@
 import crypto from "node:crypto";
+import type { Prisma } from "@prisma/client";
 import type { CreateCanarySecretInput } from "@aegislease/shared";
 import { prisma } from "../../config/prisma";
+import { lockWorkspacePlan } from "../billing/plan-lock";
 import { HttpError } from "../../utils/http-error";
 import { parseListPagination, buildPagination, type ListPagination } from "../../utils/pagination";
 import { recordAuditEvent } from "../audit/audit.service";
@@ -15,6 +17,17 @@ import { resolveEnvelopeKek } from "../crypto/org-kek";
 import { executeProjectKillSwitchInternal } from "../leases/lease.service";
 import { deleteSecret, upsertSecret } from "../vault/vault.service";
 import { dispatchProjectWebhooks } from "../webhooks/webhook.service";
+
+async function assertCanaryRoom(organizationId: string, tx?: Prisma.TransactionClient) {
+  const check = async (client: Prisma.TransactionClient) => {
+    const { tier, quota } = await lockWorkspacePlan(client, organizationId);
+    const count = await client.canaryToken.count({ where: { organizationId } });
+    if (count >= quota.maxCanaries) {
+      throw new HttpError(403, `Canary limit reached for ${tier} tier (${quota.maxCanaries} max)`, "PLAN_QUOTA_EXCEEDED");
+    }
+  };
+  return tx ? check(tx) : prisma.$transaction(check);
+}
 
 /**
  * Mints a realistic decoy Canary Honey-Secret inside the target environment's Vault.
@@ -62,6 +75,8 @@ export async function createCanarySecret(
     );
   }
 
+  await assertCanaryRoom(project.organizationId);
+
   const rawCanaryToken = `cny_${crypto.randomBytes(20).toString("hex")}`;
   const tokenHash = sha256Hex(rawCanaryToken);
   const canaryTrapUrl = `${publicApiBaseUrl.replace(
@@ -77,17 +92,31 @@ export async function createCanarySecret(
     value: canaryTrapUrl,
   });
 
-  const canary = await prisma.canaryToken.create({
-    data: {
-      organizationId: project.organizationId,
-      projectId: project.id,
-      environmentId: environment.id,
-      keyName: input.keyName,
-      tokenPrefix: rawCanaryToken.slice(0, 12),
-      tokenHash,
-      autoKillSwitch: input.autoKillSwitch,
-    },
-  });
+  let canary;
+  try {
+    canary = await prisma.$transaction(async (tx) => {
+      // Planting the decoy can't share this transaction, so recount under the lock.
+      await assertCanaryRoom(project.organizationId, tx);
+      return tx.canaryToken.create({
+        data: {
+          organizationId: project.organizationId,
+          projectId: project.id,
+          environmentId: environment.id,
+          keyName: input.keyName,
+          tokenPrefix: rawCanaryToken.slice(0, 12),
+          tokenHash,
+          autoKillSwitch: input.autoKillSwitch,
+        },
+      });
+    });
+  } catch (err) {
+    const planted = await prisma.secret.findUnique({
+      where: { environmentId_key: { environmentId: environment.id, key: input.keyName } },
+      select: { id: true },
+    });
+    if (planted) await deleteSecret(principal, planted.id).catch(() => undefined);
+    throw err;
+  }
 
   await recordAuditEvent({
     organizationId: project.organizationId,

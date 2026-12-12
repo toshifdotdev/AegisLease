@@ -12,6 +12,7 @@ import { useConsole } from "../console-context";
 import { CredentialDialog, type ShownCredential } from "../credential-dialog";
 import { FormModal } from "../form-modal";
 import { timeAgo } from "../leases/lease-model";
+import { PlanNotice } from "../plan-notice";
 import { PageHeader } from "../section-page";
 import { Tag } from "../ui";
 import { EVENT_INFO, verifySnippet, WebhookDialog } from "./webhook-dialog";
@@ -34,7 +35,7 @@ function useWebhookRefresh() {
 }
 
 export function WebhooksPage() {
-  const { activeProject, canManage } = useConsole();
+  const { activeOrg, activeProject, canManage } = useConsole();
   const now = useServerNow(30_000);
   const webhooks = useQuery({
     queryKey: ["webhooks", activeProject?.id],
@@ -57,9 +58,17 @@ export function WebhooksPage() {
 
   const list = webhooks.data ?? [];
   const close = () => setDialog(null);
+  const included = activeOrg?.quotas.allowWebhooks !== false;
   return (
     <>
-      <PageHeader id="webhooks" actions={canManage && <Button size="sm" variant="primary" onPress={() => setDialog({ kind: "add" })}><Plus className="h-3.5 w-3.5" />Add webhook</Button>} />
+      <PageHeader id="webhooks" actions={canManage && <Button size="sm" variant="primary" isDisabled={!included} onPress={() => setDialog({ kind: "add" })}><Plus className="h-3.5 w-3.5" />Add webhook</Button>} />
+
+      {!included && (
+        <PlanNotice tier="WARD">
+          Webhooks come with the Ward plan and above.{" "}
+          <span className="text-console-ink-2">{list.length ? "These webhooks are kept, but nothing is sent to them on this plan." : "Admins still get alert emails for canary trips and failed revocations."}</span>
+        </PlanNotice>
+      )}
 
       <div className="overflow-hidden console-card">
         {webhooks.isLoading ? (
@@ -72,7 +81,7 @@ export function WebhooksPage() {
           <div className="mx-auto max-w-lg px-6 py-12 text-center">
             <p className="text-console-ink-2">No webhooks in {activeProject.name} yet.</p>
             <p className="mt-1 text-console-ink-3">Send canary trips, kill switch runs and secret changes to your own alerting or chat, signed so the receiver can check they came from AegisLease.</p>
-            {canManage && <Button size="sm" variant="primary" className="mx-auto mt-4" onPress={() => setDialog({ kind: "add" })}><Plus className="h-3.5 w-3.5" />Add webhook</Button>}
+            {canManage && included && <Button size="sm" variant="primary" className="mx-auto mt-4" onPress={() => setDialog({ kind: "add" })}><Plus className="h-3.5 w-3.5" />Add webhook</Button>}
           </div>
         ) : (
           <div className="relative overflow-x-auto">

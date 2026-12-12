@@ -1,10 +1,11 @@
 import type { Client } from "pg";
-import type { UpdateDrillSettingsInput } from "@aegislease/shared";
+import { PLAN_QUOTAS, PlanTierSchema, type UpdateDrillSettingsInput } from "@aegislease/shared";
 import { prisma } from "../../config/prisma";
 import { HttpError } from "../../utils/http-error";
 import { log } from "../../utils/logger";
 import { recordAuditEvent } from "../audit/audit.service";
 import { assertOrgRole, type AuthenticatedPrincipal } from "../auth/auth.middleware";
+import { assertPlanFeature } from "../billing/plan-lock";
 import { dispatchProjectWebhooks } from "../webhooks/webhook.service";
 import { DRILL_STALE_MS, explainDrillFailure, isDrillDue, nextDrillAt, type DrillStep } from "./drill-rules";
 import { reapOrRevokeLease } from "./lease.service";
@@ -26,6 +27,8 @@ import { issueTrackedPostgresLease } from "./tracked-postgres";
 
 export const DRILL_ACTOR = "system:revocation-drill";
 const DRILL_TTL_SECONDS = 120;
+// Below these plans a saved schedule is kept but doesn't run. Drills on demand work on every plan.
+const SCHEDULED_DRILL_TIERS = PlanTierSchema.options.filter((tier) => PLAN_QUOTAS[tier].allowScheduledDrills);
 
 class StepFailure extends Error {
   constructor(readonly step: DrillStep, message: string) { super(message); }
@@ -153,7 +156,7 @@ export async function runRevocationDrill(targetId: string, trigger: "schedule" |
 export async function runDueRevocationDrills(now = new Date(), maxPerSweep = 3): Promise<number> {
   if (process.env.AEGIS_REVOCATION_DRILLS === "off") return 0;
   const candidates = await prisma.databaseTarget.findMany({
-    where: { drillEnabled: true, ...drillTargetWhere, OR: [{ drillRunningSince: null }, { drillRunningSince: { lt: new Date(now.getTime() - DRILL_STALE_MS) } }] },
+    where: { drillEnabled: true, ...drillTargetWhere, project: { organization: { planTier: { in: SCHEDULED_DRILL_TIERS } } }, OR: [{ drillRunningSince: null }, { drillRunningSince: { lt: new Date(now.getTime() - DRILL_STALE_MS) } }] },
     select: { id: true, drillEnabled: true, drillIntervalHours: true, drillLastRunAt: true },
     orderBy: { drillLastRunAt: { sort: "asc", nulls: "first" } },
     take: 200,
@@ -176,10 +179,10 @@ async function loadTarget(principal: AuthenticatedPrincipal, projectId: string, 
   if (principal.authType === "SERVICE_TOKEN") throw new HttpError(403, "Service tokens can't manage revocation drills", "FORBIDDEN");
   const project = await prisma.project.findUnique({ where: { id: projectId } });
   if (!project) throw new HttpError(404, "Project not found", "NOT_FOUND");
-  await assertOrgRole(principal, project.organizationId, role);
+  const { organization } = await assertOrgRole(principal, project.organizationId, role);
   const target = await prisma.databaseTarget.findFirst({ where: { id: targetId, projectId, isSandbox: false } });
   if (!target) throw new HttpError(404, "Database target not found", "NOT_FOUND");
-  return { project, target };
+  return { project, organization, target };
 }
 
 const settingsOf = (t: { drillEnabled: boolean; drillIntervalHours: number; drillBlocksLeases: boolean; drillLastRunAt: Date | null; drillLastOk: boolean | null; drillRunningSince: Date | null }) => ({
@@ -195,7 +198,11 @@ export async function listRevocationDrills(principal: AuthenticatedPrincipal, pr
 }
 
 export async function updateDrillSettings(principal: AuthenticatedPrincipal, projectId: string, targetId: string, input: UpdateDrillSettingsInput) {
-  const { project, target } = await loadTarget(principal, projectId, targetId, "ADMIN");
+  const { project, organization, target } = await loadTarget(principal, projectId, targetId, "ADMIN");
+  // Turning a schedule off, or changing the lease safeguard, stays open on every plan.
+  if (input.enabled && (!target.drillEnabled || input.intervalHours !== target.drillIntervalHours)) {
+    assertPlanFeature(organization.planTier, "allowScheduledDrills", "Scheduled revocation drills");
+  }
   const updated = await prisma.databaseTarget.update({
     where: { id: target.id },
     data: { drillEnabled: input.enabled, drillIntervalHours: input.intervalHours, drillBlocksLeases: input.blocksLeases },

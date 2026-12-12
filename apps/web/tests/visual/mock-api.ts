@@ -1,13 +1,11 @@
 import type { Page, Route } from "@playwright/test";
+import { PLAN_PRICING, PLAN_QUOTAS } from "@aegislease/shared";
 
 // Fixed "now" for every test so countdowns and relative times never drift.
 export const NOW = new Date("2026-12-10T06:58:00.000Z");
 const at = (secondsFromNow: number) => new Date(NOW.getTime() + secondsFromNow * 1000).toISOString();
 
-const QUOTAS = {
-  maxProjects: 20, maxSecretsPerProject: 1000, maxDbTargets: 10, maxLeaseTtlSeconds: 86400,
-  maxSeats: 15, allowScopedProxy: true, allowKekRotation: true, allowEnterpriseSso: false,
-};
+const QUOTAS = PLAN_QUOTAS.SHIELD;
 
 const profile = {
   id: "usr_clara", email: "clara@kestrel.systems", name: "Clara Okafor", authType: "PASSWORD",
@@ -311,26 +309,17 @@ const sessions = [
 ];
 const RECOVERY = Array.from({ length: 8 }, (_, i) => `aegl_rc_test${String(i).padStart(8, "0")}`);
 
-const PRICING = {
-  SPARK: { monthlyUsd: 0, annualMonthlyEquivalentUsd: 0, annualTotalUsd: 0, tagline: "Solo developers and local sandboxes" },
-  WARD: { monthlyUsd: 24, annualMonthlyEquivalentUsd: 19, annualTotalUsd: 228, tagline: "Early teams and startups up to 5 engineers" },
-  SHIELD: { monthlyUsd: 69, annualMonthlyEquivalentUsd: 59, annualTotalUsd: 708, tagline: "Production engineering, KEK rotation and AI agent fleets" },
-  CITADEL: { monthlyUsd: 249, annualMonthlyEquivalentUsd: 199, annualTotalUsd: 2388, tagline: "Enterprise zero-trust, SAML 2.0, SCIM 2.0 and SIEM scale" },
-};
-const ALL_QUOTAS = {
-  SPARK: { maxProjects: 2, maxSecretsPerProject: 25, maxDbTargets: 1, maxLeaseTtlSeconds: 3600, maxSeats: 1, allowScopedProxy: false, allowKekRotation: false, allowEnterpriseSso: false },
-  WARD: { maxProjects: 5, maxSecretsPerProject: 150, maxDbTargets: 3, maxLeaseTtlSeconds: 14400, maxSeats: 5, allowScopedProxy: true, allowKekRotation: false, allowEnterpriseSso: false },
-  SHIELD: QUOTAS,
-  CITADEL: { maxProjects: 10000, maxSecretsPerProject: 100000, maxDbTargets: 1000, maxLeaseTtlSeconds: 604800, maxSeats: 10000, allowScopedProxy: true, allowKekRotation: true, allowEnterpriseSso: true },
-};
+const PRICING = PLAN_PRICING;
+// The same plan limits the API serves, so a plan change shows up in these views.
+const ALL_QUOTAS = PLAN_QUOTAS;
 const billing = (plan: "subscribed" | "free") => ({
   organizationId: "org_kestrel", organizationName: "Kestrel Systems", environment: "test_mode", dodoConfigured: true,
   allQuotas: ALL_QUOTAS, pricing: PRICING,
   ...(plan === "subscribed"
     ? { planTier: "SHIELD", subscriptionStatus: "active", billingInterval: "annual", currentPeriodEnd: "2027-03-14T00:00:00.000Z", hasCustomerPortal: true, quotas: QUOTAS,
-      usage: { seatsUsed: 5, projectsUsed: 1, dbTargetsUsed: 4, activeLeases: 8 } }
+      usage: { seatsUsed: 5, projectsUsed: 1, dbTargetsUsed: 4, canariesUsed: 3, activeLeases: 8 } }
     : { planTier: "SPARK", subscriptionStatus: "free", billingInterval: null, currentPeriodEnd: null, hasCustomerPortal: false, quotas: ALL_QUOTAS.SPARK,
-      usage: { seatsUsed: 1, projectsUsed: 2, dbTargetsUsed: 1, activeLeases: 2 } }),
+      usage: { seatsUsed: 1, projectsUsed: 2, dbTargetsUsed: 1, canariesUsed: 1, activeLeases: 2 } }),
 });
 
 // Path → JSON body. Anything unlisted answers 503, the same as an unreachable

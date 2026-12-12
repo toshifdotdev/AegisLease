@@ -48,12 +48,19 @@ Practitioners describe confusion across environments, shared dotenv files and co
 | Secrets per project | 25 | 150 | 1,000 | 100,000 | Single write and bulk import use the same workspace lock. Existing keys may be updated above a reduced cap. |
 | Customer database targets | 1 | 3 | 10 | 1,000 | Registration counts customer targets inside the write transaction. Sandbox targets are excluded consistently with billing usage. |
 | Maximum lease TTL | 1 hour | 4 hours | 24 hours | 7 days | Request, target and environment policy may lower it. Test actual cutoff on the target. |
-| Scoped secret proxy issuance | — | Yes | Yes | Yes | Server checks the organization's tier. Previously issued proxy leases need explicit downgrade policy. |
+| Canary keys | 1 | 10 | 50 | 10,000 | Counted across the workspace under the plan lock, before the decoy is planted and again before the canary row is written. |
+| Longest audit retention | 1 year | 1 year | 3 years | 10 years | Checked when the period is changed. A longer period saved on a higher plan is kept after a downgrade, so a plan change never prunes. |
+| Scoped secret proxy issuance | — | Yes | Yes | Yes | Server checks the organization's tier. Proxy leases issued before a downgrade run until they expire. |
+| Webhooks, including Slack and Teams review links | — | Yes | Yes | Yes | Create, edit, test, re-key and retry check the tier. Dispatch skips workspaces below Ward; pausing and deleting stay open. |
+| Scheduled revocation drills | — | — | Yes | Yes | Enabling or shortening a schedule checks the tier. The scheduler skips workspaces below Shield. On-demand drills run on every plan. |
+| Approval policies (named emergency approvers, two production approvers) | — | — | Yes | Yes | Adding approvers or turning on two approvals checks the tier. A saved policy keeps applying after a downgrade and can be cleared. |
 | Workspace KEK rotation | — | — | Yes | Yes | Server-side permission plus tier check. Deployment root recovery is a separate operator procedure. |
-| MCP transport, DB admin credential rotation, audit export | Yes | Yes | Yes | Yes | Each underlying action enforces its own permissions. Pricing matrix now reflects the absence of dedicated tier gates on these actions. |
+| Free workspaces per owner | 1 | — | — | — | Creating a workspace is refused while the person owns a Spark workspace, under a lock on the user row. |
+| MCP, read-only SQL, connector, receipts, on-demand drills, JIT requests, DB admin credential rotation, audit export | Yes | Yes | Yes | Yes | Included on every plan. Each action enforces its own role permissions. |
 | Workspace SAML sign-in / SCIM writes | — | — | — | On hold | Intended Citadel entitlement. Production flow blocked. Existing SCIM credential authentication also rechecks current tier. |
-| Native vault, PATs, project tokens, JIT, canaries, burn links, audit, webhooks | See role/workflow | See role/workflow | See role/workflow | See role/workflow | No blanket paid-tier policy established across these features. Operators must document detailed exceptions. |
 | KMS auto-unseal and custom OIDC | Deployment | Deployment | Deployment | Deployment | Operator configuration controls availability across the installation. |
+
+The full plan reference, including downgrade behaviour, is [PLANS.md](PLANS.md).
 
 **Pricing decision.** Retain current prices during the pilot. Ward covers five people for $4.80 per seat at full utilization on monthly billing. At a hypothetical 70% contribution margin, its annual plan leaves $5.70 per workspace-month for variable infrastructure, provider fees and attributable support. Shield leaves $17.70 on annual billing under the same assumption. These are spending ceilings, not measured margins. Capture target connections, jobs, database and Redis capacity, egress, email and support minutes by workspace. Spark has real costs even with zero revenue. A second trial seat or a guided joint evaluation deserves an experiment after the controls hold. Citadel's size limits and enterprise claims need capacity and identity evidence.
 

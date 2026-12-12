@@ -104,12 +104,13 @@ export async function getOrganizationBillingSummary(
   const { organization } = await assertOrgRole(principal, organizationId, "READER");
   const cfg = readBillingConfig();
 
-  const [seatsUsed, projectsUsed, dbTargetsUsed, activeLeases] = await Promise.all([
+  const [seatsUsed, projectsUsed, dbTargetsUsed, canariesUsed, activeLeases] = await Promise.all([
     prisma.orgMember.count({ where: { organizationId } }),
     prisma.project.count({ where: { organizationId } }),
     prisma.databaseTarget.count({
       where: { project: { organizationId }, isSandbox: false },
     }),
+    prisma.canaryToken.count({ where: { organizationId } }),
     prisma.lease.count({ where: { organizationId, status: "ACTIVE" } }),
   ]);
 
@@ -130,6 +131,7 @@ export async function getOrganizationBillingSummary(
       seatsUsed,
       projectsUsed,
       dbTargetsUsed,
+      canariesUsed,
       activeLeases,
     },
   };

@@ -8,6 +8,7 @@ import { Check, CircleDashed, FileCheck2, Play, ShieldCheck, X } from "lucide-re
 import { apiFetch } from "@/lib/api";
 import type { DatabaseTargetSummary, DrillSettings, RevocationDrillRecord } from "@/components/dashboard/types";
 import { useConsole } from "../console-context";
+import { PlanNotice } from "../plan-notice";
 import { EnvDot, Segmented, Tag } from "../ui";
 import { ENV_LABEL, timeAgo } from "./lease-model";
 import { ReceiptDialog } from "./receipt-dialog";
@@ -47,8 +48,9 @@ const seconds = (ms: number | null) => (ms === null ? "" : ms < 1000 ? `${ms} ms
 
 /** Settings, a "run now" button with live steps, and recent results for one database's revocation drill. */
 export function DrillDialog({ target, onClose }: { target: DatabaseTargetSummary | null; onClose: () => void }) {
-  const { activeProject, canManage, notify, reloadProjects } = useConsole();
+  const { activeOrg, activeProject, canManage, notify, reloadProjects } = useConsole();
   const queryClient = useQueryClient();
+  const scheduleIncluded = activeOrg?.quotas.allowScheduledDrills !== false;
   const path = target && activeProject ? `/api/projects/${activeProject.id}/db-targets/${target.id}` : null;
   const data = useQuery({
     queryKey: ["drills", target?.id],
@@ -177,8 +179,14 @@ export function DrillDialog({ target, onClose }: { target: DatabaseTargetSummary
                     {canManage && (
                       <section aria-labelledby="drill-schedule" className="space-y-3">
                         <h3 id="drill-schedule" className="text-[13px] font-semibold">Schedule</h3>
-                        <label className="flex cursor-pointer items-start gap-2.5">
-                          <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} className="mt-0.5 h-4 w-4 accent-[var(--al-accent)]" />
+                        {!scheduleIncluded && (
+                          <PlanNotice tier="SHIELD" className="">
+                            Scheduled drills come with the Shield plan and above.{" "}
+                            <span className="text-console-ink-2">{s.enabled ? "This schedule is saved but doesn't run on your plan." : "You can run a drill now on any plan."}</span>
+                          </PlanNotice>
+                        )}
+                        <label className={`flex items-start gap-2.5 ${scheduleIncluded || enabled ? "cursor-pointer" : "opacity-55"}`}>
+                          <input type="checkbox" checked={enabled} disabled={!scheduleIncluded && !enabled} onChange={(e) => setEnabled(e.target.checked)} className="mt-0.5 h-4 w-4 accent-[var(--al-accent)]" />
                           <span>
                             Run automatically
                             <span className="block text-xs text-console-ink-3">

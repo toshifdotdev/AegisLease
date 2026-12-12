@@ -31,7 +31,17 @@ export interface PlanQuota {
   maxDbTargets: number;
   maxLeaseTtlSeconds: number;
   maxSeats: number;
+  /** Canary keys across the workspace, not counting removed ones. */
+  maxCanaries: number;
+  /** The longest audit retention an admin can choose. */
+  maxAuditRetentionDays: number;
   allowScopedProxy: boolean;
+  /** Signed webhooks, including the Slack and Teams review links. */
+  allowWebhooks: boolean;
+  /** Revocation drills on a schedule. Drills run on demand on every plan. */
+  allowScheduledDrills: boolean;
+  /** Named emergency approvers and two approvals for production. */
+  allowApprovalPolicies: boolean;
   allowKekRotation: boolean;
   allowEnterpriseSso: boolean;
 }
@@ -43,7 +53,12 @@ export const PLAN_QUOTAS: Record<PlanTier, PlanQuota> = {
     maxDbTargets: 1,
     maxLeaseTtlSeconds: 3600,
     maxSeats: 1,
+    maxCanaries: 1,
+    maxAuditRetentionDays: 365,
     allowScopedProxy: false,
+    allowWebhooks: false,
+    allowScheduledDrills: false,
+    allowApprovalPolicies: false,
     allowKekRotation: false,
     allowEnterpriseSso: false,
   },
@@ -53,7 +68,12 @@ export const PLAN_QUOTAS: Record<PlanTier, PlanQuota> = {
     maxDbTargets: 3,
     maxLeaseTtlSeconds: 14400,
     maxSeats: 5,
+    maxCanaries: 10,
+    maxAuditRetentionDays: 365,
     allowScopedProxy: true,
+    allowWebhooks: true,
+    allowScheduledDrills: false,
+    allowApprovalPolicies: false,
     allowKekRotation: false,
     allowEnterpriseSso: false,
   },
@@ -63,7 +83,12 @@ export const PLAN_QUOTAS: Record<PlanTier, PlanQuota> = {
     maxDbTargets: 10,
     maxLeaseTtlSeconds: 86400,
     maxSeats: 15,
+    maxCanaries: 50,
+    maxAuditRetentionDays: 1095,
     allowScopedProxy: true,
+    allowWebhooks: true,
+    allowScheduledDrills: true,
+    allowApprovalPolicies: true,
     allowKekRotation: true,
     allowEnterpriseSso: false,
   },
@@ -73,11 +98,27 @@ export const PLAN_QUOTAS: Record<PlanTier, PlanQuota> = {
     maxDbTargets: 1000,
     maxLeaseTtlSeconds: 604800,
     maxSeats: 10000,
+    maxCanaries: 10000,
+    maxAuditRetentionDays: 3650,
     allowScopedProxy: true,
+    allowWebhooks: true,
+    allowScheduledDrills: true,
+    allowApprovalPolicies: true,
     allowKekRotation: true,
     allowEnterpriseSso: true,
   },
 };
+
+/**
+ * Limits apply per workspace, and each workspace has its own plan. To stop the
+ * free limits multiplying, each person can own this many free workspaces.
+ */
+export const FREE_WORKSPACES_PER_OWNER = 1;
+
+/** The lowest plan that includes a feature, for upgrade messages and links. */
+export function lowestPlanWith(allowed: (quota: PlanQuota) => boolean): PlanTier {
+  return PlanTierSchema.options.find((tier) => allowed(PLAN_QUOTAS[tier])) ?? "CITADEL";
+}
 
 export const PaidPlanTierSchema = z.enum(["WARD", "SHIELD", "CITADEL"]);
 export type PaidPlanTier = z.infer<typeof PaidPlanTierSchema>;
@@ -109,13 +150,13 @@ export const PLAN_PRICING: Record<PlanTier, PlanPricing> = {
     monthlyUsd: 69,
     annualMonthlyEquivalentUsd: 59,
     annualTotalUsd: 708,
-    tagline: "Production engineering, KEK rotation and AI agent fleets",
+    tagline: "Production teams: scheduled drills, approval policies and key rotation",
   },
   CITADEL: {
     monthlyUsd: 249,
     annualMonthlyEquivalentUsd: 199,
     annualTotalUsd: 2388,
-    tagline: "Enterprise zero-trust, SAML 2.0, SCIM 2.0 and SIEM scale",
+    tagline: "Enterprise scale and 10-year audit history",
   },
 };
 

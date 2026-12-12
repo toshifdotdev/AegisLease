@@ -466,6 +466,7 @@ export interface BillingSummary {
     seatsUsed: number;
     projectsUsed: number;
     dbTargetsUsed: number;
+    canariesUsed: number;
     activeLeases: number;
   };
 }
