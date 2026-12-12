@@ -4,7 +4,9 @@ import { afterAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
 import { prisma } from "../src/config/prisma";
 import { redis } from "../src/config/redis";
+import { recordAuditEvent } from "../src/modules/audit/audit.service";
 import { issueSessionTokens } from "../src/modules/auth/oidc.service";
+import { lockWorkspacePlan } from "../src/modules/billing/plan-lock";
 import { totpCodeAt } from "../src/modules/auth/totp";
 import { leaseReaperQueue } from "../src/modules/reaper/reaper.queue";
 
@@ -31,6 +33,8 @@ async function person() {
   orgs.push(body.organization.id);
   users.push(body.user.id);
   await prisma.user.update({ where: { id: body.user.id }, data: { emailVerified: true } });
+  // Spark has one seat; these tests add teammates.
+  await prisma.organization.update({ where: { id: body.organization.id }, data: { planTier: "SHIELD" } });
   return {
     email, userId: body.user.id as string, organizationId: body.organization.id as string,
     refreshToken: body.refreshToken as string, auth: { Authorization: `Bearer ${body.accessToken}` },
@@ -39,7 +43,7 @@ async function person() {
 
 async function withTwoFactor() {
   const p = await person();
-  const enroll = await request(app).post("/api/auth/2fa/enroll").set(p.auth).expect(200);
+  const enroll = await request(app).post("/api/auth/2fa/enroll").set(p.auth).expect(201);
   await request(app).post("/api/auth/2fa/confirm").set(p.auth).send({ code: totpCodeAt(enroll.body.secret) }).expect(200);
   return { ...p, secret: enroll.body.secret as string };
 }
@@ -190,5 +194,27 @@ describe("public sandbox", () => {
     expect(stacked.body).toMatchObject({ allowed: false, pgErrorCode: "42601" });
     // Another lease's login can't be run under this lease's name in the public audit trail.
     await run("SELECT 1", "lease_000000000000").expect(404);
+  });
+});
+
+describe("concurrent writes", () => {
+  it("doesn't deadlock an audit entry against a transaction holding the plan lock", async () => {
+    const { organizationId } = await person();
+    const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    // A secret save: plan lock first, audit entry last.
+    const holder = prisma.$transaction(async (tx) => {
+      await lockWorkspacePlan(tx, organizationId);
+      await gate;
+      await recordAuditEvent({ organizationId, actor: "holder", action: "SECRET_CREATED" }, tx);
+    });
+    await pause(300);
+    // A drill schedule change: its own audit transaction, started while the plan lock is held.
+    const appender = recordAuditEvent({ organizationId, actor: "appender", action: "REVOCATION_DRILL_SETTINGS_UPDATED" });
+    await pause(300);
+    release();
+    await expect(Promise.all([holder, appender])).resolves.toBeDefined();
+    expect(await prisma.auditLog.count({ where: { organizationId, actor: { in: ["holder", "appender"] } } })).toBe(2);
   });
 });
