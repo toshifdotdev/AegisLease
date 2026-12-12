@@ -156,3 +156,8 @@ Build all four workspaces from the checkout using `npm run build`. Run the CLI w
 - [ ] Alerts on API errors, queue lag, database storage and Redis memory, sent to `security@<your-domain>`.
 - [ ] Restore a database snapshot into isolation once a month and verify the audit chain (`docs/RECOVERY.md`).
 - [ ] Onboard the first customers with a guided session, and record what they hit.
+
+## 13. Optional engineering (any time)
+
+- [ ] A manual `workflow_dispatch` job that runs `scripts/rehearse-release-rollback.mjs` against images built from the previous release, so rollback is rehearsed in CI and not only on staging.
+- [ ] Upgrade to Prisma 7, then remove the two ignored advisories (`GHSA-ggr8-5vv4-36mx`, `GHSA-7589-6fvf-x4pw`) from `scripts/audit-dependencies.mjs`.
