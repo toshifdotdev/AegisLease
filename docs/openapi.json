@@ -868,6 +868,71 @@
         "description": "Confirm with the password, or with `code`: a current authenticator code or an unused recovery code. SSO accounts have no password, so they use a code."
       }
     },
+    "/api/auth/2fa/sso": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Finish an identity-provider sign-in with the second factor",
+        "description": "Google, GitHub, Microsoft, OIDC and SAML sign-in for an account with two-factor authentication redirects to /oidc-complete with `#two_factor=<ticket>` instead of a session. Send the ticket with a current authenticator code or an unused recovery code. A ticket lasts 5 minutes, allows 5 wrong codes and opens one session. Each authenticator code works once.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "ticket"
+                ],
+                "description": "Exactly one of totpCode and recoveryCode.",
+                "properties": {
+                  "ticket": {
+                    "type": "string"
+                  },
+                  "totpCode": {
+                    "type": "string",
+                    "pattern": "^\\d{6}$"
+                  },
+                  "recoveryCode": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "accessToken": {
+                      "type": "string"
+                    },
+                    "refreshToken": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "description": "TWO_FACTOR_INVALID for a wrong code. TWO_FACTOR_TICKET_INVALID when the ticket expired, was used, or had 5 wrong codes: sign in again."
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
     "/api/auth/2fa/recovery-codes": {
       "post": {
         "tags": [
@@ -991,7 +1056,7 @@
         "tags": [
           "Auth"
         ],
-        "summary": "Invite an existing user into the organization with a role",
+        "summary": "Add an existing account to the workspace (test environments only)",
         "parameters": [
           {
             "$ref": "#/components/parameters/OrgId"
@@ -1020,7 +1085,8 @@
           "404": {
             "$ref": "#/components/responses/NotFound"
           }
-        }
+        },
+        "description": "Returns 403 DIRECT_ADD_DISABLED outside NODE_ENV=test. People join a workspace by accepting an emailed invite (POST /api/orgs/{orgId}/invites)."
       },
       "get": {
         "tags": [
@@ -1126,13 +1192,14 @@
           "409": {
             "description": "LAST_OWNER"
           }
-        }
+        },
+        "description": "ADMIN, in a browser session. Weight and last-owner guarded."
       },
       "delete": {
         "tags": [
           "Auth"
         ],
-        "summary": "Remove a member (revokes all their sessions and org PATs)",
+        "summary": "Remove a member",
         "parameters": [
           {
             "$ref": "#/components/parameters/OrgId"
@@ -1178,7 +1245,8 @@
           "409": {
             "description": "LAST_OWNER"
           }
-        }
+        },
+        "description": "ADMIN, in a browser session. Revokes the member's CLI tokens, the service tokens and AI proxy tokens they created here, and their live database leases in this workspace. Their browser session stays valid for their other workspaces."
       }
     },
     "/api/orgs/{orgId}/invites": {
@@ -1187,7 +1255,7 @@
           "Auth"
         ],
         "summary": "Invite someone by email (ADMIN+; sends Resend email with 7-day link)",
-        "description": "In dev mode (no RESEND_API_KEY) the raw invite link is returned in devInviteUrl instead of being emailed.",
+        "description": "Requires a browser session. In dev mode (no RESEND_API_KEY) the raw invite link is returned in devInviteUrl instead of being emailed.",
         "parameters": [
           {
             "$ref": "#/components/parameters/OrgId"
@@ -1477,7 +1545,7 @@
           "Auth"
         ],
         "summary": "Mint a CLI Personal Access Token (`agl_pat_...`)",
-        "description": "The raw token is returned exactly once; only its SHA-256 hash is stored.",
+        "description": "The raw token is returned exactly once; only its SHA-256 hash is stored. Requires a browser session: a CLI or service token can't mint more tokens (403). Removing the member, the member leaving, or deleting the account revokes it.",
         "parameters": [
           {
             "$ref": "#/components/parameters/OrgId"
@@ -1597,7 +1665,7 @@
           "Auth"
         ],
         "summary": "Mint an environment-locked CI/CD Service Token (`agl_st_...`)",
-        "description": "Least-privilege machine token locked to 1 project + 1 environment + read-only. Optionally allow dynamic DB leases (still strictly READ_ONLY).",
+        "description": "Least-privilege machine token locked to 1 project + 1 environment + read-only. Optionally allow dynamic DB leases (still strictly READ_ONLY). Requires a browser session. The token stops working when its creator leaves the workspace or no longer holds the role needed to create it (ADMIN for prod, DEVELOPER otherwise).",
         "parameters": [
           {
             "$ref": "#/components/parameters/ProjectId"
@@ -2436,7 +2504,7 @@
           "Vault"
         ],
         "summary": "Rotate the Master KEK without decrypting a single secret value",
-        "description": "Unwraps every DEK with the old KEK and re-wraps with the new KEK across secret versions, DB target URLs, personal overrides, and webhook signing secrets — atomically. Requires SHIELD tier (`403 PLAN_QUOTA_EXCEEDED` otherwise).",
+        "description": "Unwraps every DEK with the old KEK and re-wraps with the new KEK across secret versions, DB target URLs, personal overrides, and webhook signing secrets — atomically. Requires SHIELD tier (`403 PLAN_QUOTA_EXCEEDED` otherwise). OWNER, in a browser session (CLI and service tokens get 403).",
         "parameters": [
           {
             "$ref": "#/components/parameters/OrgId"
@@ -3399,7 +3467,8 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           }
-        }
+        },
+        "description": "A lease issued by an approved access request can only be extended by an admin; others get 403 APPROVED_LEASE_NOT_RENEWABLE and ask again with a new request."
       }
     },
     "/api/leases/{leaseId}/revoke": {
@@ -4379,7 +4448,8 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           }
-        }
+        },
+        "description": "READER. Admins see each full URL. Others see only its origin (`https://host/…`), because Slack and Teams URLs carry a secret in the path."
       }
     },
     "/api/projects/{projectId}/webhooks/{webhookId}": {
@@ -4543,7 +4613,7 @@
           "Webhooks"
         ],
         "summary": "Delivery log for a webhook endpoint (attempt, status, error)",
-        "description": "Every attempt — inline or queued retry — is recorded. First attempt is inline; failures are retried up to 4 more times with exponential backoff (1s/2s/4s/8s) via BullMQ.",
+        "description": "ADMIN. Delivery bodies carry event details, including review links. Every attempt — inline or queued retry — is recorded. First attempt is inline; failures are retried up to 4 more times with exponential backoff (1s/2s/4s/8s) via BullMQ.",
         "parameters": [
           {
             "$ref": "#/components/parameters/ProjectId"
@@ -5385,7 +5455,7 @@
           "Audit"
         ],
         "summary": "Set how long audit entries are kept",
-        "description": "ADMIN. Entries older than this are removed hourly, oldest first. The removal is logged as AUDIT_PRUNED, and the hash of the last removed entry becomes the point verification starts from. Audited as AUDIT_RETENTION_UPDATED. A period longer than the plan's `maxAuditRetentionDays` (1 year on Spark and Ward, 3 on Shield, 10 on Citadel) is refused unless it doesn't exceed the period already saved.",
+        "description": "OWNER, in a browser session (CLI and service tokens get 403). Entries older than this are removed hourly, oldest first. The removal is logged as AUDIT_PRUNED, and the hash of the last removed entry becomes the point verification starts from. Audited as AUDIT_RETENTION_UPDATED. A period longer than the plan's `maxAuditRetentionDays` (1 year on Spark and Ward, 3 on Shield, 10 on Citadel) is refused unless it doesn't exceed the period already saved.",
         "parameters": [
           {
             "$ref": "#/components/parameters/OrgId"
@@ -5711,7 +5781,7 @@
         ],
         "summary": "Prometheus scrape endpoint (counters + request-duration histograms by route template)",
         "security": [],
-        "description": "Text exposition format 0.0.4: aegislease_http_requests_total{method,route,status}, aegislease_http_request_duration_ms histogram, process uptime and heap gauges. Route labels use Express route templates (never raw ids); unmatched 404 paths collapse into route=\"unmatched\". Protect at the network/reverse-proxy layer.",
+        "description": "Text exposition format 0.0.4: aegislease_http_requests_total{method,route,status}, aegislease_http_request_duration_ms histogram, process uptime and heap gauges. Route labels use Express route templates (never raw ids); unmatched 404 paths collapse into route=\"unmatched\". In production it requires `Authorization: Bearer <AEGIS_METRICS_TOKEN>` and answers 404 without it, or when no token is configured.",
         "responses": {
           "200": {
             "description": "Prometheus text exposition",
@@ -8111,7 +8181,7 @@
           "Auth"
         ],
         "summary": "Finish OIDC single sign-on",
-        "description": "The provider's redirect target. Checks the single-use state and PKCE verifier, requires a verified email, then signs the person in.",
+        "description": "The provider's redirect target. Checks the single-use state and PKCE verifier, requires a verified email, then signs the person in. An account with two-factor authentication gets a ticket instead of a session; see POST /api/auth/2fa/sso.",
         "responses": {
           "302": {
             "description": "Back to the console, signed in"
@@ -8129,7 +8199,7 @@
           "Auth"
         ],
         "summary": "Finish OIDC single sign-on",
-        "description": "The provider's redirect target. Checks the single-use state and PKCE verifier, requires a verified email, then signs the person in.",
+        "description": "The provider's redirect target. Checks the single-use state and PKCE verifier, requires a verified email, then signs the person in. An account with two-factor authentication gets a ticket instead of a session; see POST /api/auth/2fa/sso.",
         "responses": {
           "302": {
             "description": "Back to the console, signed in"

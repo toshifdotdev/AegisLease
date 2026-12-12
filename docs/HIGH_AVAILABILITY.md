@@ -89,6 +89,7 @@ flowchart LR
 2. Set managed PostgreSQL connection pooling (PgBouncer or provider pooler):
    each API replica holds its own Prisma pool.
 3. Point `metrics` scraping at every API replica (`/metrics`) — counters are
-   per-process; aggregate in Prometheus.
+   per-process; aggregate in Prometheus. Set `AEGIS_METRICS_TOKEN` and send it as
+   a bearer token; in production `/metrics` answers 404 without it.
 4. Keep `AEGIS_RATE_LIMIT_FAIL_MODE=closed` in production so a Redis outage
    cannot ungate the auth surface while the rest of the API degrades gracefully.
