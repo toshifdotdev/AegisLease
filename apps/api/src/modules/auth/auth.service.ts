@@ -831,7 +831,7 @@ export async function revokeProjectServiceToken(
 // session management, member lifecycle, and email invites.
 // ─────────────────────────────────────────────────────────────────────────────
 
-function requireJwtPrincipal(principal: AuthenticatedPrincipal): void {
+export function requireJwtPrincipal(principal: AuthenticatedPrincipal): void {
   if (principal.authType !== "JWT") {
     throw new HttpError(
       403,

@@ -9,6 +9,7 @@ import type { WorkspaceDetails } from "@/components/dashboard/types";
 import { OrgAvatar } from "../avatars";
 import { useConsole } from "../console-context";
 import { ImageField } from "../image-field";
+import { LifecycleAction } from "../lifecycle-dialog";
 import { PageHeader } from "../section-page";
 import { fieldClass } from "../ui";
 
@@ -111,6 +112,13 @@ export function WorkspacePage() {
               ))}
             </dl>
           </section>
+          <LifecycleAction key={d.id} label="Leave workspace" name={d.name} confirmName={false}
+            description="You’ll lose access to this workspace. Your personal, service and proxy tokens here will stop working."
+            onConfirm={async () => {
+              await apiFetch(`/api/orgs/${d.id}/leave`, { method: "POST" });
+              await refreshProfile();
+              notify("ok", `Left ${d.name}`);
+            }} />
         </div>
       )}
     </>

@@ -4,7 +4,7 @@ import { z } from "zod";
 import { asyncHandler } from "../../utils/async-handler";
 import { getRequiredPrincipal, requireAuth } from "../auth/auth.middleware";
 import { imageUploadBody } from "../media/images";
-import { changeProject } from "./lifecycle";
+import { changeProject, leaveWorkspace } from "./lifecycle";
 import * as orgsController from "./orgs.controller";
 
 /** Workspace settings: name and logo. */
@@ -18,6 +18,9 @@ orgsRouter.delete("/projects/:projectId", requireAuth, asyncHandler(async (req, 
   res.json(await changeProject(getRequiredPrincipal(req), z.string().uuid().parse(req.params.projectId)));
 }));
 
+orgsRouter.post("/orgs/:orgId/leave", requireAuth, asyncHandler(async (req, res) => {
+  res.json(await leaveWorkspace(getRequiredPrincipal(req), z.string().uuid().parse(req.params.orgId)));
+}));
 orgsRouter.get("/orgs/:orgId", requireAuth, asyncHandler(orgsController.handleGetWorkspace));
 orgsRouter.patch("/orgs/:orgId", requireAuth, asyncHandler(orgsController.handleRenameWorkspace));
 orgsRouter.get("/orgs/:orgId/logo", requireAuth, asyncHandler(orgsController.handleGetWorkspaceLogo));

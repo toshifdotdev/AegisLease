@@ -63,3 +63,27 @@ it("keeps signed project IDs intact and refuses deletion until all blockers clea
   expect(await prisma.auditLog.count({ where: { projectId, action: { in: ["PROJECT_RENAMED", "PROJECT_DELETED"] } } })).toBe(2);
   expect((await verify()).valid).toBe(true);
 });
+
+it("serializes simultaneous departures and revokes credentials only in the workspace left", async () => {
+  const a = await register();
+  const b = await register();
+  const organizationId = a.organizationId;
+  const url = `/api/orgs/${organizationId}/leave`;
+  await request(app).post(url).set(a.auth).expect(409);
+  await prisma.orgMember.create({ data: { organizationId, userId: b.userId, role: "OWNER" } });
+  const project = await prisma.project.create({ data: { organizationId, name: "CI" } });
+  for (const { userId } of [a, b]) {
+    const data = { organizationId, expiresAt: new Date(Date.now() + 60000), name: "CI", tokenPrefix: "test" };
+    await prisma.apiToken.create({ data: { ...data, userId, tokenHash: randomUUID() } });
+    await prisma.serviceToken.create({ data: { ...data, createdByUserId: userId, projectId: project.id, environmentName: "dev", tokenHash: randomUUID() } });
+  }
+  const results = await Promise.all([a, b].map(u => request(app).post(url).set(u.auth)));
+  expect(results.map(r => r.status).sort()).toEqual([200, 409]);
+  const left = results[0]!.status === 200 ? a : b;
+  expect(await prisma.apiToken.count({ where: { organizationId, userId: left.userId, revokedAt: null } })).toBe(0);
+  expect(await prisma.serviceToken.count({ where: { organizationId, createdByUserId: left.userId, revokedAt: null } })).toBe(0);
+  expect(await prisma.apiToken.count({ where: { organizationId, revokedAt: null } })).toBe(1);
+  await request(app).get(`/api/orgs/${organizationId}`).set(left.auth).expect(403);
+  await request(app).get(`/api/orgs/${b.organizationId}`).set(b.auth).expect(200);
+  expect(await prisma.auditLog.count({ where: { organizationId, action: "MEMBER_LEFT" } })).toBe(1);
+});

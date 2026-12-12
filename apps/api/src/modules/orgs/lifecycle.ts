@@ -1,8 +1,10 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../config/prisma";
+import { markLeasesRevokedInRedisBulk } from "../../config/redis";
 import { HttpError } from "../../utils/http-error";
 import { recordAuditEvent } from "../audit/audit.service";
 import { assertOrgRole, type AuthenticatedPrincipal } from "../auth/auth.middleware";
+import { requireJwtPrincipal } from "../auth/auth.service";
 
 type Tx = Prisma.TransactionClient;
 
@@ -50,4 +52,56 @@ export async function changeProject(principal: AuthenticatedPrincipal, projectId
     }
     throw error;
   }
+}
+
+async function lockWorkspace(tx: Tx, organizationId: string) {
+  await tx.$queryRaw`SELECT id FROM "Organization" WHERE id = ${organizationId} FOR UPDATE`;
+}
+
+async function otherOwner(tx: Tx, organizationId: string, userId: string) {
+  return tx.orgMember.findFirst({
+    where: { organizationId, role: "OWNER", userId: { not: userId }, user: { deactivatedAt: null } },
+    select: { id: true },
+  });
+}
+
+// Browser sessions span workspaces. Membership gates each request and the live
+// audit stream. Invalidate workspace credentials even if the user later rejoins.
+async function revokeCredentials(tx: Tx, userId: string, organizationId?: string) {
+  const revokedAt = new Date();
+  const personal = await tx.apiToken.updateMany({ where: { userId, organizationId, revokedAt: null }, data: { revokedAt } });
+  const service = await tx.serviceToken.updateMany({ where: { createdByUserId: userId, organizationId, revokedAt: null }, data: { revokedAt } });
+  const proxies = await tx.lease.findMany({
+    where: { organizationId, createdByUserId: userId, type: "SCOPED_PROXY", status: "ACTIVE" },
+    select: { id: true, expiresAt: true },
+  });
+  if (proxies.length) {
+    const ids = proxies.map(p => p.id);
+    const ttl = proxies.reduce((max, p) => Math.max(max, Math.ceil((p.expiresAt.getTime() - Date.now()) / 1000)), 86400);
+    await markLeasesRevokedInRedisBulk(ids, ttl);
+    await tx.lease.updateMany({
+      where: { id: { in: ids }, status: "ACTIVE" },
+      data: { status: "REVOKED", revokedAt, revocationReason: organizationId ? "member_left" : "account_deleted" },
+    });
+  }
+  return { personal: personal.count, service: service.count, proxies: proxies.length };
+}
+
+export async function leaveWorkspace(principal: AuthenticatedPrincipal, organizationId: string) {
+  requireJwtPrincipal(principal);
+  const { userId } = principal;
+  return prisma.$transaction(async tx => {
+    await lockWorkspace(tx, organizationId);
+    const { membership } = await assertOrgRole(principal, organizationId, "READER", tx);
+    if (membership.role === "OWNER" && !await otherOwner(tx, organizationId, userId)) {
+      throw new HttpError(409, "You are the last owner. Transfer ownership or delete this workspace before leaving.", "LAST_OWNER");
+    }
+    const revoked = await revokeCredentials(tx, userId, organizationId);
+    await tx.orgMember.delete({ where: { id: membership.id } });
+    await recordAuditEvent({
+      organizationId, actor: principal.email, action: "MEMBER_LEFT", targetId: userId,
+      metadata: { role: membership.role, revoked },
+    }, tx);
+    return { left: true };
+  });
 }
