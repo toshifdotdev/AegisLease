@@ -263,7 +263,7 @@ export function RegisterDatabaseDialog({ open, onClose }: { open: boolean; onClo
         ? "AegisLease connects once to check the connection, then stores it encrypted. It uses this login only to create and remove temporary logins."
         : "The connector checks the database and runs every login change beside it. AegisLease never sees the admin password."}>
       <div className="grid gap-4 sm:grid-cols-2">
-        <label className="block">Name<input required autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="orders-prod-replica" pattern="[A-Za-z0-9_-]{2,64}" title="2–64 letters, digits, _ or -" className={`mt-1.5 ${fieldClass} font-console-mono text-xs`} /></label>
+        <label className="block">Name<input required autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="orders-prod-replica" pattern="[A-Za-z0-9_\-]{2,64}" title="2–64 letters, digits, _ or -" className={`mt-1.5 ${fieldClass} font-console-mono text-xs`} /></label>
         <ConsoleSelect label="Environment" value={environment} onChange={setEnvironment} options={ENV_OPTIONS} />
       </div>
       <div className="space-y-1.5">
