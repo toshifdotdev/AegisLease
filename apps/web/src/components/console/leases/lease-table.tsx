@@ -50,52 +50,58 @@ export function LeaseTable({ leases, now, mode, showDatabase = true, horizon, em
   return (
     // `relative` keeps absolutely positioned descendants (the sr-only header) inside the scroll area.
     <div className="relative overflow-x-auto">
-      <table className="w-full border-collapse text-[13px]" aria-label={label}>
-        <thead>
-          <tr className="border-b border-console-line">
-            <th scope="col" className={th}>Held by</th>
-            {showDatabase && <th scope="col" className={`${th} hidden md:table-cell`}>Database</th>}
-            <th scope="col" className={`${th} hidden sm:table-cell`}>Access</th>
+      <table role="table" className="w-full border-collapse text-[13px] max-sm:block" aria-label={label}>
+        <thead role="rowgroup" className="max-sm:sr-only">
+          <tr role="row" className="border-b border-console-line">
+            <th role="columnheader" scope="col" className={th}>Held by</th>
+            {showDatabase && <th role="columnheader" scope="col" className={`${th} hidden lg:table-cell`}>Database</th>}
+            <th role="columnheader" scope="col" className={`${th} hidden sm:table-cell`}>Access</th>
             {mode === "live" ? (
-              <th scope="col" className={`${th} w-[38%] min-w-[130px] sm:min-w-[200px]`}>
+              <th role="columnheader" scope="col" className={`${th} w-[38%] min-w-[160px] lg:min-w-[200px]`}>
                 {horizon ? <HorizonTicks horizon={horizon} /> : "Time left"}
               </th>
             ) : (
               <>
-                <th scope="col" className={th}>Ended</th>
-                <th scope="col" className={th}>Result</th>
+                <th role="columnheader" scope="col" className={th}>Ended</th>
+                <th role="columnheader" scope="col" className={th}>Result</th>
               </>
             )}
-            <th scope="col" className={`${th} w-px`}><span className="sr-only">Actions</span></th>
+            <th role="columnheader" scope="col" className={`${th} w-px`}><span className="sr-only">Actions</span></th>
           </tr>
         </thead>
-        <tbody>
+        {/* On phones each lease is a card, so the actions never scroll out of reach. */}
+        <tbody role="rowgroup" className="max-sm:block max-sm:space-y-2 max-sm:p-2">
           {leases.map((l) => (
-            <tr key={l.id} className="group border-b border-console-line last:border-b-0 hover:bg-white/[0.025]">
-              <td className={td}>
-                <Holder issuedTo={l.issuedTo} sub={<span className="font-console-mono">{l.pgRoleName ?? l.type.toLowerCase()}</span>} />
+            <tr key={l.id} role="row" className="group border-b border-console-line hover:bg-white/[0.025] max-sm:grid max-sm:grid-cols-2 max-sm:rounded-lg max-sm:border sm:last:border-b-0">
+              <td role="cell" className={`${td} max-sm:col-span-2 max-sm:min-w-0 max-sm:border-b max-sm:border-console-line`}>
+                <Holder issuedTo={l.issuedTo} sub={<span className="font-console-mono">
+                  {l.pgRoleName ?? l.type.toLowerCase()}
+                  {/* Tablets have no room for a Database column, so it rides along here. */}
+                  {showDatabase && <span className="hidden sm:inline lg:hidden"> · {databaseName(l)}</span>}
+                </span>} />
               </td>
               {showDatabase && (
-                <td className={`${td} hidden md:table-cell`}>
+                <td role="cell" className={`${td} hidden max-sm:col-span-2 max-sm:block max-sm:min-w-0 lg:table-cell`}>
                   <span className="flex items-center gap-2">
                     <EnvDot env={l.environment.name} />
-                    <span className="truncate font-console-mono text-xs text-console-ink-2">{l.databaseTarget?.name ?? (l.type === "STATIC_ENV_BUNDLE" ? "Environment bundle" : "Removed database")}</span>
+                    <span className="truncate font-console-mono text-xs text-console-ink-2">{databaseName(l)}</span>
                   </span>
                 </td>
               )}
-              <td className={`${td} hidden sm:table-cell`}><Access lease={l} /></td>
+              <td role="cell" className={`${td} hidden max-sm:block max-sm:min-w-0 sm:table-cell`}><Cap>Access</Cap><Access lease={l} /></td>
               {mode === "live" ? (
-                <td className={td}><TimeLeft lease={l} now={now} horizon={horizon} /></td>
+                <td role="cell" className={`${td} max-sm:min-w-0`}><Cap>Time left</Cap><TimeLeft lease={l} now={now} horizon={horizon} /></td>
               ) : (
                 <>
-                  <td className={`${td} text-console-ink-2`}>
+                  <td role="cell" className={`${td} text-console-ink-2 max-sm:min-w-0`}>
+                    <Cap>Ended</Cap>
                     {timeAgo(l.revokedAt ?? l.expiresAt, now)}
                     {l.revocationReason && <span className="block text-xs text-console-ink-3">{reasonLabel(l.revocationReason)}</span>}
                   </td>
-                  <td className={td}><Ended lease={l} /></td>
+                  <td role="cell" className={`${td} max-sm:min-w-0`}><Cap>Result</Cap><Ended lease={l} /></td>
                 </>
               )}
-              <td className={`${td} whitespace-nowrap text-right`}>
+              <td role="cell" className={`${td} whitespace-nowrap text-right max-sm:col-span-2 max-sm:flex max-sm:justify-end max-sm:border-t max-sm:border-console-line max-sm:py-2 max-sm:empty:hidden`}>
                 {mode === "live"
                   ? <LiveActions lease={l} actions={actions} />
                   : endedSummary(l).tone === "warn" ? (
@@ -118,6 +124,11 @@ export function LeaseTable({ leases, now, mode, showDatabase = true, horizon, em
     </div>
   );
 }
+
+const databaseName = (l: LeaseRecord) => l.databaseTarget?.name ?? (l.type === "STATIC_ENV_BUNDLE" ? "Environment bundle" : "Removed database");
+
+/** A cell's column name, shown only when the row is a card on a phone. */
+const Cap = ({ children }: { children: React.ReactNode }) => <span aria-hidden className="mb-1 hidden text-xs text-console-ink-3 max-sm:block">{children}</span>;
 
 function Access({ lease }: { lease: LeaseRecord }) {
   const a = accessLabel(lease);
@@ -153,7 +164,7 @@ function TimeLeft({ lease, now, horizon }: { lease: LeaseRecord; now: number; ho
         <span className={`whitespace-nowrap tabular-nums ${soon ? "text-brand-amber" : "text-console-ink"}`}>
           {lease.status === "PROVISIONING" ? "Starting…" : formatDuration(left)}
         </span>
-        <span className="hidden truncate text-xs text-console-ink-3 sm:inline">
+        <span className="hidden min-w-0 truncate text-xs text-console-ink-3 lg:block">
           {hb ? <>Heartbeat every {hb}s{lease.lastHeartbeatAt ? ` · last ${timeAgo(lease.lastHeartbeatAt, now)}` : ""}</> : `of ${formatDuration(lease.ttlSeconds)}`}
         </span>
       </div>

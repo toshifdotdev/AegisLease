@@ -26,6 +26,7 @@ const publicPages: Array<[string, string]> = [
   ["privacy", "/privacy"],
   ["terms", "/terms"],
   ["burn", "/burn"],
+  ["not-found", "/no-such-page"],
 ];
 
 for (const [name, path] of publicPages) {
