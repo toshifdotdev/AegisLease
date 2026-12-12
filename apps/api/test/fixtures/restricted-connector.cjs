@@ -63,11 +63,14 @@ async function verifyLease(owner, adminUrl, scope) {
     await extendDynamicPostgresRoleExpiry({ ...lease, newExpiresAt });
     const { rows: [role] } = await owner.query("SELECT rolvaliduntil FROM pg_roles WHERE rolname=$1", [lease.roleName]);
     assert.equal(role.rolvaliduntil.toISOString(), newExpiresAt.toISOString());
+    const outcome = ({ dropped, terminatedSessions, keptObjects, loginDisabledFirst }) =>
+      ({ dropped, terminatedSessions, keptObjects, loginDisabledFirst });
     const result = await revokeDynamicPostgresRole(lease);
-    assert.deepEqual(result, { dropped: true, terminatedSessions: 1 });
+    assert.deepEqual(outcome(result), { dropped: true, terminatedSessions: 1, keptObjects: 0, loginDisabledFirst: true });
     await assert.rejects(session.query("SELECT 1"));
     await assert.rejects(connect(connectionUrl), error => ["28000", "28P01"].includes(error.code));
-    assert.deepEqual(await revokeDynamicPostgresRole(lease), { dropped: false, terminatedSessions: 0 });
+    assert.deepEqual(outcome(await revokeDynamicPostgresRole(lease)),
+      { dropped: false, terminatedSessions: 0, keptObjects: 0, loginDisabledFirst: false });
     console.log(scope + " issued, used, renewed and revoked with a held connection. Reconnect denied.");
   } finally {
     await session.end().catch(() => {});
