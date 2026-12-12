@@ -91,9 +91,11 @@ The review used OWASP's application and API risk categories to organize checks o
 
 ### Item 3 operator configuration and remaining review
 
+With `AEGIS_EGRESS_MODE=public` (the default), customers add webhook receivers and proxy upstreams themselves: each must be an `https://` hostname that resolves only to public internet addresses, checked and pinned again on every request ([FEATURES_DEEP_DIVE.md](FEATURES_DEEP_DIVE.md)). Operator routes take precedence in that mode, and are the only way through with `AEGIS_EGRESS_MODE=allowlist`. The rest of this section describes those routes.
+
 Set `AEGIS_HTTP_EGRESS_ROUTES` on the API and any worker that delivers webhooks. The JSON keys are project IDs. Each project can contain `proxy` maps keyed by `dev`, `staging` or `prod`, and a `webhook` map for project-wide delivery. Each map uses the exact HTTPS origin as its key and one operator-verified public IP as its value. Include the port for nondefault HTTPS ports. Entries approve an origin and its paths. Approve only origins authorized to receive that project's payloads or the specified environment's credentials.
 
-The default `{}` denies delivery. Inventory saved webhooks and active proxy leases before deploying the policy, and add approvals for the destinations that should remain usable. Every attempt checks the current settings, including retries and leases issued before this change. Distribute route updates to all API and worker processes together, and update deployment egress rules to match.
+In allowlist mode the default `{}` denies delivery. Inventory saved webhooks and active proxy leases before deploying the policy, and add approvals for the destinations that should remain usable. Every attempt checks the current settings, including retries and leases issued before this change. Distribute route updates to all API and worker processes together, and update deployment egress rules to match.
 
 JIT claim checks now require current workspace membership and an active, matching lease. Personal override deletion checks the owning workspace and its environment write role. Service-token environment checks and PAT workspace checks reject missing scope.
 

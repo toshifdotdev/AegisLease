@@ -16,9 +16,10 @@ The steps to take AegisLease from this repository to a live, paying service, in 
 10. **You: OAuth apps** for Google, GitHub (owned by the organization) and Microsoft (section 6).
 11. **You: Dodo Payments.** Business verification, the six products and the webhook, test mode first (section 8).
 12. **You: legal and company details.** Company name, address and contact emails in the privacy policy and terms, and a support address (section 9).
-13. **Engineering: staging rehearsal.** Migrations, restore, upgrade, rollback, a Dodo test checkout and the smoke test (sections 7 and 11).
-14. **Production launch** and the smoke test (section 11).
-15. **After launch:** alerts, backup restore test, and the first customer onboarding (section 12).
+13. ✅ **Engineering: self-serve outbound destinations.** Customers add webhook receivers, AI proxy upstreams and public PostgreSQL hosts themselves (`AEGIS_EGRESS_MODE=public`, the default). Each is resolved and pinned on every connection, and private, loopback, link-local and cloud metadata addresses are refused. Operator routes remain as an override (section 7).
+14. **Engineering: staging rehearsal.** Migrations, restore, upgrade, rollback, a Dodo test checkout and the smoke test (sections 7 and 11).
+15. **Production launch** and the smoke test (section 11).
+16. **After launch:** alerts, backup restore test, and the first customer onboarding (section 12).
 
 ---
 
@@ -105,6 +106,7 @@ Set `NEXT_PUBLIC_API_URL=https://api.<your-domain>` on the API and at web build 
 - [ ] **Configure DNS and TLS:**
   - `https://<your-domain>` -> `@aegislease/web` (`NEXT_PUBLIC_API_URL=https://api.<your-domain>`)
   - `https://api.<your-domain>` -> `@aegislease/api` (`CORS_ORIGIN=https://<your-domain>`)
+- [ ] **Outbound destinations:** keep `AEGIS_EGRESS_MODE=public` on the hosted service so customers can add webhooks, AI proxy upstreams and public databases themselves. Give the API tasks outbound internet access on 443 and 5432 only, through a NAT gateway, and no route to other VPCs. Use `allowlist` with operator routes only for locked-down self-hosted installs (`docs/FEATURES_DEEP_DIVE.md`).
 - [ ] **Deploy:** the AWS setup from section 3. Docker Compose (`docker-compose.prod.yml`) and Helm (`charts/aegislease`, see `docs/HIGH_AVAILABILITY.md`) remain for self-hosting customers.
 
 ## 8. Dodo Payments (merchant of record)
