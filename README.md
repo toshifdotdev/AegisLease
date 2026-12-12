@@ -161,7 +161,9 @@ docker compose -f docker-compose.prod.yml up --build
 | Health | http://localhost:4000/api/health | Docker `HEALTHCHECK` target |
 
 The stack ships two PostgreSQL 16 instances (vault + lease target), Redis 7, a one-shot
-Prisma schema push, and non-root, multi-stage images built from `apps/*/Dockerfile`.
+`prisma migrate deploy`, and non-root, multi-stage images built from `apps/*/Dockerfile`.
+It needs `RESEND_API_KEY`, because production mode refuses to start without account email.
+For local development without email, run `npm run infra:up` and the API and web dev servers instead.
 
 ### 2. Run any command with ephemeral secrets — RAM only, never on disk
 
