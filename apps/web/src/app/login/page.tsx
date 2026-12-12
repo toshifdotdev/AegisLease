@@ -468,6 +468,7 @@ export default function LoginPage() {
                       <input
                         type="text"
                         required
+                        aria-label="Workspace slug or ID"
                         value={samlSlugOrId}
                         onChange={(e) => setSamlSlugOrId(e.target.value)}
                         placeholder="Workspace slug (e.g. kestrel-systems)"

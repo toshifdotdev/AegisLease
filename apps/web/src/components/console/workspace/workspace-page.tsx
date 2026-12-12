@@ -9,6 +9,7 @@ import type { WorkspaceDetails } from "@/components/dashboard/types";
 import { OrgAvatar } from "../avatars";
 import { useConsole } from "../console-context";
 import { ImageField } from "../image-field";
+import { LifecycleAction } from "../lifecycle-dialog";
 import { PageHeader } from "../section-page";
 import { fieldClass } from "../ui";
 
@@ -101,16 +102,35 @@ export function WorkspacePage() {
               ] as const).map(([label, value, copy]) => (
                 <div key={label} className="flex min-h-12 items-center gap-4 px-4 py-2.5">
                   <dt className="w-32 shrink-0 text-console-ink-2">{label}</dt>
-                  <dd className={`min-w-0 flex-1 truncate ${copy ? "font-console-mono text-xs" : ""} text-console-ink`}>{value}</dd>
-                  {copy && (
-                    <Button isIconOnly size="sm" variant="ghost" aria-label={`Copy ${label.toLowerCase()}`} className="h-7 w-7 min-w-7" onPress={() => void copyText(value, label)}>
-                      <Copy className="h-3.5 w-3.5" />
-                    </Button>
-                  )}
+                  <dd className="flex min-w-0 flex-1 items-center gap-4">
+                    <span className={`min-w-0 flex-1 truncate ${copy ? "font-console-mono text-xs" : ""} text-console-ink`}>{value}</span>
+                    {copy && (
+                      <Button isIconOnly size="sm" variant="ghost" aria-label={`Copy ${label.toLowerCase()}`} className="h-7 w-7 min-w-7" onPress={() => void copyText(value, label)}>
+                        <Copy className="h-3.5 w-3.5" />
+                      </Button>
+                    )}
+                  </dd>
                 </div>
               ))}
             </dl>
           </section>
+          <LifecycleAction key={d.id} label="Leave workspace" name={d.name} confirmName={false}
+            description="You’ll lose access to this workspace. Your personal, service and proxy tokens here will stop working."
+            onConfirm={async () => {
+              await apiFetch(`/api/orgs/${d.id}/leave`, { method: "POST" });
+              await refreshProfile();
+              notify("ok", `Left ${d.name}`);
+            }} />
+          {activeOrg.role === "OWNER" && <section>
+            <h2 className="mb-3 font-semibold">Danger zone</h2>
+            <LifecycleAction key={d.id + d.name} label="Delete workspace" name={d.name} reauth
+              description="Permanently delete every project, secret, workspace key and audit entry for all members."
+              onConfirm={async input => {
+                await apiFetch(`/api/orgs/${d.id}`, { method: "DELETE", body: JSON.stringify(input) });
+                await refreshProfile();
+                notify("ok", "Workspace deleted");
+              }} />
+          </section>}
         </div>
       )}
     </>

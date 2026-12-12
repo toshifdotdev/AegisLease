@@ -831,7 +831,7 @@ export async function revokeProjectServiceToken(
 // session management, member lifecycle, and email invites.
 // ─────────────────────────────────────────────────────────────────────────────
 
-function requireJwtPrincipal(principal: AuthenticatedPrincipal): void {
+export function requireJwtPrincipal(principal: AuthenticatedPrincipal): void {
   if (principal.authType !== "JWT") {
     throw new HttpError(
       403,
@@ -1062,6 +1062,28 @@ export async function confirmTwoFactor(
   });
 
   return { enabled: true, recoveryCodes };
+}
+
+/** Use the same password or second factor as disabling 2FA. A recovery
+ * code is consumed atomically only if the destructive operation commits. */
+export async function reauthenticate(tx: Prisma.TransactionClient, principal: AuthenticatedPrincipal, input: DisableTwoFactorInput) {
+  requireJwtPrincipal(principal);
+  await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${principal.userId} FOR UPDATE`;
+  const user = await tx.user.findUnique({ where: { id: principal.userId } });
+  if (!user || user.deactivatedAt) throw new HttpError(403, "Account unavailable", "FORBIDDEN");
+  if (input.code) {
+    if (!user.twoFactorEnabled || !await matchesSecondFactor(user, input.code)) {
+      throw new HttpError(403, "Enter a current authenticator code or an unused recovery code.", "TWO_FACTOR_INVALID");
+    }
+    if (!/^\d{6}$/.test(input.code)) {
+      const used = sha256Hex(normalizeRecoveryCode(input.code));
+      const hashes: string[] = JSON.parse(user.twoFactorRecoveryCodes ?? "[]");
+      await tx.user.update({ where: { id: user.id }, data: { twoFactorRecoveryCodes: JSON.stringify(hashes.filter(h => h !== used)) } });
+    }
+  } else if (!input.password || !await verifyPassword(input.password, user.passwordHash)) {
+    throw new HttpError(403, "Password confirmation failed.", "INVALID_CREDENTIALS");
+  }
+  return user;
 }
 
 export async function disableTwoFactor(

@@ -3,9 +3,11 @@ import {
   Activity,
   Bot,
   Building2,
+  CircleUser,
   CreditCard,
   Database,
   Flame,
+  FolderCog,
   GitCompare,
   KeyRound,
   LayoutGrid,
@@ -97,6 +99,16 @@ export const SECTIONS: Record<ConsoleSection, SectionDef> = {
     description: "Your plan, what you're using, and invoices.",
     icon: CreditCard, usesEnvironment: false, keywords: ["subscription", "upgrade", "quota", "invoice"],
   },
+  account: {
+    id: "account", slug: "account", label: "Account", title: "Account settings",
+    description: "Manage your personal data across all workspaces.",
+    icon: CircleUser, usesEnvironment: false, keywords: ["delete", "export", "settings", "privacy"],
+  },
+  project: {
+    id: "project", slug: "project", label: "Project", title: "Project settings",
+    description: "Rename or delete the selected project across all environments.",
+    icon: FolderCog, usesEnvironment: false, keywords: ["rename", "delete", "settings"],
+  },
   workspace: {
     id: "workspace", slug: "workspace", label: "Workspace", title: "Workspace",
     description: "The workspace's name and logo, and the IDs the CLI and API use.",
@@ -117,7 +129,7 @@ export const NAV: NavGroup[] = [
   { id: "access", label: "Access", icon: KeyRound, items: ["leases", "jit", "proxy"] },
   { id: "secrets", label: "Secrets", icon: Lock, items: ["vault", "drift"] },
   { id: "security", label: "Security", icon: ShieldCheck, items: ["canaries", "webhooks", "audit"] },
-  { id: "settings", label: "Settings", icon: SlidersHorizontal, items: ["workspace", "team", "security", "billing"] },
+  { id: "settings", label: "Settings", icon: SlidersHorizontal, items: ["workspace", "project", "team", "security", "account", "billing"] },
 ];
 
 export const sectionHref = (id: ConsoleSection) => {

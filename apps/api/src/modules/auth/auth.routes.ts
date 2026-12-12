@@ -1,7 +1,9 @@
+import { DisableTwoFactorSchema } from "@aegislease/shared";
 import { Router } from "express";
 import { asyncHandler } from "../../utils/async-handler";
+import { deleteAccount, exportAccount } from "../orgs/lifecycle";
 import * as authController from "./auth.controller";
-import { requireAuth, requireAuthOrServiceToken } from "./auth.middleware";
+import { getRequiredPrincipal, requireAuth, requireAuthOrServiceToken } from "./auth.middleware";
 
 export const authRouter = Router();
 
@@ -22,6 +24,13 @@ authRouter.post(
   requireAuth,
   asyncHandler(authController.handleResendVerification)
 );
+authRouter.get("/auth/me/export", requireAuth, asyncHandler(async (req, res) => {
+  const data = await exportAccount(getRequiredPrincipal(req));
+  res.set("Cache-Control", "no-store").attachment("aegislease-account.json").json(data);
+}));
+authRouter.delete("/auth/me", requireAuth, asyncHandler(async (req, res) => {
+  res.json(await deleteAccount(getRequiredPrincipal(req), DisableTwoFactorSchema.parse(req.body)));
+}));
 authRouter.get("/auth/me", requireAuthOrServiceToken, asyncHandler(authController.handleGetCurrentUser));
 
 // ── Two-factor authentication ────────────────────────────────────────────────

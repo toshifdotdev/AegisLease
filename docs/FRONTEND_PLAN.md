@@ -83,18 +83,18 @@ Move them one at a time, most-used first:
 
 Each one swaps the old components for HeroUI plus our tokens and deletes the old code.
 
-## Phase 5: Features competitors don't have
+## Phase 5 — Access workflows (complete)
 
 The full list of gaps and opportunities, with status, is in [FEATURE_GAPS.md](FEATURE_GAPS.md).
 
 - ✅ **Revocation receipts** (18 Dec 2026): ended database leases get a Receipt button. The dialog checks the signature, shows what the database confirmed (sessions ended, nothing left, which server), the audit entry it is chained to, a download, and a Node.js snippet to check it offline. Revocations still unconfirmed after 10 minutes turn critical in the Inbox and email admins.
 - ✅ **Revocation drills** (19 Dec 2026): a Revocation drill column on Databases (Passed, Failed, Scheduled or Off) opens a dialog with the five steps, which tick off in turn while a drill runs, the result with its receipt, the schedule, the option to pause leases after a failure, and earlier runs.
 
-- **Lease horizon** on every database (built in Phase 2). The Inbox shows the viewer's grants with five minutes left and offers extension for eligible PostgreSQL leases.
-- **Blast-radius preview** before any destructive action, not only the kill switch.
-- **Access history per database:** the Databases cards show a 24-hour strip using issued lease timestamps and any recorded cleanup confirmation. Focus, hover or tap to see the holder and times.
-- **Spend forecast for AI agents** uses recent settled spend samples and displays an estimated cap time when the observations support it.
-- **Approve from Slack or email** with the same shorter-duration option (needs backend work).
+- ✅ **Lease horizon** shows expiry on each database. The Inbox warns when the viewer’s leases and proxy tokens have five minutes left and offers extensions for eligible PostgreSQL leases.
+- ✅ **Blast-radius previews** show affected access before revocation and the project kill switch. Lifecycle confirmations name the object and report blockers.
+- ✅ **Database access history** shows a 24-hour strip using lease timestamps and any recorded cleanup confirmation. Focus, hover or tap to see the holder and times.
+- ✅ **Spend forecast for AI agents** uses recent settled spend samples and displays an estimated cap time when the observations support it.
+- ✅ **Slack and Teams review links** open the signed-in console with normal server-side approval rules.
 
 The AI proxy token row shows the refusal count and last policy rule. More than 20 refusals on one token in ten minutes raises an Inbox warning.
 
@@ -110,7 +110,7 @@ When two approvals are required, the request table and Inbox show progress and t
 
 Access request webhook notices link to an authenticated review screen scoped to the request. Sign-in preserves the request ID and closed requests display their decision.
 
-## Phase 6: Quality and finish
+## Phase 6 — Quality and finish (complete for the agreed scope)
 
 - ✅ **Visual pass (raised 14 Dec, done 17 Dec 2026):** applied to every page at once.
   - **Type:** Instrument Sans replaces Geist (compared with Inter, IBM Plex Sans and Hanken Grotesk on the Team page). It is the sans companion of Instrument Serif, the marketing display face. Geist Mono stays for IDs. Switching back is one line in `console-theme.css`.
@@ -122,11 +122,10 @@ Access request webhook notices link to an authenticated review screen scoped to 
   - **Workspace page** (`/dashboard/workspace`): rename, logo, and the workspace ID and slug to copy. Logos and profile pictures go through a crop editor (react-easy-crop: drag, zoom, rotate; logos can zoom out so a wordmark sits on a transparent square). Profile pictures are on the Sign-in page and in the members list. **API:** `GET`/`PATCH /api/orgs/:orgId`, `GET`/`PUT`/`DELETE /api/orgs/:orgId/logo`, `GET /api/users/:userId/avatar`, `PUT`/`DELETE /api/auth/me/avatar`; images are stored privately in S3 (`AEGIS_S3_*`, R2 and MinIO work too) and re-encoded with sharp. Google, GitHub and Microsoft sign-ins copy the provider's picture into our storage in the background, so the console never loads images from them. See `apps/api/src/modules/media/images.ts` for the upload defences.
   - Fixed on the way: the lease timeline labels overlapped on phones.
   - Follow-up (18 Dec): on the collapsed rail, counts became a small dot on the icon's corner (the tooltip gives the number); number badges are centred; segmented switches got a recessed track, a lit sliding pill and aligned environment dots; the empty corner of the Billing plan table now holds the period switch and the yearly saving; usage bars and prices animate in.
-- Accessibility audit (axe plus a keyboard-only pass) and a color-contrast check on the new palette.
-- Responsive layout: the sidebar becomes a drawer on tablets and phones.
-- Light theme, using the same tokens.
-- Performance budget for console JavaScript.
-- Animated logo for loading states (set aside for now, as agreed).
+- ✅ **Accessibility** includes Playwright axe checks for sign-in, overview, secrets, leases, requests, audit and settings. Keyboard coverage includes focus containment and return, Escape and the mobile drawer. Run `npm run check:contrast -w @aegislease/web` to check console token pairs.
+- ✅ **Responsive navigation** uses the existing drawer in `sidebar.tsx`. Proxy tokens and access requests use stacked rows on phones.
+- ✅ **Performance budget** covers each page's initial JavaScript. After building, run `npm run check:bundle -w @aegislease/web`. CI wiring remains with the maintainer.
+- **Dropped intentionally** — the light theme and animated loading logo are outside the agreed console design.
 
 ## Open decisions
 

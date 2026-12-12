@@ -94,7 +94,7 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
         style={{ ["--al-sidebar-current" as string]: `${sidebarWidth}px`, gridTemplateColumns: `${sidebarWidth}px minmax(0,1fr)` }}
       >
         <Sidebar layout={layout} mobileOpen={mobileOpen} onCloseMobile={() => setMobileOpen(false)} />
-        <div ref={mainRef} className="console-main flex min-h-screen min-w-0 flex-col lg:min-h-0">
+        <div inert={mobileOpen} ref={mainRef} className="console-main flex min-h-screen min-w-0 flex-col lg:min-h-0">
           <Topbar onOpenMobileNav={() => setMobileOpen(true)} onToggleSidebar={toggleSidebar} collapsed={layout.collapsed} />
           {!profile.emailVerified && <VerifyEmailNotice onSent={() => notify("ok", "Verification email sent")} />}
           <main id="console-main" className="min-w-0 flex-1 overflow-x-clip">

@@ -22,6 +22,8 @@ export type ConsoleSection =
   | "team"
   | "security"
   | "billing"
+  | "account"
+  | "project"
   | "workspace";
 
 export interface OrgSummary {

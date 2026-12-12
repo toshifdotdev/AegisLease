@@ -4,8 +4,9 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { motion } from "framer-motion";
+import { FocusScope } from "react-aria";
 import { Dropdown } from "@heroui/react";
-import { ArrowUpRight, BookOpen, Building2, Check, ChevronsUpDown, LogOut, Plus, ShieldCheck, X } from "lucide-react";
+import { ArrowUpRight, BookOpen, Building2, Check, ChevronsUpDown, CircleUser, LogOut, Plus, ShieldCheck, X } from "lucide-react";
 import type { ConsoleSection } from "@/components/dashboard/types";
 import { OrgAvatar, UserAvatar } from "./avatars";
 import { useConsole } from "./console-context";
@@ -29,7 +30,13 @@ const roleLabel = (r: string) => r.charAt(0) + r.slice(1).toLowerCase();
 export function Sidebar({ layout, mobileOpen, onCloseMobile }: { layout: SidebarLayout; mobileOpen: boolean; onCloseMobile: () => void }) {
   const pathname = usePathname();
   const current = sectionFromPath(pathname);
-  const { collapsed } = layout;
+  const collapsed = !mobileOpen && layout.collapsed;
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const desktop = window.matchMedia("(min-width: 64rem)");
+    desktop.addEventListener("change", onCloseMobile);
+    return () => desktop.removeEventListener("change", onCloseMobile);
+  }, [mobileOpen, onCloseMobile]);
   const { pendingReviews, recentTrips } = useAttention();
   // A count for things waiting on you, a red dot for something that went wrong.
   const badges: Partial<Record<ConsoleSection, Badge>> = {
@@ -39,12 +46,16 @@ export function Sidebar({ layout, mobileOpen, onCloseMobile }: { layout: Sidebar
 
   return (
     <>
-      {mobileOpen && <button type="button" aria-label="Close navigation" onClick={onCloseMobile} className="console-fade-in fixed inset-0 z-40 bg-black/60 backdrop-blur-[2px] lg:hidden" />}
+      {mobileOpen && <div aria-hidden onClick={onCloseMobile} className="console-fade-in fixed inset-0 z-40 bg-black/60 backdrop-blur-[2px] lg:hidden" />}
+      <FocusScope key={mobileOpen ? "drawer" : "rail"} contain={mobileOpen} restoreFocus={mobileOpen} autoFocus={mobileOpen}>
       <aside
         id="console-navigation"
         aria-label="Main"
+        role={mobileOpen ? "dialog" : undefined}
+        aria-modal={mobileOpen || undefined}
+        onKeyDown={e => { if (mobileOpen && !e.defaultPrevented && e.key === "Escape") onCloseMobile(); }}
         data-collapsed={collapsed || undefined}
-        className={`console-sidebar fixed inset-y-0 left-0 z-50 flex w-[var(--al-sidebar-current)] flex-col border-r border-console-line bg-console-sidebar px-2.5 pb-3 transition-transform duration-200 ease-console lg:sticky lg:top-0 lg:z-20 lg:h-screen lg:translate-x-0 lg:border-r-0 ${mobileOpen ? "translate-x-0 shadow-[24px_0_60px_-20px_rgba(0,0,0,0.8)]" : "-translate-x-full"}`}
+        className={`console-sidebar fixed inset-y-0 left-0 z-50 flex w-[var(--al-sidebar-current)] flex-col border-r border-console-line bg-console-sidebar px-2.5 pb-3 transition-transform duration-200 ease-console lg:sticky lg:top-0 lg:z-20 lg:h-screen lg:translate-x-0 lg:border-r-0 ${mobileOpen ? "translate-x-0 !w-[min(85vw,280px)] shadow-[24px_0_60px_-20px_rgba(0,0,0,0.8)]" : "invisible -translate-x-full lg:visible"}`}
       >
         <div className="flex h-[60px] shrink-0 items-center gap-1 pt-1">
           <WorkspaceSwitcher collapsed={collapsed} />
@@ -73,6 +84,7 @@ export function Sidebar({ layout, mobileOpen, onCloseMobile }: { layout: Sidebar
         </div>
         <ResizeHandle layout={layout} />
       </aside>
+      </FocusScope>
     </>
   );
 }
@@ -122,7 +134,8 @@ function WorkspaceSwitcher({ collapsed }: { collapsed: boolean }) {
   const router = useRouter();
   return (
     <Dropdown>
-      <Dropdown.Trigger aria-label="Switch workspace" className={`group flex h-11 min-w-0 flex-1 items-center gap-2.5 rounded-[10px] text-left outline-none transition-colors hover:bg-white/[0.04] data-[focus-visible=true]:ring-2 data-[focus-visible=true]:ring-[var(--al-accent)] ${collapsed ? "justify-center px-0" : "px-2"}`}>
+      <Dropdown.Trigger className={`group flex h-11 min-w-0 flex-1 items-center gap-2.5 rounded-[10px] text-left outline-none transition-colors hover:bg-white/[0.04] data-[focus-visible=true]:ring-2 data-[focus-visible=true]:ring-[var(--al-accent)] ${collapsed ? "justify-center px-0" : "px-2"}`}>
+        <span className="sr-only">Switch workspace</span>
         <OrgAvatar org={activeOrg} size={28} />
         {!collapsed && (
           <>
@@ -165,7 +178,8 @@ function UserMenu({ collapsed }: { collapsed: boolean }) {
   const router = useRouter();
   return (
     <Dropdown>
-      <Dropdown.Trigger aria-label="Account" className={`group flex h-12 w-full items-center gap-2.5 rounded-[10px] border border-console-line bg-white/[0.02] text-left outline-none transition-colors hover:border-console-line-strong hover:bg-white/[0.04] data-[focus-visible=true]:ring-2 data-[focus-visible=true]:ring-[var(--al-accent)] ${collapsed ? "justify-center border-transparent bg-transparent px-0" : "px-2"}`}>
+      <Dropdown.Trigger className={`group flex h-12 w-full items-center gap-2.5 rounded-[10px] border border-console-line bg-white/[0.02] text-left outline-none transition-colors hover:border-console-line-strong hover:bg-white/[0.04] data-[focus-visible=true]:ring-2 data-[focus-visible=true]:ring-[var(--al-accent)] ${collapsed ? "justify-center border-transparent bg-transparent px-0" : "px-2"}`}>
+        <span className="sr-only">Account</span>
         <UserAvatar name={profile.name} userId={profile.id} version={profile.avatarVersion} size={28} />
         {!collapsed && (
           <>
@@ -178,7 +192,8 @@ function UserMenu({ collapsed }: { collapsed: boolean }) {
         )}
       </Dropdown.Trigger>
       <Dropdown.Popover placement="top start" className="min-w-60 font-console">
-        <Dropdown.Menu aria-label="Account" onAction={(key) => (key === "signout" ? signOut() : router.push(sectionHref("security")))}>
+        <Dropdown.Menu aria-label="Account" onAction={(key) => (key === "signout" ? signOut() : router.push(sectionHref(key === "account" ? "account" : "security")))}>
+          <Dropdown.Item id="account" textValue="Account settings"><span className="flex items-center gap-2"><CircleUser className="h-3.5 w-3.5" aria-hidden />Account settings</span></Dropdown.Item>
           <Dropdown.Item id="security" textValue="Sign-in and security"><span className="flex items-center gap-2"><ShieldCheck className="h-3.5 w-3.5" aria-hidden />Sign-in & security</span></Dropdown.Item>
           <Dropdown.Item id="signout" textValue="Sign out"><span className="flex items-center gap-2"><LogOut className="h-3.5 w-3.5" aria-hidden />Sign out</span></Dropdown.Item>
         </Dropdown.Menu>

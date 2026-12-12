@@ -7,6 +7,8 @@
     "build": "next build",
     "start": "next start -p 3000",
     "typecheck": "tsc --noEmit",
+    "check:bundle": "node scripts/check-bundle-budget.mjs",
+    "check:contrast": "node scripts/check-contrast.mjs",
     "test:visual": "playwright test",
     "test:visual:update": "playwright test --update-snapshots"
   },
@@ -28,6 +30,7 @@
     "react-easy-crop": "^6.2.5"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@playwright/test": "^1.65.2",
     "@tailwindcss/postcss": "^4.3.5",
     "@types/node": "^22.13.10",

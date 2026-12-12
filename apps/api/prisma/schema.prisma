@@ -137,6 +137,12 @@ enum AuditAction {
   REVOCATION_DRILL_PASSED
   REVOCATION_DRILL_FAILED
   REVOCATION_DRILL_SETTINGS_UPDATED
+  ACCOUNT_DATA_EXPORTED
+  ACCOUNT_DELETED
+  ORG_DELETED
+  MEMBER_LEFT
+  PROJECT_RENAMED
+  PROJECT_DELETED
 }
 
 model User {
@@ -330,7 +336,6 @@ model Project {
   webhooks        ProjectWebhook[]
   agents          AgentIdentity[]
   canaries        CanaryToken[]
-  auditLogs       AuditLog[]
 
   @@unique([organizationId, name])
   @@index([organizationId])
@@ -709,8 +714,7 @@ model AuditLog {
   entryHash      String
   createdAt      DateTime    @default(now())
 
-  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
-  project      Project?      @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   @@index([organizationId, sequence])
   @@index([projectId, sequence])

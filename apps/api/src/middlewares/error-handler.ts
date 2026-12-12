@@ -24,6 +24,7 @@ export function errorHandler(
   if (err instanceof HttpError) {
     res.status(err.statusCode).json({
       error: err.code,
+      blockers: err.blockers,
       message: err.message,
     });
     return;

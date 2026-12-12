@@ -31,14 +31,14 @@ export const CATEGORY: Record<AuditAction, AuditCategory> = {
   REFRESH_TOKEN_REUSE: "security", WEBHOOK_ENDPOINT_CREATED: "security", WEBHOOK_ENDPOINT_UPDATED: "security",
   WEBHOOK_ENDPOINT_DELETED: "security", WEBHOOK_SECRET_ROTATED: "security", WEBHOOK_TEST: "security",
   AUDIT_RETENTION_UPDATED: "security", AUDIT_PRUNED: "security",
-  ORG_CREATED: "people", MEMBER_ADDED: "people", MEMBER_INVITED: "people", MEMBER_INVITE_REVOKED: "people", MEMBER_REMOVED: "people",
+  ORG_CREATED: "people", MEMBER_ADDED: "people", MEMBER_LEFT: "people", MEMBER_INVITED: "people", MEMBER_INVITE_REVOKED: "people", MEMBER_REMOVED: "people",
   MEMBER_ROLE_CHANGED: "people", API_TOKEN_CREATED: "people", API_TOKEN_REVOKED: "people", SERVICE_TOKEN_CREATED: "people",
   SERVICE_TOKEN_REVOKED: "people", EMAIL_VERIFIED: "people", PASSWORD_RESET: "people", TWO_FACTOR_ENABLED: "people",
   TWO_FACTOR_DISABLED: "people", TWO_FACTOR_RECOVERY_CODES_RESET: "people", SESSION_REVOKED: "people", OIDC_LOGIN: "people", SAML_CONFIGURED: "people", SAML_LOGIN: "people",
   SCIM_TOKEN_CREATED: "people", SCIM_TOKEN_REVOKED: "people", SCIM_USER_PROVISIONED: "people", SCIM_USER_UPDATED: "people",
   SCIM_USER_DEACTIVATED: "people",
-  PROJECT_CREATED: "workspace", BILLING_SUBSCRIPTION_UPDATED: "workspace",
-  ORG_UPDATED: "workspace", ORG_LOGO_UPDATED: "workspace", ORG_LOGO_REMOVED: "workspace",
+  PROJECT_CREATED: "workspace", PROJECT_RENAMED: "workspace", PROJECT_DELETED: "workspace", BILLING_SUBSCRIPTION_UPDATED: "workspace",
+  ACCOUNT_DELETED: "people", ACCOUNT_DATA_EXPORTED: "people", ORG_DELETED: "workspace", ORG_UPDATED: "workspace", ORG_LOGO_UPDATED: "workspace", ORG_LOGO_REMOVED: "workspace",
   REVOCATION_RECEIPT_ISSUED: "access", LEASE_REVOCATION_STALLED: "access",
   REVOCATION_DRILL_PASSED: "access", REVOCATION_DRILL_FAILED: "access", REVOCATION_DRILL_SETTINGS_UPDATED: "access",
 };
@@ -127,6 +127,7 @@ export function describe(e: Pick<AuditEntry, "action" | "metadata" | "targetId">
     case "REVOCATION_DRILL_FAILED": return `Revocation drill failed on ${str(m.targetName) ?? "a database"}${str(m.failedStep) ? ` at "${String(m.failedStep).replace(/_/g, " ")}"` : ""}`;
     case "REVOCATION_DRILL_SETTINGS_UPDATED": return m.enabled ? `Turned on revocation drills for ${str(m.targetName) ?? "a database"}, every ${n("intervalHours") ?? 24} h` : `Turned off revocation drills for ${str(m.targetName) ?? "a database"}`;
     case "LEASE_REVOCATION_STALLED": return `The database still hadn't confirmed ${str(m.pgRoleName) ?? "a lease"} gone after ${n("minutesPending") ?? "?"} min`;
+    case "MEMBER_LEFT": return "Left the workspace";
     case "MEMBER_ADDED": return `Added ${who(m) ?? "a member"}${str(m.role) ? ` as ${role(m.role)}` : ""}`;
     case "MEMBER_INVITED": return `Invited ${who(m) ?? "someone"}${str(m.role) ? ` as ${role(m.role)}` : ""}`;
     case "MEMBER_INVITE_REVOKED": return `Cancelled the invite for ${who(m) ?? "someone"}`;
@@ -150,6 +151,8 @@ export function describe(e: Pick<AuditEntry, "action" | "metadata" | "targetId">
     case "SCIM_USER_PROVISIONED": return `Your directory added ${str(m.email) ?? "a person"}`;
     case "SCIM_USER_UPDATED": return `Your directory updated ${str(m.email) ?? "a person"}`;
     case "SCIM_USER_DEACTIVATED": return `Your directory deactivated ${str(m.email) ?? "a person"}`;
+    case "PROJECT_RENAMED": return `Renamed ${m.previousName} to ${m.name}`;
+    case "PROJECT_DELETED": return `Deleted project ${m.name}`;
     case "PROJECT_CREATED": return `Created the project ${str(m.name) ?? ""}`.trim();
     case "BILLING_SUBSCRIPTION_UPDATED":
       return m.previousTier && m.newTier && m.previousTier !== m.newTier

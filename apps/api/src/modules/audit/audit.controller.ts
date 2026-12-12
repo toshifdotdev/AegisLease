@@ -89,13 +89,20 @@ export async function handleStreamOrganizationAuditLogs(
   const subscriber = createBullMqConnection();
   await subscriber.subscribe(auditService.AUDIT_STREAM_CHANNEL);
 
-  const onMessage = (channel: string, rawMessage: string) => {
+  const onMessage = async (channel: string, rawMessage: string) => {
     if (channel !== auditService.AUDIT_STREAM_CHANNEL) return;
     try {
       const parsed = JSON.parse(rawMessage) as {
         organizationId?: string | null;
       };
       if (parsed.organizationId === orgId) {
+        // Long-lived streams must not outlive a membership or deleted account.
+        try {
+          await assertOrgRole(principal, orgId, "READER");
+        } catch {
+          res.end();
+          return;
+        }
         res.write(`event: audit\ndata: ${rawMessage}\n\n`);
       }
     } catch {
@@ -106,6 +113,7 @@ export async function handleStreamOrganizationAuditLogs(
   subscriber.on("message", onMessage);
 
   const heartbeat = setInterval(() => {
+    void assertOrgRole(principal, orgId, "READER").catch(() => res.end());
     res.write(`: heartbeat ${Date.now()}\n\n`);
   }, 15_000);
   heartbeat.unref();

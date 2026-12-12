@@ -111,6 +111,11 @@ jobs:
           npm --workspace=@aegislease/api run build
           npm --workspace=@aegislease/web run build
 
+      - name: Check web first-load JavaScript budgets and colour contrast
+        run: |
+          npm --workspace=@aegislease/web run check:bundle
+          npm --workspace=@aegislease/web run check:contrast
+
   web-visual-regression:
     name: Web visual regression (Playwright)
     runs-on: windows-latest # baselines in apps/web/tests/visual/__screenshots__ were recorded on Windows
