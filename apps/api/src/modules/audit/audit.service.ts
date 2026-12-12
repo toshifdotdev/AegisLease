@@ -63,15 +63,30 @@ export function computeAuditEntryHash(input: {
   return crypto.createHash("sha256").update(payload, "utf8").digest("hex");
 }
 
+/**
+ * Serializes chain appends per organization, so concurrent requests never fork prevHash.
+ *
+ * Lock order is the workspace row, then the chain. The audit row's foreign key takes a
+ * key-share lock on the workspace row; taken after the chain lock, it would deadlock
+ * with a transaction that holds the row FOR UPDATE (plan checks, billing, membership
+ * changes) and then appends. Take any FOR UPDATE on the workspace row before the
+ * first audit entry of a transaction. A caller that will update the row passes "update".
+ */
+async function lockAuditChain(tx: Prisma.TransactionClient, organizationId: string | null, row: "share" | "update" = "share") {
+  if (organizationId && row === "update") {
+    await tx.$executeRaw`SELECT 1 FROM "Organization" WHERE id = ${organizationId} FOR NO KEY UPDATE`;
+  } else if (organizationId) {
+    await tx.$executeRaw`SELECT 1 FROM "Organization" WHERE id = ${organizationId} FOR KEY SHARE`;
+  }
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(${computeChainLockId(organizationId)});`;
+}
+
 async function insertChainedAuditRow(
   tx: Prisma.TransactionClient,
   params: RecordAuditParams
 ) {
   const orgId = params.organizationId ?? null;
-  const lockId = computeChainLockId(orgId);
-
-  // Serialize chain appends per organization so concurrent requests never fork prevHash
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(${lockId});`;
+  await lockAuditChain(tx, orgId);
 
   const latest = await tx.auditLog.findFirst({
     where: { organizationId: orgId },
@@ -208,7 +223,7 @@ export async function recordProxyDenialAudit(
   organizationId: string, projectId: string, leaseId: string, code: string, totalForCode: number,
 ) {
   await prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${computeChainLockId(organizationId)});`;
+    await lockAuditChain(tx, organizationId);
     const last = await tx.auditLog.findFirst({
       where: { organizationId, targetId: leaseId, action: "PROXY_REQUEST_DENIED", metadata: { path: ["code"], equals: code } },
       orderBy: { sequence: "desc" }, select: { metadata: true },
@@ -547,7 +562,8 @@ export async function pruneAuditLogsPastRetention(): Promise<number> {
 async function pruneOrganizationAuditLog(organizationId: string, cutoff: Date, retentionDays: number): Promise<number> {
   return prisma.$transaction(async (tx) => {
     // Same lock as appends, so no entry is chained onto a row being removed.
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${computeChainLockId(organizationId)});`;
+    // The workspace row is updated below, so it's locked for that first.
+    await lockAuditChain(tx, organizationId, "update");
     const boundary = await tx.auditLog.findFirst({
       where: { organizationId, createdAt: { lt: cutoff } },
       orderBy: { sequence: "desc" },
