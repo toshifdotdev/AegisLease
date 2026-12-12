@@ -123,8 +123,9 @@ Access request webhook notices link to an authenticated review screen scoped to 
   - Fixed on the way: the lease timeline labels overlapped on phones.
   - Follow-up (18 Dec): on the collapsed rail, counts became a small dot on the icon's corner (the tooltip gives the number); number badges are centred; segmented switches got a recessed track, a lit sliding pill and aligned environment dots; the empty corner of the Billing plan table now holds the period switch and the yearly saving; usage bars and prices animate in.
 - ✅ **Accessibility** includes Playwright axe checks for sign-in, overview, secrets, leases, requests, audit and settings. Keyboard coverage includes focus containment and return, Escape and the mobile drawer. Run `npm run check:contrast -w @aegislease/web` to check console token pairs.
-- ✅ **Responsive navigation** uses the existing drawer in `sidebar.tsx`. Proxy tokens and access requests use stacked rows on phones.
-- ✅ **Performance budget** covers each page's initial JavaScript. After building, run `npm run check:bundle -w @aegislease/web`. CI wiring remains with the maintainer.
+- ✅ **Responsive layouts** use the existing drawer in `sidebar.tsx`. Database leases, proxy tokens and access requests become cards on phones, and on tablets the lease ledger moves the database name under the holder, so row actions stay on screen. Every console page was checked at 390, 820, 1024 and 1280 px wide: none scrolls sideways. Only the Billing plan comparison scrolls inside its card on phones, with the feature names pinned.
+- ✅ **Performance budget** covers each page's initial JavaScript. After building, run `npm run check:bundle -w @aegislease/web`. CI runs it, and the contrast check, after every production build.
+- ✅ **Error pages:** a 404 page, an error page for the public site, a last-resort page if the root layout fails, and a console error that keeps the sidebar and top bar so other pages still work. Each shows only the error reference, never the message.
 - **Dropped intentionally** — the light theme and animated loading logo are outside the agreed console design.
 
 ## Open decisions
