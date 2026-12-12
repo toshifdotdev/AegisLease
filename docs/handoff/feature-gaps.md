@@ -1,5 +1,14 @@
 # Feature gaps handoff
 
+## Lifecycle and console quality
+
+- **Project settings** lets admins and owners rename a project or confirm deletion by typing its name. Blocker links lead to leases, proxy tokens, requests and registered databases. Provisioning and unconfirmed cleanup count as live. The built-in sandbox clears with the project. Historical project IDs remain signed after deletion.
+- **Workspace settings** lets members leave and owners delete. The last active owner must transfer ownership or delete the workspace. Leaving revokes scoped credentials while other workspaces remain usable. Deletion clears the live KEK envelope and removes the workspace chain. The platform chain records the deletion. Resolve connectors, external targets, live leases and active or past-due subscriptions first.
+- **Account settings** exports personal metadata as a JSON attachment. Deletion lists sole-owner workspaces, requires re-authentication and preserves existing audit actors. [Lifecycle guidance](../LIFECYCLE.md) covers SSO-only accounts, token scope, media and backup limits. The six operations are documented in [OpenAPI](../openapi.json).
+- **Migrations** apply in order from `20261224000000_project_lifecycle` through `20261224000300_account_lifecycle`. The project audit FK is removed to preserve the signed ID. The organization audit FK cascades to prevent merging detached rows into the platform chain. Existing hashes are unchanged. Run `apps/api/test/lifecycle.test.ts` in CI with PostgreSQL and Redis, including concurrent departures and post-delete chain verification.
+- **Accessibility** uses `apps/web/tests/visual/accessibility.spec.ts` with the existing mock API. It exercises ten routes, lifecycle confirmations, nested mobile navigation, overlays and project blockers. Run `npm run check:contrast -w @aegislease/web` for normal-size text contrast.
+- **Bundle size** uses `npm run build -w @aegislease/web` followed by `npm run check:bundle -w @aegislease/web`. The budgets cover the union of runtime, layout and page chunks in raw bytes per page, including dynamic routes. Review increases before regenerating the 10% allowance with `npm run check:bundle -w @aegislease/web -- --update`. CI wiring is left to the maintainer.
+
 ## I7: proxy response protection
 
 - Proxy policy and forwarding: `apps/api/src/modules/proxy/proxy.service.ts`. The deny list defaults to empty, precedes the allowlist and quota consumption, and applies to paths relative to the upstream base. Repeated slashes are collapsed in every proxy path, and blocked prefixes match case-insensitively (ASCII), so `//OAuth/token` can't slip past `/oauth/token`. Owners can enter token-issuing prefixes at issue time. Exact credential, prefixed credential and standard base64 forms are removed from forwarded response headers, buffered bytes and SSE. Metering reads the original body. Unexpected content encoding fails closed.
