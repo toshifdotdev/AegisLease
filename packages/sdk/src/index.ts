@@ -62,6 +62,18 @@ export interface DynamicPgLeaseResponse {
   };
 }
 
+export interface QueryResult {
+  leaseId: string;
+  databaseTargetId: string | null;
+  columns: string[];
+  rows: unknown[][];
+  rowCount: number;
+  truncated: boolean;
+  durationMs: number;
+  /** CONFIRMED once the database shows the temporary login is gone. */
+  revocation: { state: string; verifiedAt: string | null };
+}
+
 export interface BurnLinkResponse {
   token: string;
   tokenPrefix: string;
@@ -141,12 +153,30 @@ export class AegisApiClient {
     ttlSeconds: number;
     heartbeatIntervalSeconds?: number;
     databaseTargetId?: string;
+    /** An existing role the target admin approved for leases. */
+    grantRole?: string;
     issuedTo?: string;
   }): Promise<DynamicPgLeaseResponse> {
     return this.requestJson<DynamicPgLeaseResponse>("POST", "/api/leases", {
       ...params,
       type: "POSTGRES_DYNAMIC",
     });
+  }
+
+  /**
+   * Runs one read-only statement without receiving any database credential.
+   * The server issues a short READ_ONLY lease, runs the statement and revokes it.
+   */
+  public queryDatabase(params: {
+    projectId: string;
+    environment: EnvironmentName;
+    sql: string;
+    maxRows?: number;
+    databaseTargetId?: string;
+    grantRole?: string;
+    issuedTo?: string;
+  }): Promise<QueryResult> {
+    return this.requestJson<QueryResult>("POST", "/api/leases/query", params);
   }
 
   public sendLeaseHeartbeat(
@@ -202,6 +232,8 @@ export class AegisApiClient {
     leaseId: string;
     issuedTo: string | null;
     status: string;
+    /** The token's stored key=value labels. */
+    labels: string[];
     usedRequests: number | null;
     remainingRequests: number | null;
     maxRequests: number | null;
@@ -219,7 +251,10 @@ export class AegisApiClient {
     maxRequests?: number;
     maxRequestsPerMinute?: number;
     allowedMethods?: string[];
+    blockedPathPrefixes?: string[];
     allowedPathPrefixes?: string[];
+    /** Up to 20 key=value labels for the token's run, ticket or other metadata. */
+    labels?: string[];
     ttlSeconds?: number;
     issuedTo?: string;
     heartbeatIntervalSeconds?: number;
@@ -227,7 +262,7 @@ export class AegisApiClient {
     spendCapUsd?: number;
     agentId?: string;
   }): Promise<{
-    lease: { id: string; expiresAt: string };
+    lease: { id: string; expiresAt: string; labels: string[] };
     proxy: {
       proxyToken: string;
       proxyBasePath: string;
@@ -249,12 +284,14 @@ export class AegisApiClient {
     const method = (params.method ?? "POST").toUpperCase();
     const hasBody =
       params.body !== undefined && method !== "GET" && method !== "HEAD";
-    const url = `${this.apiUrl}/api/proxy/${params.proxyToken}/${params.path.replace(/^\/+/, "")}`;
+    // The token goes in a header so it never appears in access logs that record URLs.
+    const url = `${this.apiUrl}/api/proxy/${params.path.replace(/^\/+/, "")}`;
     const response = await fetch(url, {
       method,
       headers: {
         ...(hasBody ? { "content-type": "application/json" } : {}),
         ...(params.headers ?? {}),
+        "x-aegis-proxy-token": params.proxyToken,
       },
       body: hasBody ? JSON.stringify(params.body) : undefined,
     });

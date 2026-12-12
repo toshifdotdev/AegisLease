@@ -55,12 +55,12 @@ export function NoirArchitectureBento() {
       {/* BENTO 1 (7 Cols): Per-Tenant Two-Layer AES-256-GCM Envelope */}
       <SpotlightCard
         glowColor="rgba(255, 255, 255, 0.08)"
-        className="specular-card rounded-2xl border border-white/[0.1] p-6 sm:p-8 lg:col-span-7"
+        className="specular-card rounded-2xl border border-white/10 p-6 sm:p-8 lg:col-span-7"
       >
         <div className="flex h-full flex-col justify-between">
           <div>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-2 rounded-md border border-white/[0.14] bg-white/[0.03] px-2.5 py-1 font-mono text-[11px] text-neutral-300">
+              <span className="inline-flex items-center gap-2 rounded-md border border-white/[0.14] bg-white/3 px-2.5 py-1 font-mono text-[11px] text-neutral-300">
                 <KeyRound className="h-3 w-3 text-white" />
                 Per-Tenant Envelope Vault
               </span>
@@ -72,7 +72,7 @@ export function NoirArchitectureBento() {
             <h3 className="mt-4 text-xl font-semibold tracking-tight text-white sm:text-2xl">
               Isolated tenant KEKs with zero-decryption key rotation.
             </h3>
-            <p className="mt-2 max-w-xl text-xs leading-relaxed text-neutral-400 sm:text-sm">
+            <p className="mt-2 max-w-xl text-xs leading-relaxed text-neutral-400 sm:text-sm sm:leading-5">
               Every secret mints a random 256-bit{" "}
               <strong className="text-neutral-200">DEK</strong> wrapped by that
               organization&apos;s own isolated{" "}
@@ -82,12 +82,12 @@ export function NoirArchitectureBento() {
             </p>
           </div>
 
-          <div className="mt-7 rounded-xl border border-white/[0.09] bg-[#040406] p-4 sm:p-5">
+          <div className="mt-7 rounded-xl border border-white/9 bg-[#040406] p-4 sm:p-5">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.07] pb-3.5">
               <div className="flex items-center gap-2.5 font-mono text-xs tabular-nums">
                 <span className="h-1.5 w-1.5 rounded-full bg-white" />
                 <span className="text-neutral-400">Tenant Keyring:</span>
-                <span className="rounded border border-white/15 bg-white/10 px-2 py-0.5 font-semibold text-white">
+                <span className="rounded-sm border border-white/15 bg-white/10 px-2 py-0.5 font-semibold text-white">
                   ORG_KEK_v0{kekVersion}
                 </span>
               </div>
@@ -114,8 +114,8 @@ export function NoirArchitectureBento() {
                   key={item.name}
                   className={`rounded-lg border p-3 font-mono text-[11px] tabular-nums transition-all duration-300 ${
                     rotating
-                      ? "border-white/50 bg-white/[0.09]"
-                      : "border-white/[0.07] bg-white/[0.02]"
+                      ? "border-white/50 bg-white/9"
+                      : "border-white/[0.07] bg-white/2"
                   }`}
                 >
                   <div className="truncate font-semibold text-neutral-200">
@@ -127,7 +127,7 @@ export function NoirArchitectureBento() {
                       → v0{kekVersion}
                     </span>
                   </div>
-                  <div className="mt-1.5 rounded bg-black/70 px-2 py-1 text-[9px] text-neutral-500">
+                  <div className="mt-1.5 rounded-sm bg-black/70 px-2 py-1 text-[9px] text-neutral-500">
                     keyType: &quot;org&quot; · untouched
                   </div>
                 </div>
@@ -140,11 +140,11 @@ export function NoirArchitectureBento() {
       {/* BENTO 2 (5 Cols): Dynamic PostgreSQL Role Broker + Verified Rotation */}
       <SpotlightCard
         glowColor="rgba(255, 255, 255, 0.08)"
-        className="specular-card rounded-2xl border border-white/[0.1] p-6 sm:p-8 lg:col-span-5"
+        className="specular-card rounded-2xl border border-white/10 p-6 sm:p-8 lg:col-span-5"
       >
         <div className="flex h-full flex-col justify-between">
           <div>
-            <span className="inline-flex items-center gap-2 rounded-md border border-white/[0.14] bg-white/[0.03] px-2.5 py-1 font-mono text-[11px] text-neutral-300">
+            <span className="inline-flex items-center gap-2 rounded-md border border-white/[0.14] bg-white/3 px-2.5 py-1 font-mono text-[11px] text-neutral-300">
               <Database className="h-3 w-3 text-white" />
               Dynamic PostgreSQL Broker
             </span>
@@ -152,7 +152,7 @@ export function NoirArchitectureBento() {
             <h3 className="mt-4 text-xl font-semibold tracking-tight text-white">
               Ephemeral SQL roles &amp; verified admin rotation.
             </h3>
-            <p className="mt-2 text-xs leading-relaxed text-neutral-400 sm:text-sm">
+            <p className="mt-2 text-xs leading-relaxed text-neutral-400 sm:text-sm sm:leading-5">
               Serialized via{" "}
               <code className="font-mono text-neutral-200">pg_advisory_lock</code>,
               backed by verified root rotation with automatic rollback on probe
@@ -164,7 +164,7 @@ export function NoirArchitectureBento() {
             </p>
           </div>
 
-          <div className="mt-6 space-y-2 rounded-xl border border-white/[0.09] bg-[#040406] p-4 font-mono text-[11px] tabular-nums">
+          <div className="mt-6 space-y-2 rounded-xl border border-white/9 bg-[#040406] p-4 font-mono text-[11px] tabular-nums">
             {[
               { step: "1. CREATE ROLE lease_8f2a", badge: "CONN LIMIT 3" },
               { step: "2. GRANT SELECT · timeout=5s", badge: "VALID +30m" },
@@ -175,8 +175,8 @@ export function NoirArchitectureBento() {
                 key={row.step}
                 className={`flex items-center justify-between rounded-lg border px-3 py-2 transition ${
                   pgTick === idx
-                    ? "border-white/35 bg-white/[0.08] text-white"
-                    : "border-white/[0.05] bg-white/[0.02] text-neutral-500"
+                    ? "border-white/35 bg-white/8 text-white"
+                    : "border-white/5 bg-white/2 text-neutral-500"
                 }`}
               >
                 <span className="truncate pr-2">{row.step}</span>
@@ -189,30 +189,30 @@ export function NoirArchitectureBento() {
         </div>
       </SpotlightCard>
 
-      {/* BENTO 3 (5 Cols): AI-Agent Firewall Proxy with Micro-USD Spend Caps */}
+      {/* BENTO 3 (5 Cols): AI-Agent Firewall Proxy with request quotas */}
       <SpotlightCard
         glowColor="rgba(255, 255, 255, 0.08)"
-        className="specular-card rounded-2xl border border-white/[0.1] p-6 sm:p-8 lg:col-span-5"
+        className="specular-card rounded-2xl border border-white/10 p-6 sm:p-8 lg:col-span-5"
       >
         <div className="flex h-full flex-col justify-between">
           <div>
-            <span className="inline-flex items-center gap-2 rounded-md border border-white/[0.14] bg-white/[0.03] px-2.5 py-1 font-mono text-[11px] text-neutral-300">
+            <span className="inline-flex items-center gap-2 rounded-md border border-white/[0.14] bg-white/3 px-2.5 py-1 font-mono text-[11px] text-neutral-300">
               <Gauge className="h-3 w-3 text-white" />
               AI-Agent Proxy Firewall
             </span>
 
             <h3 className="mt-4 text-xl font-semibold tracking-tight text-white">
-              Micro-USD spend caps &amp; SSE streaming without raw keys.
+              Request quotas &amp; SSE streaming without raw keys.
             </h3>
-            <p className="mt-2 text-xs leading-relaxed text-neutral-400 sm:text-sm">
+            <p className="mt-2 text-xs leading-relaxed text-neutral-400 sm:text-sm sm:leading-5">
               Issue autonomous agents an{" "}
               <code className="font-mono text-neutral-200">lse_pxy_</code> handle
-              locked by HTTP verb, URL prefix, RPM, and dollar budget in atomic
+              locked by HTTP verb, URL prefix, RPM, and request quota in atomic
               Redis Lua while real upstream API keys remain sealed in vault RAM.
             </p>
           </div>
 
-          <div className="mt-6 rounded-xl border border-white/[0.09] bg-[#040406] p-4 font-mono text-xs tabular-nums">
+          <div className="mt-6 rounded-xl border border-white/9 bg-[#040406] p-4 font-mono text-xs tabular-nums">
             <div className="flex items-center justify-between text-[11px]">
               <span className="text-neutral-200">
                 agent:autonomous-worker → LLM Gateway
@@ -222,14 +222,14 @@ export function NoirArchitectureBento() {
 
             <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-neutral-900">
               <div
-                className="h-full rounded-full bg-gradient-to-r from-neutral-500 to-white transition-all duration-300"
+                className="h-full rounded-full bg-linear-to-r from-neutral-500 to-white transition-all duration-300"
                 style={{ width: `${spendPct}%` }}
               />
             </div>
 
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
               <div className="text-[11px] text-neutral-400">
-                Budget:{" "}
+                Est. spend:{" "}
                 <strong className="text-white">
                   ${(spentCents / 100).toFixed(2)} / $5.00
                 </strong>{" "}
@@ -239,7 +239,7 @@ export function NoirArchitectureBento() {
               <button
                 type="button"
                 onClick={simulateLuaCall}
-                className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/[0.06] px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-white hover:text-black"
+                className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/6 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-white hover:text-black"
               >
                 <Zap className="h-3 w-3" />
                 Simulate Call
@@ -252,7 +252,7 @@ export function NoirArchitectureBento() {
       {/* BENTO 4 (7 Cols): MCP Server + RAM CLI + Canary Honey-Traps + Enterprise SSO */}
       <SpotlightCard
         glowColor="rgba(255, 255, 255, 0.08)"
-        className="specular-card rounded-2xl border border-white/[0.1] p-6 sm:p-8 lg:col-span-7"
+        className="specular-card rounded-2xl border border-white/10 p-6 sm:p-8 lg:col-span-7"
       >
         <div className="flex h-full flex-col justify-between">
           <div>
@@ -274,7 +274,7 @@ export function NoirArchitectureBento() {
                     className={`relative z-10 inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-mono text-[11px] font-semibold transition-colors duration-200 ${
                       active
                         ? "text-neutral-950"
-                        : "border border-white/10 bg-white/[0.03] text-neutral-400 hover:text-white"
+                        : "border border-white/10 bg-white/3 text-neutral-400 hover:text-white"
                     }`}
                   >
                     {active && (
@@ -308,7 +308,7 @@ export function NoirArchitectureBento() {
                     <h3 className="text-xl font-semibold tracking-tight text-white">
                       Zero-secret tool execution over Model Context Protocol.
                     </h3>
-                    <p className="mt-2 text-xs leading-relaxed text-neutral-400 sm:text-sm">
+                    <p className="mt-2 text-xs leading-relaxed text-neutral-400 sm:text-sm sm:leading-5">
                       Both local stdio{" "}
                       <code className="font-mono text-neutral-200">
                         @aegislease/mcp-server
@@ -334,7 +334,7 @@ export function NoirArchitectureBento() {
                       Zero <code className="font-mono text-white">.env</code>{" "}
                       files on disk, plus live stdout secret redaction.
                     </h3>
-                    <p className="mt-2 text-xs leading-relaxed text-neutral-400 sm:text-sm">
+                    <p className="mt-2 text-xs leading-relaxed text-neutral-400 sm:text-sm sm:leading-5">
                       <code className="font-mono text-neutral-200">
                         npx aegislease run
                       </code>{" "}
@@ -355,7 +355,7 @@ export function NoirArchitectureBento() {
                       Decoy credentials &amp; honey-burn links that sever
                       attackers in 15ms.
                     </h3>
-                    <p className="mt-2 text-xs leading-relaxed text-neutral-400 sm:text-sm">
+                    <p className="mt-2 text-xs leading-relaxed text-neutral-400 sm:text-sm sm:leading-5">
                       Plant <code className="font-mono text-neutral-200">cny_</code>{" "}
                       honey-URLs in prod or share Honey-Burn links. If
                       exfiltrated and probed, AegisLease returns a realistic IAM{" "}
@@ -373,7 +373,7 @@ export function NoirArchitectureBento() {
                     <h3 className="text-xl font-semibold tracking-tight text-white">
                       Citadel Enterprise W3C SAML 2.0, OIDC PKCE &amp; SCIM 2.0.
                     </h3>
-                    <p className="mt-2 text-xs leading-relaxed text-neutral-400 sm:text-sm">
+                    <p className="mt-2 text-xs leading-relaxed text-neutral-400 sm:text-sm sm:leading-5">
                       Connect any corporate SAML 2.0 or OIDC identity provider
                       with replay-guarded assertions and RFC 7644{" "}
                       <code className="font-mono text-neutral-200">
@@ -388,7 +388,7 @@ export function NoirArchitectureBento() {
             </AnimatePresence>
           </div>
 
-          <div className="mt-6 overflow-hidden rounded-xl border border-white/[0.09] bg-[#040406] p-4 font-mono text-xs">
+          <div className="mt-6 overflow-hidden rounded-xl border border-white/9 bg-[#040406] p-4 font-mono text-xs">
             <AnimatePresence mode="wait" initial={false}>
               <motion.div
                 key={`bento-code-${subTab}`}
@@ -414,13 +414,13 @@ export function NoirArchitectureBento() {
                       $ npx aegislease run --project api --env staging --db -- node server.js
                     </div>
                     <div className="flex flex-wrap items-center gap-2 pt-1">
-                      <span className="rounded border border-white/15 bg-white/[0.06] px-2.5 py-1 text-white">
+                      <span className="rounded-sm border border-white/15 bg-white/6 px-2.5 py-1 text-white">
                         ✓ 14 secrets → child RAM
                       </span>
-                      <span className="rounded border border-white/15 bg-white/[0.06] px-2.5 py-1 text-neutral-200">
+                      <span className="rounded-sm border border-white/15 bg-white/6 px-2.5 py-1 text-neutral-200">
                         ✓ stdout [REDACTED:AEGIS]
                       </span>
-                      <span className="rounded border border-white/10 bg-white/[0.02] px-2.5 py-1 text-neutral-400">
+                      <span className="rounded-sm border border-white/10 bg-white/2 px-2.5 py-1 text-neutral-400">
                         0 bytes on SSD
                       </span>
                     </div>
@@ -429,7 +429,7 @@ export function NoirArchitectureBento() {
 
                 {subTab === "canary" && (
                   <div className="grid gap-2.5 text-[11px] sm:grid-cols-2">
-                    <div className="rounded-lg border border-white/10 bg-white/[0.02] p-3">
+                    <div className="rounded-lg border border-white/10 bg-white/2 p-3">
                       <div className="text-neutral-500">
                         1. Attacker Probes Leaked Key
                       </div>
@@ -450,7 +450,7 @@ export function NoirArchitectureBento() {
 
                 {subTab === "sso" && (
                   <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                    <div className="rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2">
+                    <div className="rounded-lg border border-white/10 bg-white/3 px-3 py-2">
                       <div className="text-neutral-500">
                         Directory Offboarding
                       </div>
@@ -459,7 +459,7 @@ export function NoirArchitectureBento() {
                       </div>
                     </div>
                     <span className="text-neutral-600">──▶</span>
-                    <div className="rounded-lg border border-white/30 bg-white/[0.08] px-3 py-2">
+                    <div className="rounded-lg border border-white/30 bg-white/8 px-3 py-2">
                       <div className="text-white">Instant Lockout</div>
                       <div className="text-neutral-300">
                         JWT + Refresh + PATs Purged

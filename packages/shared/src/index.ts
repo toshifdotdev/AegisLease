@@ -145,7 +145,7 @@ export type EnvironmentName = z.infer<typeof EnvironmentNameSchema>;
 export const LeaseScopeSchema = z.enum(["READ_ONLY", "READ_WRITE"]);
 export type LeaseScope = z.infer<typeof LeaseScopeSchema>;
 
-export const LeaseStatusSchema = z.enum(["ACTIVE", "EXPIRED", "REVOKED"]);
+export const LeaseStatusSchema = z.enum(["ACTIVE", "EXPIRED", "REVOKED", "PROVISIONING", "REVOKING", "EXPIRING"]);
 export type LeaseStatus = z.infer<typeof LeaseStatusSchema>;
 
 export const LeaseTypeSchema = z.enum([
@@ -162,6 +162,12 @@ export const AccessRequestStatusSchema = z.enum([
   "EXPIRED",
 ]);
 export type AccessRequestStatus = z.infer<typeof AccessRequestStatusSchema>;
+
+export const ProxyDenialCodeSchema = z.enum([
+  "PROXY_PATH_BLOCKED", "PROXY_PATH_FORBIDDEN", "PROXY_METHOD_FORBIDDEN", "PROXY_RATE_LIMITED",
+  "QUOTA_EXHAUSTED", "SPEND_CAP_EXCEEDED", "PROXY_CALL_COST_LIMIT", "LEASE_EXPIRED", "LEASE_REVOKED",
+]);
+export type ProxyDenialCode = z.infer<typeof ProxyDenialCodeSchema>;
 
 export const AuditActionSchema = z.enum([
   "ORG_CREATED",
@@ -188,6 +194,9 @@ export const AuditActionSchema = z.enum([
   "WEBHOOK_ENDPOINT_CREATED",
   "ACCESS_REQUEST_CREATED",
   "ACCESS_REQUEST_APPROVED",
+  "ACCESS_REQUEST_FIRST_APPROVAL",
+  "EMERGENCY_APPROVERS_UPDATED",
+  "PROD_APPROVAL_POLICY_UPDATED",
   "ACCESS_REQUEST_DENIED",
   "CANARY_CREATED",
   "CANARY_TRIGGERED",
@@ -205,6 +214,9 @@ export const AuditActionSchema = z.enum([
   "REFRESH_TOKEN_REUSE",
   "AUDIT_RETENTION_UPDATED",
   "DB_TARGET_ROTATED",
+  "DB_TARGET_DISCONNECTING",
+  "DB_TARGET_DISCONNECTED",
+  "DB_TARGET_ENVIRONMENT_ASSIGNED",
   "AGENT_IDENTITY_CREATED",
   "AGENT_IDENTITY_REVOKED",
   "OIDC_LOGIN",
@@ -216,6 +228,30 @@ export const AuditActionSchema = z.enum([
   "SCIM_USER_UPDATED",
   "SCIM_USER_DEACTIVATED",
   "BILLING_SUBSCRIPTION_UPDATED",
+  "PROXY_REQUEST_DENIED",
+  "PROXY_SECRET_ECHO",
+  "LEASE_QUERY_EXECUTED",
+  "DB_TARGET_ROLES_UPDATED",
+  "CONNECTOR_CREATED",
+  "CONNECTOR_ENROLLED",
+  "CONNECTOR_REVOKED",
+  "SECRETS_EXPORTED",
+  "CANARY_ACKNOWLEDGED",
+  "CANARY_REMOVED",
+  "WEBHOOK_ENDPOINT_UPDATED",
+  "WEBHOOK_ENDPOINT_DELETED",
+  "WEBHOOK_SECRET_ROTATED",
+  "WEBHOOK_TEST",
+  "AUDIT_PRUNED",
+  "TWO_FACTOR_RECOVERY_CODES_RESET",
+  "ORG_UPDATED",
+  "ORG_LOGO_UPDATED",
+  "ORG_LOGO_REMOVED",
+  "REVOCATION_RECEIPT_ISSUED",
+  "LEASE_REVOCATION_STALLED",
+  "REVOCATION_DRILL_PASSED",
+  "REVOCATION_DRILL_FAILED",
+  "REVOCATION_DRILL_SETTINGS_UPDATED",
 ]);
 export type AuditAction = z.infer<typeof AuditActionSchema>;
 
@@ -263,9 +299,17 @@ export const ConfirmTwoFactorSchema = z.object({
 });
 export type ConfirmTwoFactorInput = z.infer<typeof ConfirmTwoFactorSchema>;
 
-export const DisableTwoFactorSchema = z.object({
-  password: z.string().min(1).max(128),
-});
+/**
+ * Turning two-factor off needs proof of the second factor or the password.
+ * A code works for people who sign in with SSO and have no password.
+ */
+export const DisableTwoFactorSchema = z
+  .object({
+    password: z.string().min(1).max(128).optional(),
+    /** A current authenticator code or an unused recovery code. */
+    code: z.string().trim().min(6).max(64).optional(),
+  })
+  .refine((v) => v.password || v.code, "Enter your password or a two-factor code");
 export type DisableTwoFactorInput = z.infer<typeof DisableTwoFactorSchema>;
 
 export const AcceptOrgInviteSchema = z.object({
@@ -285,6 +329,22 @@ export const CreateOrganizationSchema = z.object({
     .optional(),
 });
 export type CreateOrganizationInput = z.infer<typeof CreateOrganizationSchema>;
+
+/** Renaming keeps the slug: links, CLI config and API calls use it. */
+export const UpdateOrganizationSchema = z.object({
+  name: z.string().trim().min(2).max(64),
+});
+export type UpdateOrganizationInput = z.infer<typeof UpdateOrganizationSchema>;
+
+/** How often a database's revocation drill runs. */
+export const DRILL_INTERVAL_HOURS = [6, 12, 24, 72, 168] as const;
+export const UpdateDrillSettingsSchema = z.object({
+  enabled: z.boolean(),
+  intervalHours: z.number().int().refine((h) => (DRILL_INTERVAL_HOURS as readonly number[]).includes(h), "Choose 6, 12, 24, 72 or 168 hours").default(24),
+  /** Refuse new leases on the database while its last drill failed. */
+  blocksLeases: z.boolean().default(false),
+});
+export type UpdateDrillSettingsInput = z.infer<typeof UpdateDrillSettingsSchema>;
 
 export const AddOrgMemberSchema = z.object({
   email: z.string().trim().toLowerCase().email(),
@@ -335,12 +395,14 @@ export type UpdateEnvironmentPolicyInput = z.infer<
 
 export const RegisterDatabaseTargetSchema = z.object({
   projectId: z.string().uuid(),
+  environment: EnvironmentNameSchema,
   name: z
     .string()
     .trim()
     .min(2)
     .max(64)
     .regex(/^[a-zA-Z0-9_-]+$/),
+  /** Direct connection. Leave out when a connector in your network manages this database. */
   adminConnectionUrl: z
     .string()
     .trim()
@@ -348,7 +410,11 @@ export const RegisterDatabaseTargetSchema = z.object({
     .refine(
       (val) => val.startsWith("postgres://") || val.startsWith("postgresql://"),
       "Connection URL must be a PostgreSQL connection string"
-    ),
+    )
+    .optional(),
+  /** A connector in this project, and the database's name in that connector's config. */
+  connectorId: z.string().uuid().optional(),
+  connectorDatabase: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,62}$/).optional(),
   defaultSchema: z
     .string()
     .trim()
@@ -357,10 +423,18 @@ export const RegisterDatabaseTargetSchema = z.object({
     .regex(/^[a-zA-Z_][a-zA-Z0-9_]*$/)
     .default("public"),
   maxLeaseTtlSeconds: z.number().int().min(10).max(604800).default(3600),
-});
+}).refine(
+  (t) => (t.adminConnectionUrl !== undefined) !== (t.connectorId !== undefined) && (t.connectorId === undefined) === (t.connectorDatabase === undefined),
+  "Give either an admin connection URL, or a connector and its database name"
+);
 export type RegisterDatabaseTargetInput = z.infer<
   typeof RegisterDatabaseTargetSchema
 >;
+
+export const CreateDatabaseConnectorSchema = z.object({
+  name: z.string().trim().min(2).max(64).regex(/^[a-zA-Z0-9_-]+$/),
+});
+export type CreateDatabaseConnectorInput = z.infer<typeof CreateDatabaseConnectorSchema>;
 
 export const SecretFolderSchema = z
   .string()
@@ -439,6 +513,14 @@ export const RotateMasterKekSchema = z.object({
 });
 export type RotateMasterKekInput = z.infer<typeof RotateMasterKekSchema>;
 
+/** Matches the identifiers the provisioner is willing to quote. */
+export const PgRoleNameSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(63)
+  .regex(/^[a-zA-Z_][a-zA-Z0-9_-]*$/, "Use a PostgreSQL role name made of letters, digits, _ or -");
+
 export const CreateLeaseSchema = z.object({
   projectId: z.string().uuid(),
   environment: EnvironmentNameSchema.default("dev"),
@@ -448,8 +530,46 @@ export const CreateLeaseSchema = z.object({
   heartbeatIntervalSeconds: z.number().int().min(5).max(3600).optional(),
   issuedTo: z.string().trim().min(1).max(120).optional(),
   databaseTargetId: z.string().uuid().optional(),
+  /**
+   * Grant one of the target's approved existing roles instead of the built-in
+   * scope grants. The role's declared access level replaces `scope`.
+   */
+  grantRole: PgRoleNameSchema.optional(),
 });
 export type CreateLeaseInput = z.infer<typeof CreateLeaseSchema>;
+
+/** An existing PostgreSQL role that leases on a target may be granted. */
+export const DatabaseTargetRoleSchema = z.object({
+  roleName: PgRoleNameSchema,
+  /** What the role can do. Used for RBAC: READ_WRITE roles follow the same rules as READ_WRITE leases. */
+  access: LeaseScopeSchema,
+  description: z.string().trim().max(200).optional(),
+});
+export type DatabaseTargetRoleInput = z.infer<typeof DatabaseTargetRoleSchema>;
+
+export const SetDatabaseTargetRolesSchema = z.object({
+  roles: z.array(DatabaseTargetRoleSchema).max(50),
+}).refine(
+  (v) => new Set(v.roles.map((r) => r.roleName)).size === v.roles.length,
+  { message: "Each role can be listed once", path: ["roles"] }
+);
+export type SetDatabaseTargetRolesInput = z.infer<typeof SetDatabaseTargetRolesSchema>;
+
+/**
+ * Run one read-only statement on a target without handing out its credential.
+ * The server issues a short READ_ONLY lease, runs the statement in a read-only
+ * transaction, returns at most `maxRows` rows and revokes the lease.
+ */
+export const RunLeaseQuerySchema = z.object({
+  projectId: z.string().uuid(),
+  environment: EnvironmentNameSchema.default("dev"),
+  databaseTargetId: z.string().uuid().optional(),
+  grantRole: PgRoleNameSchema.optional(),
+  sql: z.string().trim().min(1).max(20000),
+  maxRows: z.number().int().min(1).max(1000).default(100),
+  issuedTo: z.string().trim().min(1).max(120).optional(),
+});
+export type RunLeaseQueryInput = z.infer<typeof RunLeaseQuerySchema>;
 
 export const RenewLeaseSchema = z.object({
   additionalSeconds: z.number().int().min(10).max(86400).default(1800),
@@ -478,6 +598,18 @@ export const HttpMethodSchema = z.enum([
   "HEAD",
 ]);
 export type AllowedHttpMethod = z.infer<typeof HttpMethodSchema>;
+
+/** Operational metadata for identifying a proxy token's run or ticket. */
+export const ProxyLabelsSchema = z.array(
+  z.string().trim().regex(
+    /^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}=[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/,
+    "Use key=value with letters, digits, underscores, dots or hyphens. Start both parts with a letter or digit. Keys can be up to 32 characters and values up to 64."
+  )
+).max(20, "Use up to 20 labels.").refine(
+  // The console filters labels case-insensitively, so "Run" and "run" are the same key.
+  (labels) => new Set(labels.map((label) => (label.split("=")[0] ?? "").toLowerCase())).size === labels.length,
+  "Use each label key only once."
+);
 
 /**
  * Policy-Aware AI-Agent & Contractor API Firewall Proxy Schema
@@ -513,16 +645,34 @@ export const CreateScopedProxyLeaseSchema = z.object({
     .array(HttpMethodSchema)
     .min(1)
     .default(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"]),
+  blockedPathPrefixes: z.array(z.string().trim().min(1).max(1024)).max(64).optional(),
   allowedPathPrefixes: z.array(z.string().trim().min(1)).min(1).default(["/"]),
   ttlSeconds: z.number().int().min(10).max(604800).default(1800),
   issuedTo: z.string().trim().min(1).max(120).optional(),
+  /** Operational metadata stored with the lease and its issuance audit. */
+  labels: ProxyLabelsSchema.optional(),
   // Dead-Man's Switch for agents: the lease (and its proxy token) is reaped
   // when no heartbeat arrives for 3 consecutive intervals.
   heartbeatIntervalSeconds: z.number().int().min(5).max(3600).optional(),
-  // Currency spend cap: once estimatedSpendUsd exceeds spendCapUsd the
-  // firewall answers 429 SPEND_CAP_EXCEEDED.
-  costPerRequestUsd: z.number().min(0).max(1000).optional(),
+  // Spend cap in USD. Each call reserves the most it can cost before it goes
+  // upstream and is settled from the provider's token usage afterwards, so
+  // concurrent calls can't jointly pass the cap. 429 SPEND_CAP_EXCEEDED.
   spendCapUsd: z.number().min(0).max(1000000).optional(),
+  // A fixed price per request instead of token metering, for APIs that don't
+  // report token usage (search, embeddings billed per call, and so on).
+  costPerRequestUsd: z.number().min(0).max(1000).optional(),
+  // The most one call may cost. Calls whose worst case is higher are refused
+  // (429 PROXY_CALL_COST_LIMIT); calls without an output limit or with an
+  // unpriced model reserve this amount. Defaults to $1, or the cap if lower.
+  maxCostPerCallUsd: z.number().min(0.0001).max(10000).optional(),
+  // Prices for models the built-in table doesn't list, or to replace its price.
+  modelPrices: z.array(z.object({
+    model: z.string().trim().min(1).max(120),
+    inputPerMTokUsd: z.number().min(0).max(10000),
+    outputPerMTokUsd: z.number().min(0).max(10000),
+    cachedInputPerMTokUsd: z.number().min(0).max(10000).optional(),
+    cacheWritePerMTokUsd: z.number().min(0).max(10000).optional(),
+  })).max(50).optional(),
   // Register the lease against a named agent identity (agent registry).
   agentId: z.string().uuid().optional(),
 });
@@ -570,10 +720,42 @@ export type CreateAccessRequestInput = z.infer<
 export const ReviewAccessRequestSchema = z.object({
   decision: z.enum(["APPROVED", "DENIED"]),
   reviewNote: z.string().trim().max(300).optional(),
+  /** Approve for less time than was requested. Ignored when denying. */
+  approvedTtlSeconds: z.number().int().min(60).max(86400).optional(),
 });
 export type ReviewAccessRequestInput = z.infer<
   typeof ReviewAccessRequestSchema
 >;
+
+export const UpdateEmergencyApproversSchema = z.object({
+  approverIds: z.array(z.string().uuid().transform((id) => id.toLowerCase())).max(50)
+    .refine((ids) => new Set(ids).size === ids.length, "Select each approver only once").optional(),
+  /** Require a second reviewer for the project's production break-glass requests. */
+  prodRequiresTwoApprovals: z.boolean().optional(),
+}).refine((input) => input.approverIds !== undefined || input.prodRequiresTwoApprovals !== undefined, "Supply an approver list or a production approval setting");
+
+export type UpdateEmergencyApproversInput = z.infer<typeof UpdateEmergencyApproversSchema>;
+
+/**
+ * The events AegisLease actually sends to webhooks. Subscribing to any other
+ * audit action would save fine and never fire, so the API refuses it.
+ */
+export const WEBHOOK_EVENTS = [
+  "ACCESS_REQUEST_CREATED",
+  "ACCESS_REQUEST_FIRST_APPROVAL",
+  "CANARY_TRIGGERED",
+  "KILL_SWITCH_TRIGGERED",
+  "LEASE_REVOKED",
+  "SECRET_CREATED",
+  "SECRET_ROTATED",
+  "SECRET_DELETED",
+  "DB_TARGET_ROTATED",
+  "REVOCATION_RECEIPT_ISSUED",
+  "LEASE_REVOCATION_STALLED",
+  "REVOCATION_DRILL_FAILED",
+] as const;
+export const WebhookEventSchema = z.enum(WEBHOOK_EVENTS);
+export type WebhookEvent = z.infer<typeof WebhookEventSchema>;
 
 /**
  * HMAC-SHA256 Signed Outbound Webhook Schema
@@ -590,13 +772,23 @@ export const CreateProjectWebhookSchema = z.object({
     ),
   description: z.string().trim().max(160).optional(),
   events: z
-    .array(AuditActionSchema)
+    .array(WebhookEventSchema)
     .min(1)
     .default(["SECRET_ROTATED", "KILL_SWITCH_TRIGGERED", "CANARY_TRIGGERED"]),
 });
 export type CreateProjectWebhookInput = z.infer<
   typeof CreateProjectWebhookSchema
 >;
+
+/** Change what a webhook receives, its note, or pause it. */
+export const UpdateProjectWebhookSchema = z
+  .object({
+    description: z.string().trim().max(160).nullable().optional(),
+    events: z.array(WebhookEventSchema).min(1).optional(),
+    isActive: z.boolean().optional(),
+  })
+  .refine((v) => Object.keys(v).length > 0, "Nothing to update");
+export type UpdateProjectWebhookInput = z.infer<typeof UpdateProjectWebhookSchema>;
 
 /**
  * Canary Tripwire Honey-Secret Schema

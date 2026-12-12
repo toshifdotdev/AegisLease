@@ -1,11 +1,12 @@
 import crypto from "node:crypto";
 import http from "node:http";
 import request from "supertest";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app";
 import { prisma } from "../src/config/prisma";
 import { redis } from "../src/config/redis";
 import { leaseReaperQueue } from "../src/modules/reaper/reaper.queue";
+import { approveFixtureHttpDestination } from "./fixtures/http-egress";
 
 const app = createApp();
 
@@ -16,7 +17,8 @@ describe("Platform hardening — pagination, webhook delivery log, metrics, fail
   let orgId = "";
   let projectId = "";
 
-  const webhookReceiverRequests: Array<{ event: string; signature: string }> = [];
+  const webhookReceiverRequests: Array<{ event: string; signature: string; body: string }> = [];
+  let receiverStatus = 200;
   let receiverServer!: http.Server;
   let receiverUrl = "";
 
@@ -31,15 +33,20 @@ describe("Platform hardening — pagination, webhook delivery log, metrics, fail
     });
 
     receiverServer = http.createServer((req, res) => {
-      webhookReceiverRequests.push({
-        event: String(req.headers["x-aegis-event"] ?? ""),
-        signature: String(req.headers["x-aegis-signature"] ?? ""),
+      const chunks: Buffer[] = [];
+      req.on("data", (c: Buffer) => chunks.push(c));
+      req.on("end", () => {
+        webhookReceiverRequests.push({
+          event: String(req.headers["x-aegis-event"] ?? ""),
+          signature: String(req.headers["x-aegis-signature"] ?? ""),
+          body: Buffer.concat(chunks).toString("utf8"),
+        });
+        res.writeHead(receiverStatus, { "content-type": "application/json" });
+        res.end(JSON.stringify({ received: receiverStatus < 300 }));
       });
-      res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify({ received: true }));
     });
     await new Promise<void>((resolve) => {
-      receiverServer.listen(0, () => {
+      receiverServer.listen(0, "127.0.0.1", () => {
         const addr = receiverServer.address();
         if (addr && typeof addr === "object") {
           receiverUrl = `http://127.0.0.1:${addr.port}`;
@@ -71,9 +78,11 @@ describe("Platform hardening — pagination, webhook delivery log, metrics, fail
       .send({ organizationId: orgId, name: `platform-${runSuffix}` })
       .expect(201);
     projectId = proj.body.id;
+    approveFixtureHttpDestination(projectId, receiverUrl, { kind: "webhook" });
   });
 
   afterAll(async () => {
+    vi.unstubAllEnvs();
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await new Promise<void>((resolve) => receiverServer.close(() => resolve()));
     await leaseReaperQueue.close();
@@ -183,6 +192,62 @@ describe("Platform hardening — pagination, webhook delivery log, metrics, fail
       ok: true,
     });
     expect(deliveries.body.pagination.total).toBe(1);
+  });
+
+  it("tests, pauses, edits, re-keys, retries and deletes a webhook, and refuses events it never sends", async () => {
+    const as = { Authorization: `Bearer ${ownerToken}` };
+    const base = `/api/projects/${projectId}/webhooks`;
+    // MEMBER_INVITED is audited but never sent to webhooks.
+    await request(app).post(base).set(as).send({ url: receiverUrl, events: ["MEMBER_INVITED"] }).expect(400);
+    const hook = await request(app).post(base).set(as).send({ url: receiverUrl, events: ["LEASE_REVOKED"] }).expect(201);
+    const id: string = hook.body.id;
+    const verifies = (secret: string, r: { signature: string; body: string }) => {
+      const [t, v1] = r.signature.replace("t=", "").split(",v1=");
+      return crypto.createHmac("sha256", secret).update(`${t}.${r.body}`, "utf8").digest("hex") === v1;
+    };
+
+    // A test reaches only this webhook, signed, and the answer comes back at once.
+    const before = webhookReceiverRequests.length;
+    const test = await request(app).post(`${base}/${id}/test`).set(as).expect(200);
+    expect(test.body).toMatchObject({ event: "WEBHOOK_TEST", ok: true, statusCode: 200, attempt: 1, maxAttempts: 1 });
+    expect(webhookReceiverRequests.length).toBe(before + 1);
+    const received = webhookReceiverRequests.at(-1)!;
+    expect(received.event).toBe("WEBHOOK_TEST");
+    expect(verifies(hook.body.signingSecret, received)).toBe(true);
+
+    // A new signing secret replaces the old one immediately.
+    const rotated = await request(app).post(`${base}/${id}/rotate-secret`).set(as).expect(200);
+    expect(rotated.body.signingSecret).toMatch(/^whsec_[0-9a-f]{48}$/);
+    await request(app).post(`${base}/${id}/test`).set(as).expect(200);
+    expect(verifies(rotated.body.signingSecret, webhookReceiverRequests.at(-1)!)).toBe(true);
+    expect(verifies(hook.body.signingSecret, webhookReceiverRequests.at(-1)!)).toBe(false);
+
+    // A failed test is answered on the spot and stays out of the Inbox.
+    receiverStatus = 500;
+    const failed = await request(app).post(`${base}/${id}/test`).set(as).expect(200);
+    expect(failed.body).toMatchObject({ ok: false, statusCode: 500 });
+    const inbox = await request(app).get(`/api/projects/${projectId}/inbox`).set(as).expect(200);
+    expect(inbox.body.items.some((i: { id: string }) => i.id === `webhook:${id}`)).toBe(false);
+
+    // Retry only applies to deliveries that used every attempt.
+    const retrying = await prisma.webhookDelivery.create({ data: { webhookId: id, event: "LEASE_REVOKED", payload: "{}", attempt: 2, maxAttempts: 5 } });
+    expect((await request(app).post(`${base}/${id}/deliveries/${retrying.id}/retry`).set(as).expect(409)).body.error).toBe("STILL_RETRYING");
+    const gaveUp = await prisma.webhookDelivery.create({ data: { webhookId: id, event: "LEASE_REVOKED", payload: "{}", attempt: 5, maxAttempts: 5, statusCode: 500 } });
+    receiverStatus = 200;
+    const retried = await request(app).post(`${base}/${id}/deliveries/${gaveUp.id}/retry`).set(as).expect(200);
+    expect(retried.body).toMatchObject({ ok: true, statusCode: 200, attempt: 6, maxAttempts: 6 });
+
+    // Pausing stops tests and real deliveries; events and the note can change.
+    const paused = await request(app).patch(`${base}/${id}`).set(as).send({ isActive: false, events: ["LEASE_REVOKED", "SECRET_CREATED"], description: "On-call bridge" }).expect(200);
+    expect(paused.body).toMatchObject({ isActive: false, events: ["LEASE_REVOKED", "SECRET_CREATED"], description: "On-call bridge" });
+    expect((await request(app).post(`${base}/${id}/test`).set(as).expect(409)).body.error).toBe("WEBHOOK_PAUSED");
+    await request(app).post("/api/secrets").set(as).send({ projectId, environment: "dev", key: "PAUSED_HOOK_KEY", value: "x" }).expect(201);
+    expect(await prisma.webhookDelivery.count({ where: { webhookId: id, event: "SECRET_CREATED" } })).toBe(0);
+    await request(app).patch(`${base}/${id}`).set(as).send({}).expect(400);
+
+    await request(app).delete(`${base}/${id}`).set(as).expect(200);
+    const actions = (await prisma.auditLog.findMany({ where: { targetId: id }, select: { action: true } })).map((a) => a.action);
+    expect(actions).toEqual(expect.arrayContaining(["WEBHOOK_ENDPOINT_CREATED", "WEBHOOK_SECRET_ROTATED", "WEBHOOK_ENDPOINT_UPDATED", "WEBHOOK_ENDPOINT_DELETED"]));
   });
 
   it("exposes Prometheus metrics keyed by route template (never raw ids)", async () => {

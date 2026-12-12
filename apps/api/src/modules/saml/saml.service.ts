@@ -1,3 +1,4 @@
+import { requireIsolatedDirectoryTest } from "../auth/enterprise-directory";
 import crypto from "node:crypto";
 import zlib from "node:zlib";
 import { PLAN_QUOTAS } from "@aegislease/shared";
@@ -206,6 +207,7 @@ export async function configureSaml(
   organizationId: string,
   input: SamlConfigInput
 ) {
+  requireIsolatedDirectoryTest();
   if (principal.authType === "SERVICE_TOKEN") {
     throw new HttpError(403, "Service tokens cannot configure SAML", "FORBIDDEN");
   }
@@ -335,6 +337,7 @@ export function buildSpMetadata(orgId: string): string {
 export async function startSamlLogin(
   orgIdOrSlug: string
 ): Promise<{ redirectUrl: string; requestId: string }> {
+  requireIsolatedDirectoryTest();
   const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
     orgIdOrSlug
   );
@@ -545,6 +548,7 @@ export async function consumeSamlResponse(params: {
   refreshToken: string;
   user: { id: string; email: string; name: string };
 }> {
+  requireIsolatedDirectoryTest();
   const org = await prisma.organization.findUnique({
     where: { id: params.organizationId },
     select: {

@@ -2,7 +2,6 @@ import DodoPayments from "dodopayments";
 import {
   PLAN_PRICING,
   PLAN_QUOTAS,
-  PaidPlanTierSchema,
   type BillingInterval,
   type CreateBillingCheckoutInput,
   type PaidPlanTier,
@@ -144,6 +143,17 @@ export async function createBillingCheckoutSession(
   const { organization } = await assertOrgRole(principal, organizationId, "ADMIN");
   const cfg = readBillingConfig();
 
+  // A second checkout would start a second subscription. The webhook ignores
+  // subscriptions other than the linked one, so it would be charged and do nothing.
+  if (organization.planTier !== "SPARK" && organization.dodoSubscriptionId &&
+      ["active", "past_due"].includes(organization.subscriptionStatus)) {
+    throw new HttpError(
+      409,
+      "This workspace already has a subscription. Change or cancel it from Manage billing instead of starting a new checkout.",
+      "SUBSCRIPTION_EXISTS"
+    );
+  }
+
   if (!cfg.apiKey) {
     throw new HttpError(
       503,
@@ -174,7 +184,9 @@ export async function createBillingCheckoutSession(
       billing_interval: input.interval,
     },
     customization: { theme: "dark" },
-    return_url: `${cfg.appBaseUrl}/dashboard?tab=billing&checkout=return`,
+    return_url: `${cfg.appBaseUrl}/dashboard/billing?checkout=return`,
+  }).catch(() => {
+    throw new HttpError(502, "Dodo Payments could not create a checkout session", "BILLING_UPSTREAM_ERROR");
   });
 
   if (!session.checkout_url) {
@@ -330,19 +342,31 @@ export async function processDodoWebhook(
       return { received: true, matchedOrganization: false, eventType: event.type };
     }
 
-    const mappedFromProduct = resolveProductToPlan(cfg, productId);
-    const parsedMetaTier = PaidPlanTierSchema.safeParse(metadata.target_tier);
-    const targetPaidTier: PaidPlanTier | null =
-      mappedFromProduct?.tier ?? (parsedMetaTier.success ? parsedMetaTier.data : null);
-    const resolvedInterval: BillingInterval | null =
-      mappedFromProduct?.interval ??
-      (metadata.billing_interval === "annual"
-        ? "annual"
-        : metadata.billing_interval === "monthly"
-          ? "monthly"
-          : (org.billingInterval as BillingInterval | null));
+    // Different deliveries for one workspace may arrive concurrently or out of order.
+    await tx.$queryRaw`SELECT id FROM "Organization" WHERE id = ${org.id} FOR UPDATE`;
+    org = await tx.organization.findUniqueOrThrow({ where: { id: org.id } });
 
-    const periodEnd = nextBillingIso ? new Date(nextBillingIso) : org.currentPeriodEnd;
+    const eventAt = new Date(event.timestamp);
+    if (!Number.isFinite(eventAt.getTime())) {
+      throw new HttpError(400, "Missing billing event creation time", "INVALID_BILLING_TIME");
+    }
+    const terminal = event.type === "subscription.cancelled" || event.type === "subscription.expired";
+    if (org.billingLastEventAt && (eventAt < org.billingLastEventAt ||
+      (eventAt.getTime() === org.billingLastEventAt.getTime() && !terminal))) {
+      return { received: true, ignored: "older_or_tied_event", eventType: event.type };
+    }
+    if (org.dodoCustomerId && customerId && customerId !== org.dodoCustomerId) {
+      return { received: true, ignored: "customer_mismatch", eventType: event.type };
+    }
+    if (org.dodoSubscriptionId && subscriptionId !== org.dodoSubscriptionId) {
+      const resubscribing = org.planTier === "SPARK" && event.type === "subscription.active" &&
+        customerId && customerId === org.dodoCustomerId && subscriptionId;
+      if (!resubscribing) return { received: true, ignored: "different_subscription", eventType: event.type };
+    }
+    const mappedFromProduct = resolveProductToPlan(cfg, productId);
+    const eventPeriodEnd = nextBillingIso ? new Date(nextBillingIso) : null;
+    let nextInterval = org.billingInterval;
+    let periodEnd = org.currentPeriodEnd;
     let nextPlanTier: PlanTier = org.planTier;
     let nextStatus = org.subscriptionStatus;
     let mutated = false;
@@ -350,14 +374,24 @@ export async function processDodoWebhook(
     switch (event.type) {
       case "subscription.active":
       case "subscription.renewed":
-      case "subscription.plan_changed":
-      case "subscription.updated":
-      case "dunning.recovered": {
-        if (targetPaidTier) {
-          nextPlanTier = targetPaidTier;
+      case "subscription.plan_changed": {
+        if (!mappedFromProduct || !subscriptionId) {
+          throw new HttpError(409, "A configured product and subscription are required to grant paid access", "BILLING_RECONCILIATION_REQUIRED");
         }
+        nextPlanTier = mappedFromProduct.tier;
+        nextInterval = mappedFromProduct.interval;
+        if (eventPeriodEnd && Number.isFinite(eventPeriodEnd.getTime())) periodEnd = eventPeriodEnd;
         nextStatus = "active";
         mutated = true;
+        break;
+      }
+      case "dunning.recovered": {
+        // Recovery notifications have no product or period. Resume only the already-linked paid plan.
+        if (data.status === "recovered" && org.planTier !== "SPARK" && org.subscriptionStatus === "past_due" &&
+            subscriptionId && subscriptionId === org.dodoSubscriptionId && customerId && customerId === org.dodoCustomerId) {
+          nextStatus = "active";
+          mutated = true;
+        }
         break;
       }
       case "subscription.on_hold":
@@ -370,6 +404,8 @@ export async function processDodoWebhook(
       case "subscription.cancelled":
       case "subscription.expired": {
         nextPlanTier = "SPARK";
+        nextInterval = null;
+        if (eventPeriodEnd && Number.isFinite(eventPeriodEnd.getTime())) periodEnd = eventPeriodEnd;
         nextStatus = event.type === "subscription.cancelled" ? "cancelled" : "expired";
         mutated = true;
         break;
@@ -384,10 +420,9 @@ export async function processDodoWebhook(
         data: {
           planTier: nextPlanTier,
           subscriptionStatus: nextStatus,
-          billingInterval:
-            nextPlanTier === "SPARK" ? null : (resolvedInterval ?? org.billingInterval),
-          currentPeriodEnd:
-            periodEnd && !Number.isNaN(periodEnd.getTime()) ? periodEnd : null,
+          billingLastEventAt: eventAt,
+          billingInterval: nextInterval,
+          currentPeriodEnd: periodEnd,
           ...(customerId ? { dodoCustomerId: customerId } : {}),
           ...(subscriptionId ? { dodoSubscriptionId: subscriptionId } : {}),
         },
@@ -404,7 +439,7 @@ export async function processDodoWebhook(
             previousTier: org.planTier,
             newTier: nextPlanTier,
             subscriptionStatus: nextStatus,
-            billingInterval: nextPlanTier === "SPARK" ? null : resolvedInterval,
+            billingInterval: nextInterval,
             webhookId,
           },
         },

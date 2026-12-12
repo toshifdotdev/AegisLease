@@ -4,7 +4,7 @@ import { parseListPagination } from "../../utils/pagination";
 import { createBullMqConnection } from "../../config/redis";
 import { assertOrgRole, getRequiredPrincipal } from "../auth/auth.middleware";
 import * as auditService from "./audit.service";
-import { UpdateAuditRetentionPolicySchema } from "@aegislease/shared";
+import { AuditActionSchema, UpdateAuditRetentionPolicySchema } from "@aegislease/shared";
 
 /**
  * Browser EventSource cannot attach custom Authorization headers natively,
@@ -30,13 +30,25 @@ export async function handleListOrganizationAuditLogs(
     .object({
       limit: z.coerce.number().int().min(1).max(200).optional(),
       projectId: z.string().uuid().optional(),
+      // ?action=A,B or repeated ?action=A&action=B
+      action: z
+        .union([z.string(), z.array(z.string())])
+        .optional()
+        .transform((v) => (v === undefined ? undefined : (Array.isArray(v) ? v : [v]).flatMap((s) => s.split(",")).filter(Boolean)))
+        .pipe(z.array(AuditActionSchema).max(50).optional()),
+      actor: z.string().trim().min(1).max(200).optional(),
+      targetId: z.string().trim().min(1).max(200).optional(),
+      from: z.coerce.date().optional(),
+      to: z.coerce.date().optional(),
+      beforeSequence: z.coerce.number().int().positive().optional(),
     })
     .parse(req.query);
 
+  const { action, ...rest } = query;
   const result = await auditService.listOrganizationAuditLogs(
     getRequiredPrincipal(req),
     orgId,
-    { ...query, ...parseListPagination(req.query) }
+    { ...rest, actions: action, ...parseListPagination(req.query) }
   );
   res.json(result);
 }

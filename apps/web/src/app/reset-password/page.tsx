@@ -46,16 +46,16 @@ export default function ResetPasswordPage() {
     <div className="film-grain flex min-h-screen flex-col items-center justify-center bg-canvas px-4">
       <div className="w-full max-w-md">
         <Link href="/" className="mb-8 inline-flex items-center gap-2.5">
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-white/[0.04]">
+          <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-white/4">
             <AegisLogoMark className="h-5 w-5" />
           </span>
           <span className="text-sm font-semibold text-white">AegisLease</span>
         </Link>
 
-        <div className="specular-card rounded-2xl border border-white/[0.11] bg-[#08080b] p-7 sm:p-8">
+        <div className="specular-card rounded-2xl border border-white/11 bg-[#08080b] p-7 sm:p-8">
           {done ? (
             <div className="space-y-4">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/15 bg-white/[0.05]">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/15 bg-white/5">
                 <CheckCircle2 className="h-5 w-5 text-emerald-400" />
               </div>
               <h1 className="text-xl font-semibold text-white">
@@ -86,10 +86,10 @@ export default function ResetPasswordPage() {
               <form onSubmit={handleSubmit} className="mt-6 space-y-4">
                 {!token && (
                   <div>
-                    <label className="block font-mono text-[11px] uppercase tracking-wider text-neutral-400">
+                    <label htmlFor="reset-password-reset-token" className="block font-mono text-[11px] uppercase tracking-wider text-neutral-400">
                       Reset Token
                     </label>
-                    <input
+                    <input id="reset-password-reset-token"
                       type="text"
                       required
                       value={token}
@@ -101,10 +101,10 @@ export default function ResetPasswordPage() {
                 )}
 
                 <div>
-                  <label className="block font-mono text-[11px] uppercase tracking-wider text-neutral-400">
+                  <label htmlFor="reset-password-new-password" className="block font-mono text-[11px] uppercase tracking-wider text-neutral-400">
                     New Password
                   </label>
-                  <input
+                  <input id="reset-password-new-password"
                     type="password"
                     required
                     minLength={8}
@@ -116,10 +116,10 @@ export default function ResetPasswordPage() {
                 </div>
 
                 <div>
-                  <label className="block font-mono text-[11px] uppercase tracking-wider text-neutral-400">
+                  <label htmlFor="reset-password-confirm-new-password" className="block font-mono text-[11px] uppercase tracking-wider text-neutral-400">
                     Confirm New Password
                   </label>
-                  <input
+                  <input id="reset-password-confirm-new-password"
                     type="password"
                     required
                     minLength={8}

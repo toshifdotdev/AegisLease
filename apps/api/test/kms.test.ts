@@ -15,11 +15,17 @@ describe("KMS-wrapped Master KEK (auto-unseal)", () => {
     vi.unstubAllEnvs();
   });
 
-  it("returns null when no KMS provider is configured (env-var mode)", () => {
+  it("returns null when no KMS provider is configured (env-var mode)", async () => {
     vi.stubEnv("AEGIS_KMS_PROVIDER", "");
     vi.stubEnv("AEGIS_MASTER_KEK_ENVELOPE", "");
     expect(readKmsConfig(process.env)).toBeNull();
-    expect(resolveMasterKekFromEnv(process.env, fetch)).resolves.toBeNull();
+    await expect(resolveMasterKekFromEnv(process.env, fetch)).resolves.toBeNull();
+  });
+
+  it("rejects a partial KMS configuration before trying a fallback key", () => {
+    expect(() => readKmsConfig({ AEGIS_KMS_PROVIDER: "vault" })).toThrow(/both/);
+    expect(() => readKmsConfig({ AEGIS_MASTER_KEK_ENVELOPE: "example" })).toThrow(/both/);
+    expect(readKmsConfig({ AEGIS_KMS_PROVIDER: "aws", AEGIS_KMS_AWS_REGION: "us-east-1" }, "wrap")?.provider).toBe("aws");
   });
 
   it("unwraps the KEK from Vault Transit and injects it into process.env", async () => {

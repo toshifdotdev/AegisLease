@@ -1,0 +1,27 @@
+# Points the rehearsal at an Amazon RDS database instead of the Docker one.
+# Used by rds-rehearsal.sh on a host inside the RDS instance's VPC.
+services:
+  connector:
+    networks:
+      control: {}
+      egress: {}
+    environment:
+      AEGIS_CONNECTOR_DATABASES: ${CONNECTOR_DATABASES}
+    volumes:
+      - ./rds-ca.pem:/rds/ca.pem:ro
+  client:
+    networks: !override
+      egress: {}
+    environment:
+      PGSSLROOTCERT: /rds/ca.pem
+    volumes:
+      - ./rds-ca.pem:/rds/ca.pem:ro
+  driver:
+    environment:
+      DB_HOST: ${DB_HOST}
+      EXPECT_CLIENT_URL: ${EXPECT_CLIENT_URL}
+      CONNECTOR_PASSWORD: ${CONNECTOR_PASSWORD}
+      DIRECT_URL: ${DIRECT_URL}
+networks:
+  # The connector's way out to the VPC. The API stays on the internal control network.
+  egress: {}

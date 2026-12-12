@@ -1,21 +1,17 @@
 import { Router } from "express";
 import { asyncHandler } from "../../utils/async-handler";
-import { requireAuth } from "../auth/auth.middleware";
+import { requireAuthOrServiceToken } from "../auth/auth.middleware";
 import * as proxyController from "./proxy.controller";
 
 export const proxyRouter = Router();
 
 proxyRouter.post(
   "/leases/scoped-proxy",
-  requireAuth,
+  requireAuthOrServiceToken,
   asyncHandler(proxyController.handleIssueScopedProxyLease)
 );
 
-proxyRouter.all(
-  "/proxy/:proxyToken",
-  asyncHandler(proxyController.handleProxyForward)
-);
-proxyRouter.all(
-  "/proxy/:proxyToken/*",
-  asyncHandler(proxyController.handleProxyForward)
-);
+// Preferred: the token travels in the X-Aegis-Proxy-Token header and the whole
+// path goes upstream. Deprecated: /proxy/<token>/<path>, which leaves the token
+// in load-balancer and ingress access logs.
+proxyRouter.all(["/proxy", "/proxy/*"], asyncHandler(proxyController.handleProxyForward));

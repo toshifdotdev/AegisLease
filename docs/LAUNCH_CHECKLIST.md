@@ -1,6 +1,6 @@
 # AegisLease Production Launch Checklist
 
-Use this step-by-step operational checklist when taking AegisLease from local development to your live production domain. All application code, database migrations, billing handlers, CLI/SDK/MCP packages, and Docker/Helm manifests are already implemented in this repository.
+Use this step-by-step operational checklist when taking AegisLease from local development to your live production domain. Use a disposable staging deployment for the rehearsal. See COMMERCIAL_AUDIT.md for open release gates.
 
 ---
 
@@ -10,7 +10,7 @@ Use this step-by-step operational checklist when taking AegisLease from local de
   ```bash
   openssl rand -hex 32
   ```
-- [ ] **Generate independent high-entropy JWT & Refresh secrets:**
+- [ ] **Generate a high-entropy JWT signing secret:**
   ```bash
   openssl rand -base64 48
   ```
@@ -18,9 +18,9 @@ Use this step-by-step operational checklist when taking AegisLease from local de
   - `NODE_ENV=production`
   - `AEGIS_MASTER_KEK=<64-hex-string>`
   - `AEGIS_KEK_VERSION=1`
-  - `JWT_ACCESS_SECRET=<random-secret-min-32-chars>`
-- [ ] **(Optional, Enterprise / Citadel) Configure Cloud KMS or Transit Auto-Unseal:**
-  - Instead of storing a raw `AEGIS_MASTER_KEK` env var, wrap the root KEK with AWS KMS (`KMS_PROVIDER=aws`, `AWS_KMS_KEY_ID`, `AEGIS_WRAPPED_MASTER_KEK`) or Transit (`KMS_PROVIDER=vault`, `VAULT_ADDR`, `VAULT_TRANSIT_KEY`).
+  - `JWT_SECRET=<random-secret-min-32-chars>`
+- [ ] **(Optional, deployment-wide) Configure Cloud KMS or Transit Auto-Unseal:**
+  - Instead of storing a raw `AEGIS_MASTER_KEK` env var, wrap the root KEK with AWS KMS (`AEGIS_KMS_PROVIDER=aws`, `AEGIS_KMS_AWS_REGION`, `AEGIS_MASTER_KEK_ENVELOPE`) or Transit (`AEGIS_KMS_PROVIDER=vault`, `AEGIS_KMS_VAULT_ADDR`, `AEGIS_KMS_VAULT_TOKEN`, `AEGIS_KMS_VAULT_KEY`, `AEGIS_MASTER_KEK_ENVELOPE`).
 - [ ] **Store an encrypted offline recovery copy of `AEGIS_MASTER_KEK`:**
   - Review `docs/RECOVERY.md`. Losing the root Master KEK renders encrypted secret envelopes unrecoverable by design.
 
@@ -28,9 +28,9 @@ Use this step-by-step operational checklist when taking AegisLease from local de
 
 ## 2. Dodo Payments (Merchant of Record Billing)
 
-- [ ] **Switch your Dodo Payments account to Live Mode** and copy your live API key:
-  - `DODO_PAYMENTS_ENVIRONMENT=live_mode`
-  - `DODO_PAYMENTS_API_KEY=<live-api-key>`
+- [ ] **Use Dodo test mode in staging** and configure its keys and product catalog:
+  - `DODO_PAYMENTS_ENVIRONMENT=test_mode`
+  - `DODO_PAYMENTS_API_KEY=<test-api-key>`
 - [ ] **Create the 6 recurring subscription products in Dodo Payments:**
   1. **Ward Monthly:** `$24.00 / month` -> set `DODO_PRODUCT_WARD_MONTHLY=pdt_...`
   2. **Ward Annual:** `$228.00 / year` (`$19/mo` equivalent) -> set `DODO_PRODUCT_WARD_ANNUAL=pdt_...`
@@ -47,7 +47,7 @@ Use this step-by-step operational checklist when taking AegisLease from local de
 
 ## 3. OAuth 2.0 Identity Providers (Google, GitHub, Microsoft)
 
-Set `PUBLIC_API_URL=https://api.<your-domain>` and `WEB_ORIGIN=https://<your-domain>`, then register the three OAuth apps:
+Set `NEXT_PUBLIC_API_URL=https://api.<your-domain>` on the API and at web build time, and `APP_BASE_URL=https://<your-domain>` and `CORS_ORIGIN=https://<your-domain>`, then register the three OAuth apps:
 
 - [ ] **Google Cloud Console (APIs & Services -> Credentials -> OAuth Client ID):**
   - Authorized redirect URI: `https://api.<your-domain>/api/auth/oauth/google/callback`
@@ -79,7 +79,7 @@ Set `PUBLIC_API_URL=https://api.<your-domain>` and `WEB_ORIGIN=https://<your-dom
   2. **Public Sandbox Target DB (`SANDBOX_TARGET_DATABASE_URL`):** Isolated database strictly for the zero-login home-page SQL testing engine so public `lease_*` roles never share an instance with vault metadata.
 - [ ] **Provision Redis 7+ (`REDIS_URL`, `rediss://...` in cloud):**
   - Used for BullMQ lease expiration workers, atomic Lua AI proxy rate/spend enforcement, `GETDEL` burn links, and O(1) revoked token blacklists.
-- [ ] **Run production Prisma migrations:**
+- [ ] **Rehearse migrations on a fresh staging database. For prior db-push installations, reconcile a restored copy and its migration history first (COMMERCIAL_AUDIT.md):**
   ```bash
   npx --workspace=@aegislease/api prisma migrate deploy
   ```
@@ -105,36 +105,18 @@ Set `PUBLIC_API_URL=https://api.<your-domain>` and `WEB_ORIGIN=https://<your-dom
 
 ---
 
-## 7. Publish Developer Packages to npm
+## 7. Developer package rehearsal
 
-Publish the four public workspaces in dependency order so external developers can run `npx aegislease` and `npx @aegislease/mcp-server` without cloning the repo:
-
-- [ ] `npm login` under the `@aegislease` npm organization
-- [ ] Build all packages:
-  ```bash
-  npm --workspace=@aegislease/shared run build
-  npm --workspace=@aegislease/sdk run build
-  npm --workspace=@aegislease/cli run build
-  npm --workspace=@aegislease/mcp-server run build
-  ```
-- [ ] Publish in order:
-  ```bash
-  npm publish --workspace=@aegislease/shared --access public
-  npm publish --workspace=@aegislease/sdk --access public
-  npm publish --workspace=@aegislease/cli --access public
-  npm publish --workspace=@aegislease/mcp-server --access public
-  ```
-
----
+Build all four workspaces from the checkout using `npm run build`. Run the CLI with `npm run cli -- --help`. The SDK, shared and MCP manifests are private. Verify package entry points, their transitive dependencies and a clean consumer install before announcing npm installation or authorizing publication.
 
 ## 8. Final 5-Minute Go-Live Smoke Test
 
-- [ ] `GET https://api.<your-domain>/api/health` returns `200 OK` (`database: ok`, `redis: ok`).
+- [ ] `GET https://api.<your-domain>/api/health` returns process liveness. Separately verify the metadata database, Redis and a synthetic lease issue/revoke before routing traffic.
 - [ ] Home page Live SQL Sandbox mints a 45-second `lease_*` role, runs `SELECT`, blocks `DELETE`, and executes the Kill Switch.
-- [ ] Register a fresh workspace + test Google, GitHub, and Microsoft OAuth buttons on `/login`.
+- [ ] Register a fresh workspace + test configured Google and GitHub callbacks and the verified-identity requirement on Microsoft sign-in on `/login`.
 - [ ] Mint a CLI Personal Access Token (`agl_pat_...`) in `/dashboard` and run locally:
   ```bash
-  npx aegislease login --api-url https://api.<your-domain> --token agl_pat_...
-  npx aegislease whoami
+  npm run cli -- login --url https://api.<your-domain> --token agl_pat_...
+  npm run cli -- whoami
   ```
-- [ ] Complete one live `$19` / `$24` Ward checkout via Dodo Payments and confirm `/dashboard` upgrades automatically via signed webhook and records a `BILLING_SUBSCRIPTION_UPDATED` block in the SHA-256 Audit Chain.
+- [ ] Complete one Ward checkout in Dodo test mode via Dodo Payments and confirm `/dashboard` upgrades automatically via signed webhook and records a `BILLING_SUBSCRIPTION_UPDATED` block in the SHA-256 Audit Chain.

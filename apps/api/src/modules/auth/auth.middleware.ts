@@ -1,4 +1,5 @@
 import type { NextFunction, Request, Response } from "express";
+import type { Prisma } from "@prisma/client";
 import { consumePrincipalRateLimit } from "../../middlewares/rate-limiter";
 import {
   hasMinimumOrgRole,
@@ -19,6 +20,9 @@ export interface AuthenticatedPrincipal {
   scopedProjectId?: string;
   scopedEnvironment?: EnvironmentName;
   allowDynamicDb?: boolean;
+  serviceTokenId?: string;
+  /** For browser sessions: the refresh session the access token belongs to. */
+  sessionId?: string;
 }
 
 declare global {
@@ -65,10 +69,20 @@ async function enforcePrincipalQuota(
   next();
 }
 
-export async function requireAuth(
+// Router declarations opt in only after checking project and environment scope.
+export function requireAuth(req: Request, res: Response, next: NextFunction) {
+  return authenticate(req, res, next, false);
+}
+
+export function requireAuthOrServiceToken(req: Request, res: Response, next: NextFunction) {
+  return authenticate(req, res, next, true);
+}
+
+async function authenticate(
   req: Request,
   res: Response,
-  next: NextFunction
+  next: NextFunction,
+  allowServiceToken: boolean
 ): Promise<void> {
   try {
     const rawToken = extractRawToken(req);
@@ -78,6 +92,9 @@ export async function requireAuth(
 
     // 1. Environment-Scoped Machine Service Token (agl_st_...)
     if (rawToken.startsWith("agl_st_")) {
+      if (!allowServiceToken) {
+        throw new HttpError(403, "This operation is outside CI token scope", "FORBIDDEN_SERVICE_TOKEN_SCOPE");
+      }
       const tokenHash = sha256Hex(rawToken);
       if (await isApiTokenRevokedInRedis(tokenHash)) {
         throw new HttpError(401, "Service token has been revoked", "TOKEN_REVOKED");
@@ -85,9 +102,12 @@ export async function requireAuth(
 
       const st = await prisma.serviceToken.findUnique({
         where: { tokenHash },
+        include: { createdBy: { select: { deactivatedAt: true, memberships: { select: { organizationId: true } } } } },
       });
 
-      if (!st || st.revokedAt !== null || st.expiresAt.getTime() <= Date.now()) {
+      if (!st || st.revokedAt !== null || st.expiresAt.getTime() <= Date.now() ||
+          st.createdBy.deactivatedAt !== null ||
+          !st.createdBy.memberships.some((member) => member.organizationId === st.organizationId)) {
         throw new HttpError(
           401,
           "Invalid or expired CI/CD service token",
@@ -111,6 +131,7 @@ export async function requireAuth(
         scopedProjectId: st.projectId,
         scopedEnvironment: st.environmentName,
         allowDynamicDb: st.allowDynamicDb,
+        serviceTokenId: st.id,
       };
       await enforcePrincipalQuota(req, res, `st:${tokenHash}`, next);
       return;
@@ -168,10 +189,15 @@ export async function requireAuth(
 
     // 3. Standard User JWT
     const payload = verifyAccessToken(rawToken);
-    const jwtUser = await prisma.user.findUnique({
-      where: { id: payload.sub },
-      select: { deactivatedAt: true },
-    });
+    const [jwtUser, session] = await Promise.all([
+      prisma.user.findUnique({
+        where: { id: payload.sub },
+        select: { deactivatedAt: true },
+      }),
+      payload.sid
+        ? prisma.refreshSession.findUnique({ where: { id: payload.sid }, select: { userId: true, revokedAt: true, revokedReason: true } })
+        : Promise.resolve(null),
+    ]);
     if (!jwtUser || jwtUser.deactivatedAt !== null) {
       throw new HttpError(
         401,
@@ -179,11 +205,17 @@ export async function requireAuth(
         "ACCOUNT_DEACTIVATED"
       );
     }
+    // A signed-out session stops working now, not when its access token expires.
+    // Rotation also marks the old session revoked, and its token stays valid until expiry.
+    if (payload.sid && (!session || session.userId !== payload.sub || (session.revokedAt && session.revokedReason !== "rotation"))) {
+      throw new HttpError(401, "This session has been signed out", "SESSION_REVOKED");
+    }
     req.principal = {
       userId: payload.sub,
       email: payload.email,
       name: payload.name,
       authType: "JWT",
+      ...(payload.sid && { sessionId: payload.sid }),
     };
     await enforcePrincipalQuota(req, res, `jwt:${payload.sub}`, next);
   } catch (err) {
@@ -226,14 +258,10 @@ export function assertServiceTokenScope(
     );
   }
 
-  if (
-    targetEnvironment &&
-    principal.scopedEnvironment &&
-    principal.scopedEnvironment !== targetEnvironment
-  ) {
+  if (targetEnvironment && principal.scopedEnvironment !== targetEnvironment) {
     throw new HttpError(
       403,
-      `Service token is locked to "${principal.scopedEnvironment}" and cannot access "${targetEnvironment}"`,
+      "Service token does not grant access to this environment",
       "FORBIDDEN_SERVICE_TOKEN_SCOPE"
     );
   }
@@ -250,9 +278,10 @@ export function assertServiceTokenScope(
 export async function assertOrgRole(
   principal: AuthenticatedPrincipal,
   organizationId: string,
-  minimumRole: OrgRole
+  minimumRole: OrgRole,
+  db: Pick<Prisma.TransactionClient, "orgMember" | "organization"> = prisma
 ) {
-  if (principal.scopedOrgId && principal.scopedOrgId !== organizationId) {
+  if ((principal.authType !== "JWT" || principal.scopedOrgId) && principal.scopedOrgId !== organizationId) {
     throw new HttpError(
       403,
       "Token is scoped to a different organization",
@@ -262,7 +291,10 @@ export async function assertOrgRole(
 
   // Machine Service Tokens operate with read-only machine privileges on their locked env
   if (principal.authType === "SERVICE_TOKEN") {
-    const organization = await prisma.organization.findUnique({
+    if (principal.scopedOrgId !== organizationId || !hasMinimumOrgRole("READER", minimumRole)) {
+      throw new HttpError(403, "This operation exceeds the service token's authority", "FORBIDDEN_SERVICE_TOKEN_SCOPE");
+    }
+    const organization = await db.organization.findUnique({
       where: { id: organizationId },
     });
     if (!organization) {
@@ -280,7 +312,7 @@ export async function assertOrgRole(
     };
   }
 
-  const membership = await prisma.orgMember.findUnique({
+  const membership = await db.orgMember.findUnique({
     where: {
       organizationId_userId: {
         organizationId,

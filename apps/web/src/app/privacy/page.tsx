@@ -22,7 +22,7 @@ export default function PrivacyPolicyPage() {
           Privacy Policy
         </h1>
 
-        <div className="specular-card mt-8 space-y-6 rounded-2xl border border-white/[0.1] bg-[#07070a] p-6 text-xs leading-relaxed text-neutral-300 sm:p-8 sm:text-sm">
+        <div className="specular-card mt-8 space-y-6 rounded-2xl border border-white/10 bg-[#07070a] p-6 text-xs leading-relaxed text-neutral-300 sm:p-8 sm:text-sm sm:leading-5">
           <section className="space-y-2">
             <h2 className="text-base font-semibold text-white">
               1. Cryptographic Envelope Isolation

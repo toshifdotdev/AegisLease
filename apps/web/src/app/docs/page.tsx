@@ -21,7 +21,7 @@ export default function DocsPage() {
         <div className="grid gap-10 lg:grid-cols-12">
           {/* Left Sticky Table of Contents */}
           <aside className="lg:col-span-3">
-            <div className="sticky top-24 space-y-5 rounded-2xl border border-white/[0.08] bg-[#07070a] p-5">
+            <div className="sticky top-24 space-y-5 rounded-2xl border border-white/8 bg-[#07070a] p-5">
               <div className="font-mono text-[11px] uppercase tracking-wider text-neutral-400">
                 Documentation
               </div>
@@ -83,19 +83,19 @@ export default function DocsPage() {
             {/* 1. Quickstart */}
             <section
               id="quickstart"
-              className="specular-card space-y-4 rounded-2xl border border-white/[0.1] bg-[#07070a] p-6 sm:p-8"
+              className="specular-card space-y-4 rounded-2xl border border-white/10 bg-[#07070a] p-6 sm:p-8"
             >
               <div className="flex items-center gap-2.5 text-white">
                 <Terminal className="h-4 w-4" />
                 <h2 className="text-lg font-semibold">1. 60-Second Quickstart</h2>
               </div>
-              <p className="text-xs leading-relaxed text-neutral-400 sm:text-sm">
+              <p className="text-xs leading-relaxed text-neutral-400 sm:text-sm sm:leading-5">
                 Mint a Personal Access Token (<code className="font-mono">agl_pat_...</code>)
                 under <strong>Team &amp; Tokens</strong> in the console, authenticate
                 once, and launch any process with secrets and dynamic SQL
                 credentials injected purely in child-process RAM:
               </p>
-              <pre className="overflow-x-auto rounded-xl border border-white/[0.08] bg-[#040406] p-4 font-mono text-xs leading-relaxed text-neutral-200">
+              <pre className="overflow-x-auto rounded-xl border border-white/8 bg-[#040406] p-4 font-mono text-xs leading-relaxed text-neutral-200">
 {`# 1. Authenticate your workstation
 npx aegislease login --api-url ${API_BASE_URL} --token agl_pat_your_token
 
@@ -110,7 +110,7 @@ npx aegislease run --project core-platform --env dev --db -- npm run dev`}
             {/* 2. CLI Reference */}
             <section
               id="cli"
-              className="specular-card space-y-4 rounded-2xl border border-white/[0.1] bg-[#07070a] p-6 sm:p-8"
+              className="specular-card space-y-4 rounded-2xl border border-white/10 bg-[#07070a] p-6 sm:p-8"
             >
               <div className="flex items-center gap-2.5 text-white">
                 <Shield className="h-4 w-4" />
@@ -118,7 +118,7 @@ npx aegislease run --project core-platform --env dev --db -- npm run dev`}
                   2. RAM-Only CLI &amp; Live Log Scrubbing
                 </h2>
               </div>
-              <p className="text-xs leading-relaxed text-neutral-400 sm:text-sm">
+              <p className="text-xs leading-relaxed text-neutral-400 sm:text-sm sm:leading-5">
                 <code className="font-mono text-neutral-200">@aegislease/cli</code>{" "}
                 never writes a <code className="font-mono">.env</code> file to disk.
                 It intercepts <code className="font-mono">stdout</code> and{" "}
@@ -129,7 +129,7 @@ npx aegislease run --project core-platform --env dev --db -- npm run dev`}
                 roles immediately upon <code className="font-mono">SIGINT</code> /{" "}
                 <code className="font-mono">SIGTERM</code>.
               </p>
-              <pre className="overflow-x-auto rounded-xl border border-white/[0.08] bg-[#040406] p-4 font-mono text-xs leading-relaxed text-neutral-200">
+              <pre className="overflow-x-auto rounded-xl border border-white/8 bg-[#040406] p-4 font-mono text-xs leading-relaxed text-neutral-200">
 {`# Share an encrypted one-time burn link from your terminal
 npx aegislease burn --ttl 15m --file ./hotfix-credentials.txt
 
@@ -141,7 +141,7 @@ npx aegislease export --project core-platform --env staging --format dotenv`}
             {/* 3. SDK */}
             <section
               id="sdk"
-              className="specular-card space-y-4 rounded-2xl border border-white/[0.1] bg-[#07070a] p-6 sm:p-8"
+              className="specular-card space-y-4 rounded-2xl border border-white/10 bg-[#07070a] p-6 sm:p-8"
             >
               <div className="flex items-center gap-2.5 text-white">
                 <Code2 className="h-4 w-4" />
@@ -149,7 +149,7 @@ npx aegislease export --project core-platform --env staging --format dotenv`}
                   3. Programmatic TypeScript SDK (@aegislease/sdk)
                 </h2>
               </div>
-              <pre className="overflow-x-auto rounded-xl border border-white/[0.08] bg-[#040406] p-4 font-mono text-xs leading-relaxed text-neutral-200">
+              <pre className="overflow-x-auto rounded-xl border border-white/8 bg-[#040406] p-4 font-mono text-xs leading-relaxed text-neutral-200">
 {`import { AegisLeaseClient } from "@aegislease/sdk";
 
 const aegis = new AegisLeaseClient({
@@ -174,7 +174,7 @@ await aegis.revokeLease(lease.lease.id);`}
             {/* 4. MCP */}
             <section
               id="mcp"
-              className="specular-card space-y-4 rounded-2xl border border-white/[0.1] bg-[#07070a] p-6 sm:p-8"
+              className="specular-card space-y-4 rounded-2xl border border-white/10 bg-[#07070a] p-6 sm:p-8"
             >
               <div className="flex items-center gap-2.5 text-white">
                 <Cpu className="h-4 w-4" />
@@ -182,14 +182,16 @@ await aegis.revokeLease(lease.lease.id);`}
                   4. Model Context Protocol (@aegislease/mcp-server)
                 </h2>
               </div>
-              <p className="text-xs leading-relaxed text-neutral-400 sm:text-sm">
-                Expose <code className="font-mono text-white">aegis_lease_database</code>,{" "}
+              <p className="text-xs leading-relaxed text-neutral-400 sm:text-sm sm:leading-5">
+                Expose <code className="font-mono text-white">aegis_query</code> (read-only
+                SQL run server-side, so no database password reaches the model),{" "}
                 <code className="font-mono text-white">aegis_list_secret_keys</code>{" "}
                 (metadata only, never plaintext values), and{" "}
                 <code className="font-mono text-white">aegis_proxy_call</code> over
-                stdio or hosted <code className="font-mono">POST /api/mcp</code>:
+                stdio or hosted <code className="font-mono">POST /api/mcp</code>. Leases a
+                session issued are revoked when it ends:
               </p>
-              <pre className="overflow-x-auto rounded-xl border border-white/[0.08] bg-[#040406] p-4 font-mono text-xs leading-relaxed text-neutral-200">
+              <pre className="overflow-x-auto rounded-xl border border-white/8 bg-[#040406] p-4 font-mono text-xs leading-relaxed text-neutral-200">
 {`{
   "mcpServers": {
     "aegislease": {
@@ -208,12 +210,12 @@ await aegis.revokeLease(lease.lease.id);`}
             {/* 5. CI/CD */}
             <section
               id="cicd"
-              className="specular-card space-y-4 rounded-2xl border border-white/[0.1] bg-[#07070a] p-6 sm:p-8"
+              className="specular-card space-y-4 rounded-2xl border border-white/10 bg-[#07070a] p-6 sm:p-8"
             >
               <h2 className="text-lg font-semibold text-white">
                 5. Environment-Locked CI/CD Service Tokens
               </h2>
-              <p className="text-xs leading-relaxed text-neutral-400 sm:text-sm">
+              <p className="text-xs leading-relaxed text-neutral-400 sm:text-sm sm:leading-5">
                 Mint <code className="font-mono text-neutral-200">agl_st_...</code>{" "}
                 machine tokens locked strictly to one project, one environment,
                 and read-only privileges, so a compromised build runner in{" "}
@@ -225,7 +227,7 @@ await aegis.revokeLease(lease.lease.id);`}
             {/* 6. OpenAPI */}
             <section
               id="openapi"
-              className="specular-card flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/[0.1] bg-[#07070a] p-6 sm:p-8"
+              className="specular-card flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/10 bg-[#07070a] p-6 sm:p-8"
             >
               <div className="space-y-1">
                 <div className="flex items-center gap-2 text-white">

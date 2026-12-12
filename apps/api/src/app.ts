@@ -21,11 +21,14 @@ import {
 } from "./modules/billing/billing.routes";
 import { burnRouter } from "./modules/burn/burn.routes";
 import { canaryRouter } from "./modules/canary/canary.routes";
+import { connectorAgentRouter, connectorRouter } from "./modules/connectors/connector.routes";
 import { jitRouter } from "./modules/jit/jit.routes";
+import { inboxRouter } from "./modules/inbox/inbox.routes";
 import { leaseRouter } from "./modules/leases/lease.routes";
 import { proxyRouter } from "./modules/proxy/proxy.routes";
 import { sandboxRouter } from "./modules/sandbox/sandbox.routes";
 import { mcpRouter } from "./modules/mcp/mcp.routes";
+import { orgsRouter } from "./modules/orgs/orgs.routes";
 import { agentsRouter } from "./modules/agents/agents.routes";
 import { samlRouter, scimTokenRouter } from "./modules/saml/saml.routes";
 import { scimV2Router } from "./modules/scim/scim.routes";
@@ -83,6 +86,8 @@ export function createApp() {
   );
   // Raw-body Dodo Payments webhook must run BEFORE express.json() parses the stream.
   app.use("/api", billingWebhookRouter);
+  // Connector requests are signed over their exact bytes, so they also skip express.json().
+  app.use("/api/connector", connectorAgentRouter);
   app.use(express.json({ limit: "256kb" }));
 
   // Per-IP sliding-window Redis Lua rate limiters for the brute-forceable and
@@ -121,6 +126,7 @@ export function createApp() {
 
   app.use("/api", canaryRouter);
   app.use("/api", authRouter);
+  app.use("/api", orgsRouter);
   app.use("/api", billingRouter);
   app.use("/api", burnRouter);
   app.use("/api", sandboxRouter);
@@ -133,7 +139,9 @@ export function createApp() {
   app.use("/api", auditRouter);
   app.use("/api", webhookRouter);
   app.use("/api", jitRouter);
+  app.use("/api", inboxRouter);
   app.use("/api", vaultRouter);
+  app.use("/api", connectorRouter);
   app.use("/api", leaseRouter);
 
   app.use(errorHandler);

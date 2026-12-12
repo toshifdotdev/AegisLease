@@ -52,3 +52,18 @@ export async function handleListProjectCanaries(req: Request, res: Response) {
   );
   res.json(result);
 }
+
+export async function handleAcknowledgeCanaryTrip(req: Request, res: Response) {
+  const canaryId = z.string().uuid().parse(req.params.canaryId);
+  res.json(await canaryService.acknowledgeCanaryTrip(getRequiredPrincipal(req), canaryId));
+}
+
+export async function handleRemoveCanary(req: Request, res: Response) {
+  const canaryId = z.string().uuid().parse(req.params.canaryId);
+  res.json(await canaryService.removeCanary(getRequiredPrincipal(req), canaryId));
+}
+
+export async function handleListCanaryTrips(req: Request, res: Response) {
+  const canaryId = z.string().uuid().parse(req.params.canaryId);
+  res.json(await canaryService.listCanaryTrips(getRequiredPrincipal(req), canaryId));
+}

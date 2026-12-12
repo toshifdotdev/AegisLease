@@ -118,7 +118,7 @@ export default function ConsumeBurnLinkPage() {
       <Navbar />
 
       <main className="relative z-10 mx-auto max-w-2xl px-4 py-16 sm:px-6 sm:py-24">
-        <div className="specular-card rounded-2xl border border-white/[0.12] bg-[#08080b] p-6 sm:p-8">
+        <div className="specular-card rounded-2xl border border-white/12 bg-[#08080b] p-6 sm:p-8">
           {loadingMeta ? (
             <div className="space-y-3 py-8 text-center">
               <div className="mx-auto h-6 w-6 animate-spin rounded-full border-2 border-white/20 border-t-white" />
@@ -138,7 +138,7 @@ export default function ConsumeBurnLinkPage() {
                   <button
                     type="button"
                     onClick={() => setMasked((m) => !m)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.04] px-3 py-1.5 text-xs text-neutral-200 transition hover:bg-white/[0.08]"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/4 px-3 py-1.5 text-xs text-neutral-200 transition hover:bg-white/8"
                   >
                     {masked ? (
                       <Eye className="h-3.5 w-3.5" />
@@ -150,7 +150,7 @@ export default function ConsumeBurnLinkPage() {
                   <button
                     type="button"
                     onClick={handleDownload}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.04] px-3 py-1.5 text-xs text-neutral-200 transition hover:bg-white/[0.08]"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/4 px-3 py-1.5 text-xs text-neutral-200 transition hover:bg-white/8"
                   >
                     <Download className="h-3.5 w-3.5" />
                     <span>Save</span>
@@ -218,14 +218,14 @@ export default function ConsumeBurnLinkPage() {
                   <Flame className="h-4 w-4 text-white" />
                   <span>Encrypted One-Time Secret Ready</span>
                 </div>
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.04] px-3 py-1 font-mono text-xs text-neutral-200 tabular-nums">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/4 px-3 py-1 font-mono text-xs text-neutral-200 tabular-nums">
                   <Clock className="h-3.5 w-3.5 text-neutral-400" />
                   {formatCountdown(secondsLeft)} left
                 </span>
               </div>
 
               {meta?.label && (
-                <div className="rounded-xl border border-white/[0.08] bg-black/50 px-4 py-3 text-xs text-neutral-400">
+                <div className="rounded-xl border border-white/8 bg-black/50 px-4 py-3 text-xs text-neutral-400">
                   Reference:{" "}
                   <strong className="font-medium text-white">
                     {meta.label}

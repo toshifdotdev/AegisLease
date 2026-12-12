@@ -1,11 +1,13 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
+import { localDestination, rememberAuthDestination } from "@/lib/auth-destination";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Check, Mail, Sparkles } from "lucide-react";
 import { ApiError, apiFetch, saveStoredSession } from "@/lib/api";
 import { AegisLogoMark } from "@/components/aegis-logos";
+import { AuthMobileHero } from "@/components/auth-mobile-hero";
 import { InteractiveHeroField } from "@/components/visual-effects";
 
 function GoogleMonochromeIcon() {
@@ -40,6 +42,7 @@ export default function RegisterPage() {
   const [password, setPassword] = useState("");
   const [acceptedTerms, setAcceptedTerms] = useState(true);
   const [inviteToken, setInviteToken] = useState<string | null>(null);
+  const [nextPath, setNextPath] = useState("/dashboard");
   const [selectedPlan, setSelectedPlan] = useState<string | null>(null);
   const [selectedInterval, setSelectedInterval] = useState<string>("annual");
   const [loading, setLoading] = useState(false);
@@ -48,6 +51,7 @@ export default function RegisterPage() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+    setNextPath(localDestination(params.get("next")));
     const inv = params.get("invite") || params.get("token");
     const plan = params.get("plan");
     const interval = params.get("interval");
@@ -67,6 +71,10 @@ export default function RegisterPage() {
     return score;
   }, [password]);
 
+  const destination = selectedPlan && ["WARD", "SHIELD", "CITADEL"].includes(selectedPlan)
+    ? `/dashboard/billing?upgrade=${selectedPlan}&interval=${selectedInterval}`
+    : nextPath;
+
   const handleSocialOAuth = async (
     provider: "google" | "github" | "microsoft"
   ) => {
@@ -77,6 +85,7 @@ export default function RegisterPage() {
         `/api/auth/oauth/${provider}?format=json`,
         { skipAuth: true }
       );
+      rememberAuthDestination(destination);
       window.location.href = res.authorizeUrl;
     } catch (err) {
       setError(
@@ -115,16 +124,7 @@ export default function RegisterPage() {
         refreshToken: res.refreshToken,
       });
 
-      if (
-        selectedPlan &&
-        ["WARD", "SHIELD", "CITADEL"].includes(selectedPlan)
-      ) {
-        router.push(
-          `/dashboard?tab=billing&upgrade=${selectedPlan}&interval=${selectedInterval}`
-        );
-      } else {
-        router.push("/dashboard");
-      }
+      router.replace(destination);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -135,13 +135,13 @@ export default function RegisterPage() {
   return (
     <div className="film-grain grid min-h-screen bg-canvas lg:grid-cols-12">
       {/* Left Noir Specification Panel */}
-      <div className="relative hidden flex-col justify-between overflow-hidden border-r border-white/[0.08] bg-[#040406] p-10 lg:col-span-5 lg:flex">
+      <div className="relative hidden flex-col justify-between overflow-hidden border-r border-white/8 bg-[#040406] p-10 lg:col-span-5 lg:flex">
         <div className="architectural-grid pointer-events-none absolute inset-0" />
         <InteractiveHeroField />
 
         <div className="relative z-10">
           <Link href="/" className="inline-flex items-center gap-2.5">
-            <span className="flex h-7 w-7 items-center justify-center rounded-md border border-white/15 bg-white/[0.04]">
+            <span className="flex h-7 w-7 items-center justify-center rounded-md border border-white/15 bg-white/4">
               <AegisLogoMark className="h-4 w-4" />
             </span>
             <span className="text-sm font-semibold tracking-tight text-white">
@@ -180,21 +180,13 @@ export default function RegisterPage() {
       </div>
 
       {/* Right Registration Surface */}
-      <div className="flex flex-col items-center justify-center px-4 py-10 sm:px-8 lg:col-span-7">
+      <div className="flex flex-col items-center justify-start px-4 pb-10 pt-4 sm:px-8 lg:col-span-7 lg:justify-center lg:py-10">
         <div className="w-full max-w-md">
-          <Link
-            href="/"
-            className="mb-8 inline-flex items-center gap-2.5 lg:hidden"
-          >
-            <span className="flex h-7 w-7 items-center justify-center rounded-md border border-white/15 bg-white/[0.04]">
-              <AegisLogoMark className="h-4 w-4" />
-            </span>
-            <span className="text-sm font-semibold text-white">AegisLease</span>
-          </Link>
+          <AuthMobileHero title="Access that" emphasis="ends itself," rest="and proves it did." />
 
-          <div className="specular-card rounded-2xl border border-white/[0.11] bg-[#08080b] p-7 sm:p-8">
+          <div className="specular-card rounded-2xl border border-white/11 bg-[#08080b] p-7 sm:p-8">
             {inviteToken && (
-              <div className="mb-5 flex items-center gap-2 rounded-xl border border-white/20 bg-white/[0.05] px-3.5 py-2.5 text-xs text-neutral-200">
+              <div className="mb-5 flex items-center gap-2 rounded-xl border border-white/20 bg-white/5 px-3.5 py-2.5 text-xs text-neutral-200">
                 <Mail className="h-4 w-4 shrink-0 text-white" />
                 <span>
                   Workspace invitation detected. You will join automatically
@@ -204,7 +196,7 @@ export default function RegisterPage() {
             )}
 
             {selectedPlan && !inviteToken && (
-              <div className="mb-5 flex items-center gap-2 rounded-xl border border-white/20 bg-white/[0.05] px-3.5 py-2.5 text-xs text-neutral-200">
+              <div className="mb-5 flex items-center gap-2 rounded-xl border border-white/20 bg-white/5 px-3.5 py-2.5 text-xs text-neutral-200">
                 <Sparkles className="h-4 w-4 shrink-0 text-white" />
                 <span>
                   Creating workspace for <strong>{selectedPlan}</strong> (
@@ -227,7 +219,7 @@ export default function RegisterPage() {
                 type="button"
                 disabled={oauthBusy !== null}
                 onClick={() => handleSocialOAuth("google")}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/[0.12] bg-white/[0.04] px-2.5 py-2.5 text-xs font-medium text-white transition hover:border-white/25 hover:bg-white/[0.08] disabled:opacity-50"
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/12 bg-white/4 px-2.5 py-2.5 text-xs font-medium text-white transition hover:border-white/25 hover:bg-white/8 disabled:opacity-50"
               >
                 <GoogleMonochromeIcon />
                 <span>Google</span>
@@ -237,7 +229,7 @@ export default function RegisterPage() {
                 type="button"
                 disabled={oauthBusy !== null}
                 onClick={() => handleSocialOAuth("github")}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/[0.12] bg-white/[0.04] px-2.5 py-2.5 text-xs font-medium text-white transition hover:border-white/25 hover:bg-white/[0.08] disabled:opacity-50"
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/12 bg-white/4 px-2.5 py-2.5 text-xs font-medium text-white transition hover:border-white/25 hover:bg-white/8 disabled:opacity-50"
               >
                 <GitHubMonochromeIcon />
                 <span>GitHub</span>
@@ -247,7 +239,7 @@ export default function RegisterPage() {
                 type="button"
                 disabled={oauthBusy !== null}
                 onClick={() => handleSocialOAuth("microsoft")}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/[0.12] bg-white/[0.04] px-2.5 py-2.5 text-xs font-medium text-white transition hover:border-white/25 hover:bg-white/[0.08] disabled:opacity-50"
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/12 bg-white/4 px-2.5 py-2.5 text-xs font-medium text-white transition hover:border-white/25 hover:bg-white/8 disabled:opacity-50"
               >
                 <MicrosoftMonochromeIcon />
                 <span>Microsoft</span>
@@ -255,20 +247,20 @@ export default function RegisterPage() {
             </div>
 
             <div className="my-5 flex items-center gap-3">
-              <div className="h-px flex-1 bg-white/[0.08]" />
+              <div className="h-px flex-1 bg-white/8" />
               <span className="font-mono text-[10px] uppercase tracking-widest text-neutral-500">
                 or register with email
               </span>
-              <div className="h-px flex-1 bg-white/[0.08]" />
+              <div className="h-px flex-1 bg-white/8" />
             </div>
 
             <form onSubmit={handleSubmit} className="space-y-4">
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="block font-mono text-[11px] uppercase tracking-wider text-neutral-400">
+                  <label htmlFor="register-full-name" className="block font-mono text-[11px] uppercase tracking-wider text-neutral-400">
                     Full Name
                   </label>
-                  <input
+                  <input id="register-full-name"
                     type="text"
                     required
                     minLength={2}
@@ -280,10 +272,10 @@ export default function RegisterPage() {
                 </div>
 
                 <div>
-                  <label className="block font-mono text-[11px] uppercase tracking-wider text-neutral-400">
+                  <label htmlFor="register-workspace-name" className="block font-mono text-[11px] uppercase tracking-wider text-neutral-400">
                     Workspace Name
                   </label>
-                  <input
+                  <input id="register-workspace-name"
                     type="text"
                     value={organizationName}
                     onChange={(e) => setOrganizationName(e.target.value)}
@@ -294,10 +286,10 @@ export default function RegisterPage() {
               </div>
 
               <div>
-                <label className="block font-mono text-[11px] uppercase tracking-wider text-neutral-400">
+                <label htmlFor="register-work-email" className="block font-mono text-[11px] uppercase tracking-wider text-neutral-400">
                   Work Email
                 </label>
-                <input
+                <input id="register-work-email"
                   type="email"
                   required
                   autoComplete="email"
@@ -309,10 +301,10 @@ export default function RegisterPage() {
               </div>
 
               <div>
-                <label className="block font-mono text-[11px] uppercase tracking-wider text-neutral-400">
+                <label htmlFor="register-master-account-password" className="block font-mono text-[11px] uppercase tracking-wider text-neutral-400">
                   Master Account Password
                 </label>
-                <input
+                <input id="register-master-account-password"
                   type="password"
                   required
                   minLength={8}
@@ -331,7 +323,7 @@ export default function RegisterPage() {
                           ? "bg-white/[0.07]"
                           : strength >= bar
                             ? "bg-white"
-                            : "bg-white/[0.12]"
+                            : "bg-white/12"
                       }`}
                     />
                   ))}
@@ -388,7 +380,7 @@ export default function RegisterPage() {
           <p className="mt-6 text-center text-xs text-neutral-400">
             Already have a workspace?{" "}
             <Link
-              href="/login"
+              href={destination === "/dashboard" ? "/login" : `/login?next=${encodeURIComponent(destination)}`}
               className="font-semibold text-white underline decoration-white/30 underline-offset-4 hover:decoration-white"
             >
               Sign in

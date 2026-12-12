@@ -179,7 +179,7 @@ async function fetchProfile(accessToken: string): Promise<OidcProfile> {
   return {
     sub: data.sub,
     email: data.email.trim().toLowerCase(),
-    emailVerified: data.email_verified !== false,
+    emailVerified: data.email_verified === true,
     name: data.name ?? data.email,
   };
 }
@@ -189,19 +189,21 @@ export async function issueSessionTokens(user: {
   email: string;
   name: string;
 }): Promise<{ accessToken: string; refreshToken: string }> {
-  const accessToken = signAccessToken({
-    sub: user.id,
-    email: user.email,
-    name: user.name,
-  });
   const refresh = generateRefreshToken();
-  await prisma.refreshSession.create({
+  const session = await prisma.refreshSession.create({
     data: {
       userId: user.id,
       tokenHash: refresh.tokenHash,
       userAgent: "oidc-sso",
       expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
     },
+    select: { id: true },
+  });
+  const accessToken = signAccessToken({
+    sub: user.id,
+    email: user.email,
+    name: user.name,
+    sid: session.id,
   });
   return { accessToken, refreshToken: refresh.rawToken };
 }

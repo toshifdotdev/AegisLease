@@ -10,8 +10,10 @@ import {
   type AuthenticatedPrincipal,
 } from "../auth/auth.middleware";
 import { sha256Hex } from "../auth/crypto-auth";
+import { decryptSecret } from "../crypto/envelope";
+import { resolveEnvelopeKek } from "../crypto/org-kek";
 import { executeProjectKillSwitchInternal } from "../leases/lease.service";
-import { upsertSecret } from "../vault/vault.service";
+import { deleteSecret, upsertSecret } from "../vault/vault.service";
 import { dispatchProjectWebhooks } from "../webhooks/webhook.service";
 
 /**
@@ -44,6 +46,20 @@ export async function createCanarySecret(
   );
   if (!environment) {
     throw new HttpError(404, "Environment not found", "NOT_FOUND");
+  }
+
+  // Planting over a real secret would replace its value with the trap URL and
+  // break every app that reads it, so the key must be new in this environment.
+  const clash = await prisma.secret.findUnique({
+    where: { environmentId_key: { environmentId: environment.id, key: input.keyName } },
+    select: { id: true },
+  });
+  if (clash) {
+    throw new HttpError(
+      409,
+      `${input.keyName} already exists in ${environment.name}. Pick a key name that isn't in use.`,
+      "SECRET_EXISTS"
+    );
   }
 
   const rawCanaryToken = `cny_${crypto.randomBytes(20).toString("hex")}`;
@@ -96,6 +112,141 @@ export async function createCanarySecret(
   };
 }
 
+const CANARY_FIELDS = {
+  id: true,
+  keyName: true,
+  tokenPrefix: true,
+  autoKillSwitch: true,
+  triggeredCount: true,
+  lastTriggeredAt: true,
+  lastAttackerIp: true,
+  lastUserAgent: true,
+  acknowledgedAt: true,
+  acknowledgedBy: true,
+  createdAt: true,
+  environment: { select: { name: true } },
+} as const;
+
+/** A trip is open until an admin marks it handled; a later trip opens it again. */
+export const isCanaryTripOpen = (c: { lastTriggeredAt: Date | null; acknowledgedAt: Date | null }) =>
+  !!c.lastTriggeredAt && (!c.acknowledgedAt || c.lastTriggeredAt > c.acknowledgedAt);
+
+async function loadCanaryForAdmin(principal: AuthenticatedPrincipal, canaryId: string) {
+  const canary = await prisma.canaryToken.findUnique({
+    where: { id: canaryId },
+    include: { environment: true },
+  });
+  if (!canary) {
+    throw new HttpError(404, "Canary not found", "NOT_FOUND");
+  }
+  assertServiceTokenScope(principal, canary.projectId, canary.environment.name, { isMutation: true });
+  await assertOrgRole(principal, canary.organizationId, "ADMIN");
+  return canary;
+}
+
+/** Marks the latest trip as handled, which clears it from the Inbox. */
+export async function acknowledgeCanaryTrip(principal: AuthenticatedPrincipal, canaryId: string) {
+  const canary = await loadCanaryForAdmin(principal, canaryId);
+  if (!isCanaryTripOpen(canary)) {
+    throw new HttpError(409, "This canary has no trip waiting to be handled", "NOTHING_TO_ACKNOWLEDGE");
+  }
+  const updated = await prisma.$transaction(async (tx) => {
+    const u = await tx.canaryToken.update({
+      where: { id: canary.id },
+      data: { acknowledgedAt: new Date(), acknowledgedBy: principal.email },
+      select: CANARY_FIELDS,
+    });
+    await recordAuditEvent({
+      organizationId: canary.organizationId,
+      projectId: canary.projectId,
+      actor: principal.email,
+      action: "CANARY_ACKNOWLEDGED",
+      targetId: canary.id,
+      metadata: { keyName: canary.keyName, environment: canary.environment.name, triggeredCount: canary.triggeredCount },
+    }, tx);
+    return u;
+  });
+  return updated;
+}
+
+/**
+ * Removes a canary. Its decoy secret is deleted too, but only while the secret
+ * still holds this canary's trap URL, so a real value stored under the same key
+ * later is never touched.
+ */
+export async function removeCanary(principal: AuthenticatedPrincipal, canaryId: string) {
+  const canary = await loadCanaryForAdmin(principal, canaryId);
+  const secret = await prisma.secret.findUnique({
+    where: { environmentId_key: { environmentId: canary.environmentId, key: canary.keyName } },
+    include: { versions: true },
+  });
+  let decoyDeleted = false;
+  const current = secret?.versions.find((v) => v.version === secret.currentVersion);
+  if (secret && current) {
+    const value = decryptSecret(
+      {
+        ciphertext: current.ciphertext,
+        iv: current.iv,
+        authTag: current.authTag,
+        encryptedDek: current.encryptedDek,
+        dekIv: current.dekIv,
+        dekAuthTag: current.dekAuthTag,
+        kekVersion: current.kekVersion,
+      },
+      await resolveEnvelopeKek(current, canary.organizationId)
+    );
+    const token = /\/api\/canary\/(cny_[0-9a-f]+)/.exec(value)?.[1];
+    if (token && sha256Hex(token) === canary.tokenHash) {
+      await deleteSecret(principal, secret.id);
+      decoyDeleted = true;
+    }
+  }
+  await prisma.$transaction(async (tx) => {
+    await tx.canaryToken.delete({ where: { id: canary.id } });
+    await recordAuditEvent({
+      organizationId: canary.organizationId,
+      projectId: canary.projectId,
+      actor: principal.email,
+      action: "CANARY_REMOVED",
+      targetId: canary.id,
+      metadata: { keyName: canary.keyName, environment: canary.environment.name, triggeredCount: canary.triggeredCount, decoyDeleted },
+    }, tx);
+  });
+  return { id: canary.id, removed: true, decoyDeleted };
+}
+
+/** The most recent trips of one canary, read from the audit chain. */
+export async function listCanaryTrips(principal: AuthenticatedPrincipal, canaryId: string) {
+  const canary = await prisma.canaryToken.findUnique({
+    where: { id: canaryId },
+    select: { id: true, projectId: true, organizationId: true },
+  });
+  if (!canary) {
+    throw new HttpError(404, "Canary not found", "NOT_FOUND");
+  }
+  assertServiceTokenScope(principal, canary.projectId);
+  await assertOrgRole(principal, canary.organizationId, "READER");
+  const rows = await prisma.auditLog.findMany({
+    where: { organizationId: canary.organizationId, action: "CANARY_TRIGGERED", targetId: canary.id },
+    orderBy: { sequence: "desc" },
+    take: 25,
+    select: { id: true, createdAt: true, metadata: true },
+  });
+  return {
+    trips: rows.map((r) => {
+      const m = (r.metadata ?? {}) as Record<string, unknown>;
+      return {
+        id: r.id,
+        at: r.createdAt,
+        attackerIp: typeof m.attackerIp === "string" ? m.attackerIp : null,
+        userAgent: typeof m.userAgent === "string" ? m.userAgent : null,
+        method: typeof m.method === "string" ? m.method : null,
+        killSwitch: m.autoKillSwitch === true,
+      };
+    }),
+  };
+}
+
 export async function listProjectCanaries(
   principal: AuthenticatedPrincipal,
   projectId: string,
@@ -116,9 +267,8 @@ export async function listProjectCanaries(
       orderBy: { createdAt: "desc" },
       skip: offset,
       take: limit,
-      include: {
-        environment: { select: { name: true } },
-      },
+      // Never return tokenHash: it identifies the trap.
+      select: CANARY_FIELDS,
     }),
     prisma.canaryToken.count({ where }),
   ]);

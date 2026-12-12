@@ -135,7 +135,7 @@ export default function CreateBurnLinkPage() {
 
         <main className="relative z-10 mx-auto max-w-3xl px-4 py-14 sm:px-6 sm:py-20">
           <div className="mb-8">
-            <div className="inline-flex items-center gap-2 rounded-md border border-white/[0.14] bg-white/[0.03] px-3 py-1.5 font-mono text-[11px] text-neutral-300">
+            <div className="inline-flex items-center gap-2 rounded-md border border-white/[0.14] bg-white/3 px-3 py-1.5 font-mono text-[11px] text-neutral-300">
               <Flame className="h-3.5 w-3.5 text-white" />
               <span>Atomic Redis GETDEL · Unfurl-Bot Safe</span>
             </div>
@@ -144,7 +144,7 @@ export default function CreateBurnLinkPage() {
               <span className="font-display-serif font-normal italic">once</span>
               , never in chat logs.
             </h1>
-            <p className="mt-2 max-w-2xl text-xs leading-relaxed text-neutral-400 sm:text-sm">
+            <p className="mt-2 max-w-2xl text-xs leading-relaxed text-neutral-400 sm:text-sm sm:leading-5">
               Payloads are envelope-encrypted in Redis RAM with{" "}
               <code className="font-mono text-neutral-200">AES-256-GCM</code>.
               Automated link-preview crawlers hit non-destructive{" "}
@@ -157,7 +157,7 @@ export default function CreateBurnLinkPage() {
           {!created ? (
             <form
               onSubmit={handleCreate}
-              className="specular-card space-y-5 rounded-2xl border border-white/[0.11] bg-[#08080b] p-6 sm:p-8"
+              className="specular-card space-y-5 rounded-2xl border border-white/11 bg-[#08080b] p-6 sm:p-8"
             >
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
@@ -188,7 +188,7 @@ export default function CreateBurnLinkPage() {
                           className={`rounded-lg py-2 font-mono text-xs font-medium transition ${
                             active
                               ? "bg-white text-neutral-950"
-                              : "border border-white/10 bg-white/[0.03] text-neutral-400 hover:text-white"
+                              : "border border-white/10 bg-white/3 text-neutral-400 hover:text-white"
                           }`}
                         >
                           {preset.label}
@@ -217,7 +217,7 @@ export default function CreateBurnLinkPage() {
               </div>
 
               {orgs.length > 0 && projects.length > 0 && (
-                <div className="rounded-xl border border-white/[0.09] bg-black/50 p-4">
+                <div className="rounded-xl border border-white/9 bg-black/50 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-2.5">
                       <ShieldAlert className="h-4 w-4 text-neutral-300" />
@@ -237,7 +237,7 @@ export default function CreateBurnLinkPage() {
                       className={`rounded-full px-3.5 py-1 font-mono text-[11px] font-semibold transition ${
                         honeyEnabled
                           ? "bg-rose-500 text-white"
-                          : "border border-white/15 bg-white/[0.04] text-neutral-300 hover:text-white"
+                          : "border border-white/15 bg-white/4 text-neutral-300 hover:text-white"
                       }`}
                     >
                       {honeyEnabled ? "ARMED" : "Disabled"}
@@ -261,7 +261,7 @@ export default function CreateBurnLinkPage() {
                         />
                       </div>
 
-                      <label className="flex cursor-pointer items-center gap-2.5 self-end rounded-lg border border-white/10 bg-white/[0.02] px-3 py-2 text-xs text-neutral-200">
+                      <label className="flex cursor-pointer items-center gap-2.5 self-end rounded-lg border border-white/10 bg-white/2 px-3 py-2 text-xs text-neutral-200">
                         <input
                           type="checkbox"
                           checked={honeyAutoKill}
@@ -303,7 +303,7 @@ export default function CreateBurnLinkPage() {
                   <ShieldCheck className="h-5 w-5 text-emerald-400" />
                   <span>One-Time Burn Link Ready</span>
                 </div>
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 font-mono text-[11px] text-neutral-300 tabular-nums">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/4 px-3 py-1 font-mono text-[11px] text-neutral-300 tabular-nums">
                   <Clock className="h-3 w-3" />
                   Expires {new Date(created.expiresAt).toLocaleTimeString()}
                 </span>

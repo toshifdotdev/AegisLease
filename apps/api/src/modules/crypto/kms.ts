@@ -29,12 +29,14 @@ interface KmsConfig {
 }
 
 export function readKmsConfig(
-  env: NodeJS.ProcessEnv = process.env
+  env: NodeJS.ProcessEnv = process.env,
+  operation: "unwrap" | "wrap" = "unwrap"
 ): KmsConfig | null {
   const provider = env.AEGIS_KMS_PROVIDER;
   const envelope = env.AEGIS_MASTER_KEK_ENVELOPE;
-  if (!provider || !envelope) {
-    return null;
+  if (!provider && !envelope) return null;
+  if (!provider || (operation === "unwrap" && !envelope)) {
+    throw new Error("Configure both AEGIS_KMS_PROVIDER and AEGIS_MASTER_KEK_ENVELOPE.");
   }
   if (provider !== "aws" && provider !== "vault") {
     throw new Error(
@@ -54,7 +56,7 @@ export function readKmsConfig(
   }
   return {
     provider,
-    envelope,
+    envelope: envelope ?? "",
     awsRegion: env.AEGIS_KMS_AWS_REGION ?? "",
     vaultAddr: (env.AEGIS_KMS_VAULT_ADDR ?? "").replace(/\/+$/, ""),
     vaultToken: env.AEGIS_KMS_VAULT_TOKEN ?? "",

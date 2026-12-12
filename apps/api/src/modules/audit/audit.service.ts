@@ -6,6 +6,7 @@ import { redis } from "../../config/redis";
 import { buildPagination } from "../../utils/pagination";
 import { sendCriticalAlertEmail } from "../email/email.service";
 import { HttpError } from "../../utils/http-error";
+import { canonicalJsonStringify } from "../../utils/canonical-json";
 import type { UpdateAuditRetentionPolicyInput } from "@aegislease/shared";
 import {
   assertOrgRole,
@@ -29,20 +30,7 @@ export interface RecordAuditParams {
  * Deterministically serializes JSON objects with sorted keys so PostgreSQL JSONB
  * round-trips always produce the exact same canonical string during verification.
  */
-export function canonicalJsonStringify(value: unknown): string {
-  if (value === null || typeof value !== "object") {
-    return JSON.stringify(value);
-  }
-  if (Array.isArray(value)) {
-    return `[${value.map((item) => canonicalJsonStringify(item)).join(",")}]`;
-  }
-  const record = value as Record<string, unknown>;
-  const sortedKeys = Object.keys(record).sort();
-  const entries = sortedKeys
-    .filter((k) => record[k] !== undefined)
-    .map((k) => `${JSON.stringify(k)}:${canonicalJsonStringify(record[k])}`);
-  return `{${entries.join(",")}}`;
-}
+export { canonicalJsonStringify };
 
 function computeChainLockId(organizationId: string | null): number {
   const key = `aegis:audit:lock:${organizationId ?? "global"}`;
@@ -91,7 +79,11 @@ async function insertChainedAuditRow(
     select: { entryHash: true },
   });
 
-  const prevHash = latest?.entryHash ?? GENESIS_AUDIT_HASH;
+  // With every earlier entry pruned, the chain continues from the retention anchor.
+  const anchor = !latest && orgId
+    ? (await tx.organization.findUnique({ where: { id: orgId }, select: { auditChainAnchorHash: true } }))?.auditChainAnchorHash
+    : null;
+  const prevHash = latest?.entryHash ?? anchor ?? GENESIS_AUDIT_HASH;
   const createdAt = new Date();
   const metadataObj = params.metadata ?? {};
   const canonicalMetadataJson = canonicalJsonStringify(metadataObj);
@@ -130,6 +122,10 @@ const CRITICAL_ALERT_ACTIONS = new Set([
   "CANARY_TRIGGERED",
   "KILL_SWITCH_TRIGGERED",
   "REFRESH_TOKEN_REUSE",
+  // A login the database hasn't confirmed gone may still work.
+  "LEASE_REVOCATION_STALLED",
+  // Revoking access on that database may not work.
+  "REVOCATION_DRILL_FAILED",
 ]);
 const CRITICAL_ALERT_SUPPRESSION_SECONDS = 300;
 
@@ -204,12 +200,35 @@ export async function recordAuditEvent(
   return entry;
 }
 
+/** Keep the per-code watermark in the same transaction as its audit entry.
+ * Redis selects at most one reporter per minute. A delayed or failed reporter
+ * cannot lose the next batch or count a committed batch a second time.
+ */
+export async function recordProxyDenialAudit(
+  organizationId: string, projectId: string, leaseId: string, code: string, totalForCode: number,
+) {
+  await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${computeChainLockId(organizationId)});`;
+    const last = await tx.auditLog.findFirst({
+      where: { organizationId, targetId: leaseId, action: "PROXY_REQUEST_DENIED", metadata: { path: ["code"], equals: code } },
+      orderBy: { sequence: "desc" }, select: { metadata: true },
+    });
+    const previous = (last?.metadata as { totalForCode?: number } | null)?.totalForCode ?? 0;
+    if (totalForCode <= previous) return;
+    await recordAuditEvent({ organizationId, projectId, targetId: leaseId, actor: "proxy",
+      action: "PROXY_REQUEST_DENIED", metadata: { code, count: totalForCode - previous, totalForCode } }, tx);
+  });
+}
+
 export interface AuditIntegrityReport {
   valid: boolean;
   organizationId: string;
   totalEntries: number;
   headHash: string;
   verifiedAt: string;
+  /** Retention removed every entry up to and including this sequence. */
+  prunedThroughSequence?: number;
+  prunedAt?: string;
   brokenAtSequence?: number;
   brokenEntryId?: string;
   reason?: "PREV_HASH_MISMATCH" | "ENTRY_HASH_TAMPERED";
@@ -225,14 +244,24 @@ export async function verifyOrganizationAuditChain(
   principal: AuthenticatedPrincipal,
   organizationId: string
 ): Promise<AuditIntegrityReport> {
-  await assertOrgRole(principal, organizationId, "READER");
+  const { organization } = await assertOrgRole(principal, organizationId, "READER");
 
-  const logs = await prisma.auditLog.findMany({
-    where: { organizationId },
-    orderBy: { sequence: "asc" },
-  });
+  const [logs, anchor] = await Promise.all([
+    prisma.auditLog.findMany({
+      where: { organizationId },
+      orderBy: { sequence: "asc" },
+    }),
+    prisma.organization.findUnique({
+      where: { id: organization.id },
+      select: { auditChainAnchorHash: true, auditChainAnchorSequence: true, auditPrunedAt: true },
+    }),
+  ]);
 
-  let expectedPrevHash = GENESIS_AUDIT_HASH;
+  // After retention removed the oldest entries, the chain starts at the last removed hash.
+  const pruned = anchor?.auditChainAnchorHash
+    ? { prunedThroughSequence: anchor.auditChainAnchorSequence ?? undefined, prunedAt: anchor.auditPrunedAt?.toISOString() }
+    : {};
+  let expectedPrevHash = anchor?.auditChainAnchorHash ?? GENESIS_AUDIT_HASH;
 
   for (const row of logs) {
     if (row.prevHash !== expectedPrevHash) {
@@ -242,6 +271,7 @@ export async function verifyOrganizationAuditChain(
         totalEntries: logs.length,
         headHash: logs[logs.length - 1]?.entryHash ?? GENESIS_AUDIT_HASH,
         verifiedAt: new Date().toISOString(),
+        ...pruned,
         brokenAtSequence: row.sequence,
         brokenEntryId: row.id,
         reason: "PREV_HASH_MISMATCH",
@@ -268,6 +298,7 @@ export async function verifyOrganizationAuditChain(
         totalEntries: logs.length,
         headHash: logs[logs.length - 1]?.entryHash ?? GENESIS_AUDIT_HASH,
         verifiedAt: new Date().toISOString(),
+        ...pruned,
         brokenAtSequence: row.sequence,
         brokenEntryId: row.id,
         reason: "ENTRY_HASH_TAMPERED",
@@ -285,23 +316,44 @@ export async function verifyOrganizationAuditChain(
     totalEntries: logs.length,
     headHash: expectedPrevHash,
     verifiedAt: new Date().toISOString(),
+    ...pruned,
   };
+}
+
+export interface AuditListFilters {
+  limit?: number;
+  offset?: number;
+  projectId?: string;
+  /** Any of these actions. */
+  actions?: AuditAction[];
+  /** Case-insensitive part of the actor. */
+  actor?: string;
+  targetId?: string;
+  from?: Date;
+  to?: Date;
+  /** Only entries with a lower sequence, for paging back from a live view. */
+  beforeSequence?: number;
 }
 
 export async function listOrganizationAuditLogs(
   principal: AuthenticatedPrincipal,
   organizationId: string,
-  options: { limit?: number; offset?: number; projectId?: string }
+  options: AuditListFilters
 ) {
-  await assertOrgRole(principal, organizationId, "READER");
+  const { organization } = await assertOrgRole(principal, organizationId, "READER");
   const limit = Math.min(Math.max(options.limit ?? 50, 1), 200);
   const offset = Math.max(options.offset ?? 0, 0);
-  const where = {
+  const where: Prisma.AuditLogWhereInput = {
     organizationId,
     ...(options.projectId ? { projectId: options.projectId } : {}),
+    ...(options.actions?.length ? { action: { in: options.actions } } : {}),
+    ...(options.actor ? { actor: { contains: options.actor, mode: "insensitive" as const } } : {}),
+    ...(options.targetId ? { targetId: options.targetId } : {}),
+    ...(options.from || options.to ? { createdAt: { ...(options.from && { gte: options.from }), ...(options.to && { lte: options.to }) } } : {}),
+    ...(options.beforeSequence ? { sequence: { lt: options.beforeSequence } } : {}),
   };
 
-  const [entries, total] = await Promise.all([
+  const [entries, total, settings] = await Promise.all([
     prisma.auditLog.findMany({
       where,
       orderBy: { sequence: "desc" },
@@ -309,9 +361,19 @@ export async function listOrganizationAuditLogs(
       take: limit,
     }),
     prisma.auditLog.count({ where }),
+    prisma.organization.findUnique({
+      where: { id: organization.id },
+      select: { auditRetentionDays: true, auditChainAnchorSequence: true, auditPrunedAt: true },
+    }),
   ]);
 
-  return { entries, pagination: buildPagination(total, offset, limit) };
+  return {
+    entries,
+    pagination: buildPagination(total, offset, limit),
+    retentionDays: settings?.auditRetentionDays ?? null,
+    prunedThroughSequence: settings?.auditChainAnchorSequence ?? null,
+    prunedAt: settings?.auditPrunedAt ?? null,
+  };
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -419,7 +481,10 @@ export async function exportOrganizationAuditLogs(
         options.format === "cef"
           ? toCefLine(entry)
           : JSON.stringify({
+              // Every input of entryHash is included, so a SIEM can recompute the chain itself.
               sequence: entry.sequence,
+              organizationId: entry.organizationId,
+              projectId: entry.projectId,
               action: entry.action,
               actor: entry.actor,
               targetId: entry.targetId,
@@ -460,10 +525,42 @@ export async function pruneAuditLogsPastRetention(): Promise<number> {
   const now = Date.now();
   for (const org of orgs) {
     const cutoff = new Date(now - org.auditRetentionDays * 24 * 60 * 60 * 1000);
-    const result = await prisma.auditLog.deleteMany({
-      where: { organizationId: org.id, createdAt: { lt: cutoff } },
-    });
-    pruned += result.count;
+    pruned += await pruneOrganizationAuditLog(org.id, cutoff, org.auditRetentionDays);
   }
   return pruned;
+}
+
+/**
+ * Removes the oldest part of one organization's chain, up to the newest entry
+ * older than `cutoff`. Only a prefix is ever removed, so the rest still links
+ * up, and that entry's hash becomes the anchor verification starts from. The
+ * prune itself is recorded in the chain.
+ */
+async function pruneOrganizationAuditLog(organizationId: string, cutoff: Date, retentionDays: number): Promise<number> {
+  return prisma.$transaction(async (tx) => {
+    // Same lock as appends, so no entry is chained onto a row being removed.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${computeChainLockId(organizationId)});`;
+    const boundary = await tx.auditLog.findFirst({
+      where: { organizationId, createdAt: { lt: cutoff } },
+      orderBy: { sequence: "desc" },
+      select: { sequence: true, entryHash: true },
+    });
+    if (!boundary) return 0;
+    const { count } = await tx.auditLog.deleteMany({
+      where: { organizationId, sequence: { lte: boundary.sequence } },
+    });
+    const prunedAt = new Date();
+    await tx.organization.update({
+      where: { id: organizationId },
+      data: { auditChainAnchorHash: boundary.entryHash, auditChainAnchorSequence: boundary.sequence, auditPrunedAt: prunedAt },
+    });
+    await recordAuditEvent({
+      organizationId,
+      actor: "system:retention",
+      action: "AUDIT_PRUNED",
+      targetId: organizationId,
+      metadata: { prunedCount: count, throughSequence: boundary.sequence, anchorHash: boundary.entryHash, retentionDays },
+    }, tx);
+    return count;
+  });
 }

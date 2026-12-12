@@ -1,3 +1,4 @@
+import { issueTrackedPostgresLease } from "../leases/tracked-postgres";
 import { Client, DatabaseError } from "pg";
 import type {
   ExecuteSandboxQueryInput,
@@ -8,7 +9,6 @@ import { prisma } from "../../config/prisma";
 import {
   isLeaseRevokedInRedis,
   redis,
-  registerActiveLeaseInRedis,
 } from "../../config/redis";
 import { HttpError } from "../../utils/http-error";
 import {
@@ -22,10 +22,7 @@ import { keyring } from "../crypto/keyring";
 import { reapOrRevokeLease } from "../leases/lease.service";
 import {
   buildLeasedPostgresUrl,
-  generatePostgresLeaseCredentials,
-  provisionDynamicPostgresRole,
 } from "../leases/pg-provisioner";
-import { scheduleLeaseExpiryJob } from "../reaper/reaper.queue";
 
 const SANDBOX_ORG_SLUG = "public-recruiter-sandbox";
 const SANDBOX_PROJECT_NAME = "live-sql-sandbox";
@@ -128,7 +125,8 @@ async function bootstrapSandboxResources() {
     });
   }
 
-  const devEnv = project.environments[0]!;
+  const devEnv = project.environments.find(({ name }) => name === "dev");
+  if (!devEnv) throw new Error("The public SQL sandbox is missing its dev environment");
   const activeKek = keyring.getActiveKek();
   const envelope = encryptSecret(
     env.SANDBOX_TARGET_DATABASE_URL,
@@ -145,11 +143,13 @@ async function bootstrapSandboxResources() {
     },
     update: {
       ...envelope,
+      environmentName: devEnv.name,
       isSandbox: true,
       maxLeaseTtlSeconds: 120,
     },
     create: {
       projectId: project.id,
+      environmentName: devEnv.name,
       name: SANDBOX_DB_TARGET_NAME,
       defaultSchema: "public",
       maxLeaseTtlSeconds: 120,
@@ -200,49 +200,12 @@ export async function issuePublicSandboxLease(
 
   const ttlSeconds = Math.min(Math.max(input.ttlSeconds, 10), 120);
   const expiresAt = new Date(Date.now() + ttlSeconds * 1000);
-  const creds = generatePostgresLeaseCredentials();
 
-  const provisioned = await provisionDynamicPostgresRole({
-    adminUrl: env.SANDBOX_TARGET_DATABASE_URL,
-    roleName: creds.roleName,
-    password: creds.password,
-    scope: "READ_ONLY",
-    expiresAt,
-    defaultSchema: "public",
-  });
-
-  const lease = await prisma.lease.create({
-    data: {
-      organizationId: ctx.organizationId,
-      projectId: ctx.projectId,
-      environmentId: ctx.environmentId,
-      databaseTargetId: ctx.databaseTargetId,
-      type: "POSTGRES_DYNAMIC",
-      scope: "READ_ONLY",
-      status: "ACTIVE",
-      pgRoleName: creds.roleName,
-      issuedTo: `sandbox-visitor:${visitorIp}`,
-      ttlSeconds,
-      expiresAt,
-    },
-  });
-
-  await registerActiveLeaseInRedis(lease.id, ttlSeconds);
-  await scheduleLeaseExpiryJob(lease.id, ttlSeconds * 1000);
-
-  await recordAuditEvent({
-    organizationId: ctx.organizationId,
-    projectId: ctx.projectId,
-    actor: `sandbox-visitor:${visitorIp}`,
-    action: "LEASE_ISSUED",
-    targetId: lease.id,
-    metadata: {
-      pgRoleName: creds.roleName,
-      scope: "READ_ONLY",
-      ttlSeconds,
-      expiresAt: expiresAt.toISOString(),
-    },
-  });
+  const actor = `sandbox-visitor:${visitorIp}`;
+  const { lease, creds, provisioned } = await issueTrackedPostgresLease({
+    organizationId: ctx.organizationId, projectId: ctx.projectId, environmentId: ctx.environmentId,
+    databaseTargetId: ctx.databaseTargetId, scope: "READ_ONLY", issuedTo: actor, ttlSeconds, expiresAt,
+  }, env.SANDBOX_TARGET_DATABASE_URL, "public", actor, {}, true);
 
   return {
     leaseId: lease.id,
@@ -272,6 +235,9 @@ export async function executePublicSandboxQuery(
     where: {
       id: input.leaseId,
       projectId: ctx.projectId,
+      environmentId: ctx.environmentId,
+      databaseTargetId: ctx.databaseTargetId,
+      databaseTarget: { isSandbox: true, environmentName: "dev" },
     },
     include: { databaseTarget: true },
   });

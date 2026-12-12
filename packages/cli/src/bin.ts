@@ -9,6 +9,7 @@ const program = new Command();
 
 program
   .name("aegislease")
+  .enablePositionalOptions()
   .description(
     "AegisLease CLI — Inject ephemeral secrets and dynamic DB leases strictly into RAM"
   )

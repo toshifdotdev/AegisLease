@@ -42,6 +42,27 @@ export async function scheduleLeaseExpiryJob(
   );
 }
 
+// Each deadline gets its own job. Renewals cannot remove a newer deadline.
+export async function scheduleDynamicExpiry(leaseId: string, expiresAt: Date): Promise<void> {
+  // Redis may queue commands indefinitely during an outage. A late job is safe
+  // because the worker checks the committed lease deadline on every delivery.
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    await Promise.race([
+      leaseReaperQueue.add("expire-lease", { leaseId }, {
+        jobId: `pg-expire-${leaseId}-${expiresAt.getTime()}`,
+        delay: Math.max(0, expiresAt.getTime() - Date.now()),
+      }),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("Lease expiry scheduling timed out")), 5000);
+        timer.unref();
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function cancelScheduledLeaseExpiryJob(
   leaseId: string
 ): Promise<void> {
@@ -67,38 +88,28 @@ export interface LeaseReaperHandler {
 export async function reapMissedHeartbeatLeases(
   reapFn: LeaseReaperHandler
 ): Promise<number> {
-  const candidates = await prisma.lease.findMany({
-    where: {
-      status: "ACTIVE",
-      heartbeatIntervalSeconds: { not: null },
-      lastHeartbeatAt: { not: null },
-    },
-    select: {
-      id: true,
-      heartbeatIntervalSeconds: true,
-      lastHeartbeatAt: true,
-    },
-    take: 200,
-  });
-
-  const nowMs = Date.now();
-  let reapedCount = 0;
-
-  for (const lease of candidates) {
-    const graceMs = (lease.heartbeatIntervalSeconds ?? 30) * 3 * 1000;
-    const lastMs = lease.lastHeartbeatAt?.getTime() ?? nowMs;
-    if (nowMs - lastMs > graceMs) {
-      await reapFn(
-        lease.id,
-        "REVOKED",
-        "system:heartbeat-watchdog",
-        "heartbeat_missed_deadman_switch"
-      );
-      reapedCount++;
+  const sweepTime = new Date();
+  let afterId = "";
+  let processed = 0;
+  for (;;) {
+    const candidates: Array<{ id: string }> = await prisma.$queryRaw`
+      SELECT id FROM "Lease"
+      WHERE status = 'ACTIVE' AND id > ${afterId}
+        AND "heartbeatIntervalSeconds" IS NOT NULL
+        AND "lastHeartbeatAt" + "heartbeatIntervalSeconds" * INTERVAL '3 seconds' < ${sweepTime}::timestamp
+      ORDER BY id LIMIT 200
+    `;
+    for (const lease of candidates) {
+      try {
+        await reapFn(lease.id, "REVOKED", "system:heartbeat-watchdog", "heartbeat_missed_deadman_switch");
+        processed++;
+      } catch {
+        console.error("Heartbeat cleanup pending", lease.id);
+      }
     }
+    if (candidates.length < 200) return processed;
+    afterId = candidates[candidates.length - 1]!.id;
   }
-
-  return reapedCount;
 }
 
 /**
@@ -108,31 +119,44 @@ export async function reapMissedHeartbeatLeases(
 export async function reconcileExpiredLeases(
   reapFn: LeaseReaperHandler
 ): Promise<number> {
-  const overdueLeases = await prisma.lease.findMany({
-    where: {
-      status: "ACTIVE",
-      expiresAt: { lte: new Date() },
-    },
-    select: { id: true },
-    take: 100,
-  });
-
-  for (const lease of overdueLeases) {
-    await reapFn(
-      lease.id,
-      "EXPIRED",
-      "system:drift-reconciler",
-      "ttl_expired_reconciled"
-    );
+  const now = new Date();
+  const abandonedBefore = new Date(now.getTime() - 60000);
+  let afterId: string | undefined;
+  let processed = 0;
+  for (;;) {
+    const batch = await prisma.lease.findMany({
+      where: {
+        id: afterId ? { gt: afterId } : undefined,
+        OR: [
+          { status: { in: ["ACTIVE", "PROVISIONING"] }, expiresAt: { lte: now } },
+          { status: "PROVISIONING", createdAt: { lte: abandonedBefore } },
+          { status: { in: ["REVOKING", "EXPIRING"] } },
+        ],
+      },
+      orderBy: { id: "asc" }, select: { id: true, status: true, expiresAt: true }, take: 100,
+    });
+    if (!batch.length) break;
+    for (const lease of batch) {
+      const expire = lease.status === "EXPIRING" || lease.expiresAt <= now;
+      const reason = lease.status === "PROVISIONING" ? "provisioning_abandoned" : "ttl_expired_reconciled";
+      try {
+        await reapFn(lease.id, expire ? "EXPIRED" : "REVOKED", "system:drift-reconciler", reason);
+        processed++;
+      } catch {
+        console.error("Lease cleanup pending; will retry", lease.id);
+      }
+    }
+    afterId = batch[batch.length - 1]!.id;
+    if (batch.length < 100) break;
   }
-
-  const deadmanCount = await reapMissedHeartbeatLeases(reapFn);
-  return overdueLeases.length + deadmanCount;
+  return processed + await reapMissedHeartbeatLeases(reapFn);
 }
 
 export function startLeaseReaperRuntime(
   reapFn: LeaseReaperHandler,
-  reconcileIntervalMs = 30_000
+  reconcileIntervalMs = 30_000,
+  /** Runs after each sweep, e.g. to report revocations that stay unconfirmed. */
+  afterSweep?: () => Promise<unknown>
 ): {
   worker: Worker<LeaseExpiryJobData>;
   stop: () => Promise<void>;
@@ -155,10 +179,16 @@ export function startLeaseReaperRuntime(
     }
   );
 
-  reconcileExpiredLeases(reapFn).catch(() => undefined);
-  const timer = setInterval(() => {
-    reconcileExpiredLeases(reapFn).catch(() => undefined);
-  }, reconcileIntervalMs);
+  let sweep: Promise<unknown> | undefined;
+  const startSweep = () => {
+    if (!sweep) sweep = reconcileExpiredLeases(reapFn)
+      .catch(() => console.error("Lease reconciliation failed; will retry"))
+      .then(() => afterSweep?.())
+      .catch(() => console.error("Stalled revocation check failed; will retry"))
+      .finally(() => { sweep = undefined; });
+  };
+  startSweep();
+  const timer = setInterval(startSweep, reconcileIntervalMs);
   timer.unref();
 
   // Audit retention pruning sweeps once an hour alongside lease reconciliation.
@@ -172,6 +202,7 @@ export function startLeaseReaperRuntime(
     stop: async () => {
       clearInterval(timer);
       clearInterval(auditPruneTimer);
+      await sweep;
       await worker.close();
       await workerConnection.quit();
     },

@@ -14,7 +14,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Run tests with ephemeral secrets
-        uses: toshifdotdev/AegisLease/integrations/github-action@main
+        uses: toshifdotdev/AegisLease/integrations/github-action@<reviewed-commit>
         with:
           api-url: https://api.aegislease.example.com
           token: ${{ secrets.AEGIS_SERVICE_TOKEN }} # agl_st_... (env-locked, read-only)
@@ -24,14 +24,16 @@ jobs:
           command: npm test
 ```
 
-Add an optional ephemeral PostgreSQL lease (auto-revoked on job exit, with a
-heartbeat Dead-Man's Switch so a killed runner never leaves a live role):
+The action installs the CLI from the referenced revision and runs the command in the caller's checkout. `command` accepts POSIX shell syntax. The bootstrap API token stays in the CLI process environment.
+
+For an optional PostgreSQL lease, assign the target to the same environment and enable dynamic database access on the CI service token. Normal exit revokes the lease. The heartbeat allows the broker to revoke it after a runner interruption.
 
 ```yaml
         with:
           # ...
           db: "true"
           db-scope: "READ_ONLY"
+          db-target: "00000000-0000-0000-0000-000000000001"
           heartbeat: "30"
           command: npm run db:test
 ```
@@ -47,8 +49,11 @@ heartbeat Dead-Man's Switch so a killed runner never leaves a live role):
 | `ttl` | no | `900` | Lease TTL seconds |
 | `db` | no | `false` | Also provision an ephemeral PostgreSQL role |
 | `db-scope` | no | `READ_ONLY` | Role grant scope |
+| `db-target` | no | — | Target UUID. If omitted, the broker selects an available target in the requested environment. |
 | `heartbeat` | no | — | Dead-Man's Switch heartbeat interval (seconds) |
 | `command` | yes | — | Command to run with secrets injected |
+
+The local rehearsal installs the checkout dependencies from the npm cache and runs `run.sh` with a disposable API and database. GitHub-hosted action download, Node setup and runner connectivity still require hosted verification. [Clean-consumer quickstart](../../docs/CONSUMER_QUICKSTART.md)
 
 ## Why not `secrets:` directly?
 

@@ -1,6 +1,54 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import 'tailwindcss';
+/* HeroUI v3 (React Aria), imported per component. Its theme tokens are
+   mapped to the AegisLease palette in ../styles/console-theme.css. */
+@import '../styles/heroui.css';
+@import '../styles/console-theme.css';
+@import '../styles/console.css';
+
+/* Marketing-site tokens. accent/surface are left to HeroUI, which owns those
+   names; the marketing pages never used them as utilities. */
+@theme {
+  --color-canvas: var(--bg-canvas);
+  --color-elevated: var(--bg-elevated);
+  --color-codebg: var(--bg-code);
+  --color-line: var(--border-subtle);
+  --color-lineStrong: var(--border-strong);
+  --color-ink: var(--text-primary);
+  --color-inkMuted: var(--text-secondary);
+  --color-inkFaint: var(--text-muted);
+
+  --font-sans: var(--font-sans), system-ui, sans-serif;
+  --font-mono: var(--font-mono), ui-monospace, SFMono-Regular, monospace;
+
+  /* Tailwind 3 line heights. v4 expresses these as ratios (e.g. 1.25/0.875),
+     which round to 19.9999px instead of 20px and shift stacked rows. */
+  --text-xs--line-height: 1rem;
+  --text-sm--line-height: 1.25rem;
+  --text-base--line-height: 1.5rem;
+  --text-lg--line-height: 1.75rem;
+  --text-xl--line-height: 1.75rem;
+  --text-2xl--line-height: 2rem;
+  --text-3xl--line-height: 2.25rem;
+  --text-4xl--line-height: 2.5rem;
+}
+
+/*
+  The default border color has changed to `currentcolor` in Tailwind CSS v4,
+  so we've added these compatibility styles to make sure everything still
+  looks the same as it did with Tailwind CSS v3.
+
+  If we ever want to remove these styles, we need to add an explicit border
+  color utility to any element that depends on these defaults.
+*/
+@layer base {
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--color-gray-200, currentcolor);
+  }
+}
 
 /* ==========================================================================
    AEGISLEASE STUDIO DESIGN SYSTEM — AUTHENTIC MONOCHROME NOIR

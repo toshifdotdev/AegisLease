@@ -1,7 +1,7 @@
 import http from "node:http";
 import { Client } from "pg";
 import request from "supertest";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { AegisApiClient, runWithEphemeralLease } from "@aegislease/cli";
 import { createApp } from "../src/app";
 import { env } from "../src/config/env";
@@ -13,6 +13,7 @@ import {
   reapMissedHeartbeatLeases,
 } from "../src/modules/reaper/reaper.queue";
 import { signWebhookPayload } from "../src/modules/webhooks/webhook.service";
+import { approveFixtureHttpDestination } from "./fixtures/http-egress";
 
 const app = createApp();
 
@@ -68,7 +69,7 @@ describe("Phase 5 — Competitor Parity Suite & Category-Defining Zero-Trust Moa
           })
         );
       });
-      mockUpstreamServer.listen(0, () => {
+      mockUpstreamServer.listen(0, "127.0.0.1", () => {
         const addr = mockUpstreamServer.address();
         if (addr && typeof addr === "object") {
           mockUpstreamUrl = `http://127.0.0.1:${addr.port}`;
@@ -92,7 +93,7 @@ describe("Phase 5 — Competitor Parity Suite & Category-Defining Zero-Trust Moa
           res.end(JSON.stringify({ received: true }));
         });
       });
-      webhookReceiverServer.listen(0, () => {
+      webhookReceiverServer.listen(0, "127.0.0.1", () => {
         const addr = webhookReceiverServer.address();
         if (addr && typeof addr === "object") {
           webhookReceiverUrl = `http://127.0.0.1:${addr.port}/webhook`;
@@ -148,14 +149,22 @@ describe("Phase 5 — Competitor Parity Suite & Category-Defining Zero-Trust Moa
       })
       .expect(201);
     projectId = projRes.body.id;
+    approveFixtureHttpDestination(projectId, mockUpstreamUrl, { kind: "proxy", environment: "dev" });
+    approveFixtureHttpDestination(projectId, webhookReceiverUrl, { kind: "webhook" });
 
     await request(app)
       .post(`/api/projects/${projectId}/db-targets`)
       .set("Authorization", `Bearer ${ownerToken}`)
       .send({
         name: "primary-pg",
+        environment: "dev",
         adminConnectionUrl: env.SANDBOX_TARGET_DATABASE_URL,
       })
+      .expect(201);
+
+    await request(app).post(`/api/projects/${projectId}/db-targets`)
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .send({ name: "prod-pg", environment: "prod", adminConnectionUrl: env.SANDBOX_TARGET_DATABASE_URL })
       .expect(201);
 
     const patRes = await request(app)
@@ -167,6 +176,7 @@ describe("Phase 5 — Competitor Parity Suite & Category-Defining Zero-Trust Moa
   });
 
   afterAll(async () => {
+    vi.unstubAllEnvs();
     await new Promise<void>((resolve) => apiServer.close(() => resolve()));
     await new Promise<void>((resolve) =>
       mockUpstreamServer.close(() => resolve())
@@ -213,6 +223,14 @@ describe("Phase 5 — Competitor Parity Suite & Category-Defining Zero-Trust Moa
     expect(exportRes.body.dotenv).toContain(
       "SERVICE_BASE_URL=https://api.aegis.internal:8443/v1"
     );
+
+    // The export decrypted the whole environment, so it is in the audit chain.
+    const exportAudit = await prisma.auditLog.findFirst({
+      where: { projectId, action: "SECRETS_EXPORTED" },
+      orderBy: { sequence: "desc" },
+    });
+    expect(exportAudit?.actor).toBe(`phase5-dev-${runSuffix}@aegislease.dev`);
+    expect(exportAudit?.metadata).toMatchObject({ environment: "dev", format: "dotenv", secretCount: 4 });
 
     // Circular ${VAR} interpolation in staging is caught cleanly, then deleted
     const loopA = await request(app)
@@ -263,6 +281,10 @@ describe("Phase 5 — Competitor Parity Suite & Category-Defining Zero-Trust Moa
     expect(compareRes.body.missingByEnvironment.prod).toContain(
       "OPENAI_API_KEY"
     );
+    const openaiRow = compareRes.body.matrix.find((r: { key: string }) => r.key === "OPENAI_API_KEY");
+    expect(openaiRow.dev).toMatchObject({ exists: true, version: 1 });
+    expect(Date.parse(openaiRow.dev.updatedAt)).not.toBeNaN();
+    expect(openaiRow.prod).toEqual({ exists: false });
     expect(JSON.stringify(compareRes.body)).not.toContain(
       "sk_live_phase5_secret_98765"
     );

@@ -59,6 +59,18 @@
     {
       "name": "Sandbox",
       "description": "Zero-login public Postgres sandbox proving live ephemeral roles"
+    },
+    {
+      "name": "Workspace",
+      "description": "Workspace name and logo"
+    },
+    {
+      "name": "MCP",
+      "description": "Hosted Model Context Protocol over JSON-RPC"
+    },
+    {
+      "name": "Connectors",
+      "description": "Reach databases in private networks."
     }
   ],
   "security": [
@@ -506,7 +518,8 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           }
-        }
+        },
+        "description": "Your live sessions. `current` marks the one making the request."
       }
     },
     "/api/auth/sessions/revoke-all": {
@@ -536,6 +549,22 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          }
+        },
+        "description": "Signs out every session, or with `exceptCurrent: true` every session but the one making the request. Takes effect on each session's next request, including the access token of a session rotated in the last 15 minutes.",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "exceptCurrent": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -582,7 +611,8 @@
           "404": {
             "$ref": "#/components/responses/NotFound"
           }
-        }
+        },
+        "description": "Signs one session out. Its access token is refused on its next request (401 SESSION_REVOKED), not just when it expires."
       }
     },
     "/api/auth/2fa/enroll": {
@@ -688,7 +718,16 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/DisableTwoFactorInput"
+                "type": "object",
+                "properties": {
+                  "password": {
+                    "type": "string"
+                  },
+                  "code": {
+                    "type": "string",
+                    "description": "6-digit authenticator code or a recovery code"
+                  }
+                }
               }
             }
           }
@@ -717,6 +756,61 @@
           },
           "409": {
             "description": "TWO_FACTOR_NOT_ENABLED"
+          }
+        },
+        "description": "Confirm with the password, or with `code`: a current authenticator code or an unused recovery code. SSO accounts have no password, so they use a code."
+      }
+    },
+    "/api/auth/2fa/recovery-codes": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Replace your recovery codes",
+        "description": "Needs a current authenticator code. Returns 8 new codes once; every old code stops working. Audited as TWO_FACTOR_RECOVERY_CODES_RESET.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "pattern": "^\\d{6}$"
+                  }
+                },
+                "required": [
+                  "code"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "New codes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "recoveryCodes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Wrong code (`TWO_FACTOR_INVALID`)"
+          },
+          "409": {
+            "description": "Two-factor is off"
           }
         }
       }
@@ -1302,6 +1396,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "Already revoked (`ALREADY_REVOKED`)"
           }
         }
       }
@@ -1419,8 +1516,12 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "Already revoked (`ALREADY_REVOKED`)"
           }
-        }
+        },
+        "description": "ADMIN, or the DEVELOPER who created a non-production token. Service tokens can't call this. 409 ALREADY_REVOKED if it was already revoked. Audited as SERVICE_TOKEN_REVOKED with the token's name."
       }
     },
     "/api/orgs/{orgId}/projects": {
@@ -1830,6 +1931,7 @@
           "Vault"
         ],
         "summary": "Export resolved secrets as `.env` (dotenv) or JSON with `${VAR}` interpolation",
+        "description": "Decrypts every secret in the environment. Each export is audited as SECRETS_EXPORTED with the format and secret count.",
         "parameters": [
           {
             "$ref": "#/components/parameters/ProjectId"
@@ -2013,7 +2115,7 @@
           "Vault"
         ],
         "summary": "Cross-environment secret drift matrix (metadata only — READER safe)",
-        "description": "Compares dev / staging / prod side-by-side: per-key existence, version deltas, `missingByEnvironment`, and a total `driftCount`.",
+        "description": "Compares dev / staging / prod side by side without decrypting anything: for each key and environment, whether it exists, its current version and when it last changed (`updatedAt`), plus `missingByEnvironment` and a total `driftCount`. Versions count each environment's own changes, so they are not comparable across environments.",
         "parameters": [
           {
             "$ref": "#/components/parameters/ProjectId"
@@ -2214,7 +2316,7 @@
         "tags": [
           "Leases"
         ],
-        "summary": "Register a PostgreSQL target database for dynamic leasing (admin URL stored envelope-encrypted)",
+        "summary": "Register a PostgreSQL target in an explicit environment",
         "parameters": [
           {
             "$ref": "#/components/parameters/ProjectId"
@@ -2245,6 +2347,14 @@
                     "name": {
                       "type": "string"
                     },
+                    "environmentName": {
+                      "type": "string",
+                      "enum": [
+                        "dev",
+                        "staging",
+                        "prod"
+                      ]
+                    },
                     "defaultSchema": {
                       "type": "string"
                     },
@@ -2253,7 +2363,8 @@
                     }
                   },
                   "required": [
-                    "id"
+                    "id",
+                    "environmentName"
                   ]
                 }
               }
@@ -2268,13 +2379,101 @@
         }
       }
     },
+    "/api/projects/{projectId}/db-targets/{targetId}/assign-environment": {
+      "post": {
+        "tags": [
+          "Leases"
+        ],
+        "summary": "Assign an unbound PostgreSQL target to an environment",
+        "description": "A workspace admin chooses the environment explicitly. Repeating the same assignment succeeds. An assigned target cannot be moved by this endpoint. Assignment is required for new grants and leaves existing lease deadlines in place.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          },
+          {
+            "name": "targetId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "environment": {
+                    "type": "string",
+                    "enum": [
+                      "dev",
+                      "staging",
+                      "prod"
+                    ]
+                  }
+                },
+                "required": [
+                  "environment"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Target assigned to the requested environment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "environmentName": {
+                      "type": "string",
+                      "enum": [
+                        "dev",
+                        "staging",
+                        "prod"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "environmentName"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "The project, target or environment was not found"
+          },
+          "409": {
+            "description": "The target is disconnecting or already assigned to a different environment"
+          }
+        }
+      }
+    },
     "/api/leases": {
       "post": {
         "tags": [
           "Leases"
         ],
         "summary": "Issue a dynamic ephemeral PostgreSQL credential lease",
-        "description": "Provisions `lease_<12chars>` with `VALID UNTIL`, `CONNECTION LIMIT 3`, `statement_timeout`, grants scoped by `scope`, registers an O(1) Redis revocation flag, and schedules a BullMQ reaper job for exact-TTL expiry.",
+        "description": "Issues a PostgreSQL role only for an available target in the requested project and environment. If no target ID is supplied, selects the oldest available target in that environment. Unassigned legacy targets cannot issue leases. Schedules verified cleanup when the lease expires.",
         "requestBody": {
           "required": true,
           "content": {
@@ -2421,6 +2620,16 @@
                         "expiresAt": {
                           "type": "string",
                           "format": "date-time"
+                        },
+                        "blockedPathPrefixes": {
+                          "type": "array",
+                          "maxItems": 64,
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 1024
+                          },
+                          "description": "Upstream-relative prefixes denied before the allowlist, including token-issuing paths. Matched case-insensitively after repeated slashes are collapsed."
                         }
                       },
                       "required": [
@@ -2451,11 +2660,21 @@
           "Proxy"
         ],
         "summary": "Forward a request through the policy firewall",
-        "description": "Atomic Redis Lua gate before any network I/O: kill switch → millisecond expiry → HTTP method allowlist (`403 PROXY_METHOD_FORBIDDEN`) → path prefix allowlist (`403 PROXY_PATH_FORBIDDEN`) → per-minute RPM (`429 PROXY_RATE_LIMITED`) → total quota decrement (`429 QUOTA_EXHAUSTED`). The upstream response is streamed back with `x-aegis-quota-remaining`.",
+        "description": "Atomic Redis Lua gate before any network I/O: kill switch → millisecond expiry → HTTP method allowlist (`403 PROXY_METHOD_FORBIDDEN`) → path prefix allowlist (`403 PROXY_PATH_FORBIDDEN`) → per-minute RPM (`429 PROXY_RATE_LIMITED`) → total quota decrement (`429 QUOTA_EXHAUSTED`). The upstream response is streamed back with `x-aegis-quota-remaining`. Deprecated: send the token in the X-Aegis-Proxy-Token header instead. Forwarded headers and buffered or streaming bodies redact literal credentials and standard base64 equivalents. The proxy requires identity encoding. Attributable policy denials count per lease and public error code. PROXY_REQUEST_DENIED audits carry the count since the previous entry for that lease and code (at most one entry per minute).",
         "security": [],
         "parameters": [
           {
             "$ref": "#/components/parameters/ProxyToken"
+          },
+          {
+            "name": "X-Aegis-Proxy-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^lse_pxy_[A-Za-z0-9_-]+$"
+            },
+            "description": "Preferred way to send the scoped proxy token: call /api/proxy/<upstream path> with this header. The token-in-path form below still works, answers with a Deprecation: true header, and leaves the token in access logs that record URLs."
           }
         ],
         "responses": {
@@ -2474,23 +2693,34 @@
             "description": "PROXY_TOKEN_INVALID"
           },
           "403": {
-            "description": "LEASE_REVOKED / LEASE_EXPIRED / PROXY_METHOD_FORBIDDEN / PROXY_PATH_FORBIDDEN"
+            "description": "Revoked, expired, method forbidden, path outside allowlist, or PROXY_PATH_BLOCKED."
           },
           "429": {
             "description": "PROXY_RATE_LIMITED / QUOTA_EXHAUSTED"
           }
-        }
+        },
+        "deprecated": true
       },
       "post": {
         "tags": [
           "Proxy"
         ],
         "summary": "Forward a request through the policy firewall",
-        "description": "Atomic Redis Lua gate before any network I/O: kill switch → millisecond expiry → HTTP method allowlist (`403 PROXY_METHOD_FORBIDDEN`) → path prefix allowlist (`403 PROXY_PATH_FORBIDDEN`) → per-minute RPM (`429 PROXY_RATE_LIMITED`) → total quota decrement (`429 QUOTA_EXHAUSTED`). The upstream response is streamed back with `x-aegis-quota-remaining`.",
+        "description": "Atomic Redis Lua gate before any network I/O: kill switch → millisecond expiry → HTTP method allowlist (`403 PROXY_METHOD_FORBIDDEN`) → path prefix allowlist (`403 PROXY_PATH_FORBIDDEN`) → per-minute RPM (`429 PROXY_RATE_LIMITED`) → total quota decrement (`429 QUOTA_EXHAUSTED`). The upstream response is streamed back with `x-aegis-quota-remaining`. Deprecated: send the token in the X-Aegis-Proxy-Token header instead. Forwarded headers and buffered or streaming bodies redact literal credentials and standard base64 equivalents. The proxy requires identity encoding. Attributable policy denials count per lease and public error code. PROXY_REQUEST_DENIED audits carry the count since the previous entry for that lease and code (at most one entry per minute).",
         "security": [],
         "parameters": [
           {
             "$ref": "#/components/parameters/ProxyToken"
+          },
+          {
+            "name": "X-Aegis-Proxy-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^lse_pxy_[A-Za-z0-9_-]+$"
+            },
+            "description": "Preferred way to send the scoped proxy token: call /api/proxy/<upstream path> with this header. The token-in-path form below still works, answers with a Deprecation: true header, and leaves the token in access logs that record URLs."
           }
         ],
         "responses": {
@@ -2509,23 +2739,34 @@
             "description": "PROXY_TOKEN_INVALID"
           },
           "403": {
-            "description": "LEASE_REVOKED / LEASE_EXPIRED / PROXY_METHOD_FORBIDDEN / PROXY_PATH_FORBIDDEN"
+            "description": "Revoked, expired, method forbidden, path outside allowlist, or PROXY_PATH_BLOCKED."
           },
           "429": {
             "description": "PROXY_RATE_LIMITED / QUOTA_EXHAUSTED"
           }
-        }
+        },
+        "deprecated": true
       },
       "put": {
         "tags": [
           "Proxy"
         ],
         "summary": "Forward a request through the policy firewall",
-        "description": "Atomic Redis Lua gate before any network I/O: kill switch → millisecond expiry → HTTP method allowlist (`403 PROXY_METHOD_FORBIDDEN`) → path prefix allowlist (`403 PROXY_PATH_FORBIDDEN`) → per-minute RPM (`429 PROXY_RATE_LIMITED`) → total quota decrement (`429 QUOTA_EXHAUSTED`). The upstream response is streamed back with `x-aegis-quota-remaining`.",
+        "description": "Atomic Redis Lua gate before any network I/O: kill switch → millisecond expiry → HTTP method allowlist (`403 PROXY_METHOD_FORBIDDEN`) → path prefix allowlist (`403 PROXY_PATH_FORBIDDEN`) → per-minute RPM (`429 PROXY_RATE_LIMITED`) → total quota decrement (`429 QUOTA_EXHAUSTED`). The upstream response is streamed back with `x-aegis-quota-remaining`. Deprecated: send the token in the X-Aegis-Proxy-Token header instead. Forwarded headers and buffered or streaming bodies redact literal credentials and standard base64 equivalents. The proxy requires identity encoding. Attributable policy denials count per lease and public error code. PROXY_REQUEST_DENIED audits carry the count since the previous entry for that lease and code (at most one entry per minute).",
         "security": [],
         "parameters": [
           {
             "$ref": "#/components/parameters/ProxyToken"
+          },
+          {
+            "name": "X-Aegis-Proxy-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^lse_pxy_[A-Za-z0-9_-]+$"
+            },
+            "description": "Preferred way to send the scoped proxy token: call /api/proxy/<upstream path> with this header. The token-in-path form below still works, answers with a Deprecation: true header, and leaves the token in access logs that record URLs."
           }
         ],
         "responses": {
@@ -2544,23 +2785,34 @@
             "description": "PROXY_TOKEN_INVALID"
           },
           "403": {
-            "description": "LEASE_REVOKED / LEASE_EXPIRED / PROXY_METHOD_FORBIDDEN / PROXY_PATH_FORBIDDEN"
+            "description": "Revoked, expired, method forbidden, path outside allowlist, or PROXY_PATH_BLOCKED."
           },
           "429": {
             "description": "PROXY_RATE_LIMITED / QUOTA_EXHAUSTED"
           }
-        }
+        },
+        "deprecated": true
       },
       "patch": {
         "tags": [
           "Proxy"
         ],
         "summary": "Forward a request through the policy firewall",
-        "description": "Atomic Redis Lua gate before any network I/O: kill switch → millisecond expiry → HTTP method allowlist (`403 PROXY_METHOD_FORBIDDEN`) → path prefix allowlist (`403 PROXY_PATH_FORBIDDEN`) → per-minute RPM (`429 PROXY_RATE_LIMITED`) → total quota decrement (`429 QUOTA_EXHAUSTED`). The upstream response is streamed back with `x-aegis-quota-remaining`.",
+        "description": "Atomic Redis Lua gate before any network I/O: kill switch → millisecond expiry → HTTP method allowlist (`403 PROXY_METHOD_FORBIDDEN`) → path prefix allowlist (`403 PROXY_PATH_FORBIDDEN`) → per-minute RPM (`429 PROXY_RATE_LIMITED`) → total quota decrement (`429 QUOTA_EXHAUSTED`). The upstream response is streamed back with `x-aegis-quota-remaining`. Deprecated: send the token in the X-Aegis-Proxy-Token header instead. Forwarded headers and buffered or streaming bodies redact literal credentials and standard base64 equivalents. The proxy requires identity encoding. Attributable policy denials count per lease and public error code. PROXY_REQUEST_DENIED audits carry the count since the previous entry for that lease and code (at most one entry per minute).",
         "security": [],
         "parameters": [
           {
             "$ref": "#/components/parameters/ProxyToken"
+          },
+          {
+            "name": "X-Aegis-Proxy-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^lse_pxy_[A-Za-z0-9_-]+$"
+            },
+            "description": "Preferred way to send the scoped proxy token: call /api/proxy/<upstream path> with this header. The token-in-path form below still works, answers with a Deprecation: true header, and leaves the token in access logs that record URLs."
           }
         ],
         "responses": {
@@ -2579,23 +2831,34 @@
             "description": "PROXY_TOKEN_INVALID"
           },
           "403": {
-            "description": "LEASE_REVOKED / LEASE_EXPIRED / PROXY_METHOD_FORBIDDEN / PROXY_PATH_FORBIDDEN"
+            "description": "Revoked, expired, method forbidden, path outside allowlist, or PROXY_PATH_BLOCKED."
           },
           "429": {
             "description": "PROXY_RATE_LIMITED / QUOTA_EXHAUSTED"
           }
-        }
+        },
+        "deprecated": true
       },
       "delete": {
         "tags": [
           "Proxy"
         ],
         "summary": "Forward a request through the policy firewall",
-        "description": "Atomic Redis Lua gate before any network I/O: kill switch → millisecond expiry → HTTP method allowlist (`403 PROXY_METHOD_FORBIDDEN`) → path prefix allowlist (`403 PROXY_PATH_FORBIDDEN`) → per-minute RPM (`429 PROXY_RATE_LIMITED`) → total quota decrement (`429 QUOTA_EXHAUSTED`). The upstream response is streamed back with `x-aegis-quota-remaining`.",
+        "description": "Atomic Redis Lua gate before any network I/O: kill switch → millisecond expiry → HTTP method allowlist (`403 PROXY_METHOD_FORBIDDEN`) → path prefix allowlist (`403 PROXY_PATH_FORBIDDEN`) → per-minute RPM (`429 PROXY_RATE_LIMITED`) → total quota decrement (`429 QUOTA_EXHAUSTED`). The upstream response is streamed back with `x-aegis-quota-remaining`. Deprecated: send the token in the X-Aegis-Proxy-Token header instead. Forwarded headers and buffered or streaming bodies redact literal credentials and standard base64 equivalents. The proxy requires identity encoding. Attributable policy denials count per lease and public error code. PROXY_REQUEST_DENIED audits carry the count since the previous entry for that lease and code (at most one entry per minute).",
         "security": [],
         "parameters": [
           {
             "$ref": "#/components/parameters/ProxyToken"
+          },
+          {
+            "name": "X-Aegis-Proxy-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^lse_pxy_[A-Za-z0-9_-]+$"
+            },
+            "description": "Preferred way to send the scoped proxy token: call /api/proxy/<upstream path> with this header. The token-in-path form below still works, answers with a Deprecation: true header, and leaves the token in access logs that record URLs."
           }
         ],
         "responses": {
@@ -2614,12 +2877,13 @@
             "description": "PROXY_TOKEN_INVALID"
           },
           "403": {
-            "description": "LEASE_REVOKED / LEASE_EXPIRED / PROXY_METHOD_FORBIDDEN / PROXY_PATH_FORBIDDEN"
+            "description": "Revoked, expired, method forbidden, path outside allowlist, or PROXY_PATH_BLOCKED."
           },
           "429": {
             "description": "PROXY_RATE_LIMITED / QUOTA_EXHAUSTED"
           }
-        }
+        },
+        "deprecated": true
       }
     },
     "/api/proxy/{proxyToken}/{subPath}": {
@@ -2641,6 +2905,16 @@
               "type": "string"
             },
             "description": "Forwarded suffix path, e.g. `v1/chat/completions`"
+          },
+          {
+            "name": "X-Aegis-Proxy-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^lse_pxy_[A-Za-z0-9_-]+$"
+            },
+            "description": "Preferred way to send the scoped proxy token: call /api/proxy/<upstream path> with this header. The token-in-path form below still works, answers with a Deprecation: true header, and leaves the token in access logs that record URLs."
           }
         ],
         "responses": {
@@ -2651,12 +2925,14 @@
             "description": "PROXY_TOKEN_INVALID"
           },
           "403": {
-            "description": "Method or path blocked by firewall policy"
+            "description": "Revoked, expired, method forbidden, path outside allowlist, or PROXY_PATH_BLOCKED."
           },
           "429": {
             "description": "RPM or total quota exceeded"
           }
-        }
+        },
+        "deprecated": true,
+        "description": "Deprecated: send the token in the X-Aegis-Proxy-Token header instead. Forwarded headers and buffered or streaming bodies redact literal credentials and standard base64 equivalents. The proxy requires identity encoding. Attributable policy denials count per lease and public error code. PROXY_REQUEST_DENIED audits carry the count since the previous entry for that lease and code (at most one entry per minute)."
       },
       "post": {
         "tags": [
@@ -2676,6 +2952,16 @@
               "type": "string"
             },
             "description": "Forwarded suffix path, e.g. `v1/chat/completions`"
+          },
+          {
+            "name": "X-Aegis-Proxy-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^lse_pxy_[A-Za-z0-9_-]+$"
+            },
+            "description": "Preferred way to send the scoped proxy token: call /api/proxy/<upstream path> with this header. The token-in-path form below still works, answers with a Deprecation: true header, and leaves the token in access logs that record URLs."
           }
         ],
         "responses": {
@@ -2686,12 +2972,14 @@
             "description": "PROXY_TOKEN_INVALID"
           },
           "403": {
-            "description": "Method or path blocked by firewall policy"
+            "description": "Revoked, expired, method forbidden, path outside allowlist, or PROXY_PATH_BLOCKED."
           },
           "429": {
             "description": "RPM or total quota exceeded"
           }
-        }
+        },
+        "deprecated": true,
+        "description": "Deprecated: send the token in the X-Aegis-Proxy-Token header instead. Forwarded headers and buffered or streaming bodies redact literal credentials and standard base64 equivalents. The proxy requires identity encoding. Attributable policy denials count per lease and public error code. PROXY_REQUEST_DENIED audits carry the count since the previous entry for that lease and code (at most one entry per minute)."
       },
       "put": {
         "tags": [
@@ -2711,6 +2999,16 @@
               "type": "string"
             },
             "description": "Forwarded suffix path, e.g. `v1/chat/completions`"
+          },
+          {
+            "name": "X-Aegis-Proxy-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^lse_pxy_[A-Za-z0-9_-]+$"
+            },
+            "description": "Preferred way to send the scoped proxy token: call /api/proxy/<upstream path> with this header. The token-in-path form below still works, answers with a Deprecation: true header, and leaves the token in access logs that record URLs."
           }
         ],
         "responses": {
@@ -2721,12 +3019,14 @@
             "description": "PROXY_TOKEN_INVALID"
           },
           "403": {
-            "description": "Method or path blocked by firewall policy"
+            "description": "Revoked, expired, method forbidden, path outside allowlist, or PROXY_PATH_BLOCKED."
           },
           "429": {
             "description": "RPM or total quota exceeded"
           }
-        }
+        },
+        "deprecated": true,
+        "description": "Deprecated: send the token in the X-Aegis-Proxy-Token header instead. Forwarded headers and buffered or streaming bodies redact literal credentials and standard base64 equivalents. The proxy requires identity encoding. Attributable policy denials count per lease and public error code. PROXY_REQUEST_DENIED audits carry the count since the previous entry for that lease and code (at most one entry per minute)."
       },
       "patch": {
         "tags": [
@@ -2746,6 +3046,16 @@
               "type": "string"
             },
             "description": "Forwarded suffix path, e.g. `v1/chat/completions`"
+          },
+          {
+            "name": "X-Aegis-Proxy-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^lse_pxy_[A-Za-z0-9_-]+$"
+            },
+            "description": "Preferred way to send the scoped proxy token: call /api/proxy/<upstream path> with this header. The token-in-path form below still works, answers with a Deprecation: true header, and leaves the token in access logs that record URLs."
           }
         ],
         "responses": {
@@ -2756,12 +3066,14 @@
             "description": "PROXY_TOKEN_INVALID"
           },
           "403": {
-            "description": "Method or path blocked by firewall policy"
+            "description": "Revoked, expired, method forbidden, path outside allowlist, or PROXY_PATH_BLOCKED."
           },
           "429": {
             "description": "RPM or total quota exceeded"
           }
-        }
+        },
+        "deprecated": true,
+        "description": "Deprecated: send the token in the X-Aegis-Proxy-Token header instead. Forwarded headers and buffered or streaming bodies redact literal credentials and standard base64 equivalents. The proxy requires identity encoding. Attributable policy denials count per lease and public error code. PROXY_REQUEST_DENIED audits carry the count since the previous entry for that lease and code (at most one entry per minute)."
       },
       "delete": {
         "tags": [
@@ -2781,6 +3093,16 @@
               "type": "string"
             },
             "description": "Forwarded suffix path, e.g. `v1/chat/completions`"
+          },
+          {
+            "name": "X-Aegis-Proxy-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^lse_pxy_[A-Za-z0-9_-]+$"
+            },
+            "description": "Preferred way to send the scoped proxy token: call /api/proxy/<upstream path> with this header. The token-in-path form below still works, answers with a Deprecation: true header, and leaves the token in access logs that record URLs."
           }
         ],
         "responses": {
@@ -2791,12 +3113,14 @@
             "description": "PROXY_TOKEN_INVALID"
           },
           "403": {
-            "description": "Method or path blocked by firewall policy"
+            "description": "Revoked, expired, method forbidden, path outside allowlist, or PROXY_PATH_BLOCKED."
           },
           "429": {
             "description": "RPM or total quota exceeded"
           }
-        }
+        },
+        "deprecated": true,
+        "description": "Deprecated: send the token in the X-Aegis-Proxy-Token header instead. Forwarded headers and buffered or streaming bodies redact literal credentials and standard base64 equivalents. The proxy requires identity encoding. Attributable policy denials count per lease and public error code. PROXY_REQUEST_DENIED audits carry the count since the previous entry for that lease and code (at most one entry per minute)."
       }
     },
     "/api/leases/{leaseId}/heartbeat": {
@@ -2912,17 +3236,105 @@
                     "status": {
                       "type": "string",
                       "const": "REVOKED"
+                    },
+                    "verification": {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "NOT_REQUESTED",
+                            "PENDING",
+                            "CONFIRMED",
+                            "UNKNOWN"
+                          ]
+                        },
+                        "targetId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "requestedAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time"
+                        },
+                        "lastAttemptAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time"
+                        },
+                        "verifiedAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time"
+                        }
+                      }
                     }
                   }
                 }
               }
             }
           },
+          "202": {
+            "description": "PostgreSQL cleanup was requested. The worker retries. Read verification on the project lease list for the latest observation."
+          },
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "description": "PostgreSQL results include the observed target and timestamps. Older terminal leases without verification evidence report UNKNOWN."
+      }
+    },
+    "/api/projects/{projectId}/db-targets/{targetId}/disconnect": {
+      "post": {
+        "tags": [
+          "Leases"
+        ],
+        "summary": "Disconnect a customer PostgreSQL target",
+        "description": "An admin can retry the same request to finish after recovery. PENDING preserves the connector credential. DISCONNECTED removes the stored connector and retains lease and audit history.",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "targetId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "DISCONNECTED, including an already completed request with retained audit history"
+          },
+          "202": {
+            "description": "PENDING with reason CLEANUP_UNVERIFIED or INVENTORY_REQUIRES_REVIEW"
+          },
+          "403": {
+            "description": "Administrator access required"
+          },
+          "404": {
+            "description": "Unknown project or customer target"
           }
         }
       }
@@ -2945,7 +3357,10 @@
               "enum": [
                 "ACTIVE",
                 "EXPIRED",
-                "REVOKED"
+                "REVOKED",
+                "PROVISIONING",
+                "REVOKING",
+                "EXPIRING"
               ]
             }
           }
@@ -3084,15 +3499,20 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "accessRequests": {
+                    "requests": {
                       "type": "array",
                       "items": {
                         "$ref": "#/components/schemas/AccessRequest"
                       }
+                    },
+                    "namedApproversRequired": {
+                      "type": "boolean",
+                      "description": "The project uses a named approver list."
                     }
                   },
                   "required": [
-                    "accessRequests"
+                    "requests",
+                    "namedApproversRequired"
                   ]
                 }
               }
@@ -3132,6 +3552,12 @@
                   "reviewNote": {
                     "type": "string",
                     "maxLength": 300
+                  },
+                  "approvedTtlSeconds": {
+                    "type": "integer",
+                    "minimum": 60,
+                    "maximum": 86400,
+                    "description": "Approve for less time than requested. Must not exceed requestedTtlSeconds (400 APPROVAL_LONGER_THAN_REQUEST)."
                   }
                 },
                 "required": [
@@ -3159,7 +3585,8 @@
           "404": {
             "$ref": "#/components/responses/NotFound"
           }
-        }
+        },
+        "description": "The decision transaction locks the current project policy and request. Approval requires a named approver when the list is nonempty, and nobody approves their own request then. With an empty list, an owner may approve their own request and an admin may not. Self-approval that isn't allowed returns 403 SELF_APPROVAL_FORBIDDEN. An approver missing from a nonempty list receives 403 EMERGENCY_APPROVER_REQUIRED. Denial permissions are independent of the list. A second completed review returns 409 ALREADY_REVIEWED. With two approvals required, both reviewers must be eligible when they vote and distinct from each other and the requester. The first vote returns 200 with PENDING status and no lease. The second issues one lease for the shorter approved duration, subject to normal lease caps. Repeat approval by the first reviewer returns 409 ALREADY_APPROVED. A denial closes the request at any pending stage. A first approval counts only while its reviewer is still an active admin or owner and, when people are named, still on the list; otherwise the next approval replaces it and the audit records replacedFirstApproverId."
       }
     },
     "/api/access-requests/{requestId}/claim": {
@@ -3218,7 +3645,7 @@
           "Canary"
         ],
         "summary": "Plant a canary tripwire honey-secret",
-        "description": "Plants a realistic decoy secret pointing at `/api/canary/cny_...`. Any hit logs CRITICAL audit events, fires signed webhooks, and (with `autoKillSwitch: true`) triggers the project Kill Switch.",
+        "description": "Plants a decoy secret pointing at `/api/canary/cny_...`. The key must not already exist in that environment (409 `SECRET_EXISTS`), so a real value is never replaced. Any hit logs a CRITICAL audit event, fires signed webhooks, and with `autoKillSwitch: true` runs the project kill switch.",
         "requestBody": {
           "required": true,
           "content": {
@@ -3274,6 +3701,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "A secret with this key already exists in the environment (`SECRET_EXISTS`)"
           }
         }
       }
@@ -3309,14 +3739,28 @@
                           "keyName": {
                             "type": "string"
                           },
-                          "environment": {
-                            "type": "string"
+                          "tokenPrefix": {
+                            "type": "string",
+                            "description": "First 12 characters of the trap token"
                           },
-                          "triggerCount": {
-                            "type": "integer"
+                          "environment": {
+                            "type": "object",
+                            "properties": {
+                              "name": {
+                                "type": "string",
+                                "enum": [
+                                  "dev",
+                                  "staging",
+                                  "prod"
+                                ]
+                              }
+                            }
                           },
                           "autoKillSwitch": {
                             "type": "boolean"
+                          },
+                          "triggeredCount": {
+                            "type": "integer"
                           },
                           "lastTriggeredAt": {
                             "type": [
@@ -3324,11 +3768,43 @@
                               "null"
                             ],
                             "format": "date-time"
+                          },
+                          "lastAttackerIp": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "lastUserAgent": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "acknowledgedAt": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "date-time",
+                            "description": "When an admin marked the latest trip handled. A later trip opens it again."
+                          },
+                          "acknowledgedBy": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
                           }
                         },
                         "required": [
                           "id",
-                          "keyName"
+                          "keyName",
+                          "environment",
+                          "triggeredCount"
                         ]
                       }
                     }
@@ -3346,13 +3822,259 @@
         }
       }
     },
+    "/api/canaries/{canaryId}": {
+      "delete": {
+        "tags": [
+          "Canary"
+        ],
+        "summary": "Remove a canary",
+        "description": "ADMIN. Deletes the canary. Its decoy secret is deleted too, but only while the secret still holds this canary's trap URL; a real value stored under the key later is left alone. Audited as CANARY_REMOVED.",
+        "parameters": [
+          {
+            "name": "canaryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Removed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "removed": {
+                      "type": "boolean"
+                    },
+                    "decoyDeleted": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "removed",
+                    "decoyDeleted"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "Canary not found"
+          }
+        }
+      }
+    },
+    "/api/canaries/{canaryId}/acknowledge": {
+      "post": {
+        "tags": [
+          "Canary"
+        ],
+        "summary": "Mark the latest trip as handled",
+        "description": "ADMIN. Clears the trip from the Inbox until the canary trips again. Audited as CANARY_ACKNOWLEDGED.",
+        "parameters": [
+          {
+            "name": "canaryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The updated canary",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "keyName": {
+                      "type": "string"
+                    },
+                    "tokenPrefix": {
+                      "type": "string",
+                      "description": "First 12 characters of the trap token"
+                    },
+                    "environment": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "enum": [
+                            "dev",
+                            "staging",
+                            "prod"
+                          ]
+                        }
+                      }
+                    },
+                    "autoKillSwitch": {
+                      "type": "boolean"
+                    },
+                    "triggeredCount": {
+                      "type": "integer"
+                    },
+                    "lastTriggeredAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    },
+                    "lastAttackerIp": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "lastUserAgent": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "acknowledgedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time",
+                      "description": "When an admin marked the latest trip handled. A later trip opens it again."
+                    },
+                    "acknowledgedBy": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "keyName",
+                    "environment",
+                    "triggeredCount"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "No trip is waiting to be handled (`NOTHING_TO_ACKNOWLEDGE`)"
+          }
+        }
+      }
+    },
+    "/api/canaries/{canaryId}/trips": {
+      "get": {
+        "tags": [
+          "Canary"
+        ],
+        "summary": "Recent trips of one canary",
+        "description": "READER. The last 25 trips, newest first, read from the audit chain.",
+        "parameters": [
+          {
+            "name": "canaryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Trips",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "trips": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "at": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "attackerIp": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "userAgent": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "method": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "killSwitch": {
+                            "type": "boolean",
+                            "description": "The kill switch ran for this trip"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "required": [
+                    "trips"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
     "/api/projects/{projectId}/webhooks": {
       "post": {
         "tags": [
           "Webhooks"
         ],
         "summary": "Create an HMAC-SHA256 signed outbound webhook endpoint",
-        "description": "Returns a `whsec_...` signing secret once. Payloads are signed `x-aegis-signature: t=<unix_ts>,v1=<hmac_sha256(ts + '.' + rawBody)>`.",
+        "description": "ADMIN. Events must be ones AegisLease sends: CANARY_TRIGGERED, KILL_SWITCH_TRIGGERED, LEASE_REVOKED, SECRET_CREATED, SECRET_ROTATED, SECRET_DELETED, DB_TARGET_ROTATED. The destination origin must be approved for the project in AEGIS_HTTP_EGRESS_ROUTES (otherwise 400 HTTP_DESTINATION_DENIED). The signing secret is returned once. ACCESS_REQUEST_CREATED and ACCESS_REQUEST_FIRST_APPROVAL deliver access-review notices. The standard JSON envelope includes data.reviewUrl, a signed-in console link without credentials. Recognized Slack and Teams URLs receive provider-formatted notices with the same link.",
         "parameters": [
           {
             "$ref": "#/components/parameters/ProjectId"
@@ -3494,6 +4216,134 @@
           "404": {
             "$ref": "#/components/responses/NotFound"
           }
+        },
+        "description": "ADMIN. Deletes the webhook and its delivery log. Audited as WEBHOOK_ENDPOINT_DELETED."
+      },
+      "patch": {
+        "tags": [
+          "Webhooks"
+        ],
+        "summary": "Edit or pause a webhook",
+        "description": "ADMIN. Change `events`, `description`, or set `isActive` to pause and resume. Audited as WEBHOOK_ENDPOINT_UPDATED.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          },
+          {
+            "name": "webhookId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "description": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 160
+                  },
+                  "events": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "CANARY_TRIGGERED",
+                        "KILL_SWITCH_TRIGGERED",
+                        "LEASE_REVOKED",
+                        "SECRET_CREATED",
+                        "SECRET_ROTATED",
+                        "SECRET_DELETED",
+                        "DB_TARGET_ROTATED"
+                      ]
+                    }
+                  },
+                  "isActive": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The updated webhook",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "url": {
+                      "type": "string"
+                    },
+                    "description": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "events": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "CANARY_TRIGGERED",
+                          "KILL_SWITCH_TRIGGERED",
+                          "LEASE_REVOKED",
+                          "SECRET_CREATED",
+                          "SECRET_ROTATED",
+                          "SECRET_DELETED",
+                          "DB_TARGET_ROTATED"
+                        ]
+                      }
+                    },
+                    "isActive": {
+                      "type": "boolean"
+                    },
+                    "lastTriggeredAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    },
+                    "lastStatusCode": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Nothing to update, or an event that is never sent"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
         }
       }
     },
@@ -3616,6 +4466,252 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/projects/{projectId}/webhooks/{webhookId}/rotate-secret": {
+      "post": {
+        "tags": [
+          "Webhooks"
+        ],
+        "summary": "Replace the signing secret",
+        "description": "ADMIN. The old secret stops verifying immediately. The new one is returned once. Audited as WEBHOOK_SECRET_ROTATED.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          },
+          {
+            "name": "webhookId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "New secret",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "signingSecret": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "signingSecret"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/projects/{projectId}/webhooks/{webhookId}/test": {
+      "post": {
+        "tags": [
+          "Webhooks"
+        ],
+        "summary": "Send a test event",
+        "description": "ADMIN. Sends one signed `WEBHOOK_TEST` event to this webhook only, waits for the answer and returns the delivery. Not retried, and a failure doesn't appear in the Inbox. 409 WEBHOOK_PAUSED when paused.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          },
+          {
+            "name": "webhookId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The delivery, with the receiver's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "event": {
+                      "type": "string"
+                    },
+                    "attempt": {
+                      "type": "integer"
+                    },
+                    "maxAttempts": {
+                      "type": "integer"
+                    },
+                    "statusCode": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "error": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "payload": {
+                      "type": "string",
+                      "description": "The exact JSON body that was signed and sent"
+                    },
+                    "lastAttemptAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    },
+                    "completedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "The webhook is paused"
+          }
+        }
+      }
+    },
+    "/api/projects/{projectId}/webhooks/{webhookId}/deliveries/{deliveryId}/retry": {
+      "post": {
+        "tags": [
+          "Webhooks"
+        ],
+        "summary": "Retry a delivery that used every attempt",
+        "description": "ADMIN. Runs one more attempt now. 409 STILL_RETRYING while automatic retries remain, ALREADY_DELIVERED if it arrived, WEBHOOK_PAUSED when paused.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          },
+          {
+            "name": "webhookId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "deliveryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The delivery after the attempt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "event": {
+                      "type": "string"
+                    },
+                    "attempt": {
+                      "type": "integer"
+                    },
+                    "maxAttempts": {
+                      "type": "integer"
+                    },
+                    "statusCode": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "error": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "payload": {
+                      "type": "string",
+                      "description": "The exact JSON body that was signed and sent"
+                    },
+                    "lastAttemptAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    },
+                    "completedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "Not eligible for a manual retry"
           }
         }
       }
@@ -3821,6 +4917,62 @@
               "maximum": 200,
               "default": 50
             }
+          },
+          {
+            "name": "action",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "One or more audit actions, comma-separated or repeated"
+          },
+          {
+            "name": "actor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Case-insensitive part of the actor"
+          },
+          {
+            "name": "targetId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Exact target id"
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "description": "Entries at or after this time"
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "description": "Entries at or before this time"
+          },
+          {
+            "name": "beforeSequence",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Only entries with a lower sequence, for paging back from the newest"
           }
         ],
         "responses": {
@@ -3836,6 +4988,27 @@
                       "items": {
                         "$ref": "#/components/schemas/AuditEntry"
                       }
+                    },
+                    "retentionDays": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "description": "How long entries are kept"
+                    },
+                    "prunedThroughSequence": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "description": "Retention removed every entry up to this sequence"
+                    },
+                    "prunedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
                     }
                   },
                   "required": [
@@ -3857,7 +5030,7 @@
           "Audit"
         ],
         "summary": "Recompute the entire SHA-256 chain from GENESIS",
-        "description": "Detects direct SQL tampering (`UPDATE \"AuditLog\" ...`) and pinpoints `brokenAtSequence`.",
+        "description": "Recomputes every entry's SHA-256 hash in sequence order. Starts from the genesis hash, or after retention has removed entries, from the hash of the last removed entry (reported as `prunedThroughSequence`).",
         "parameters": [
           {
             "$ref": "#/components/parameters/OrgId"
@@ -3888,6 +5061,14 @@
                     },
                     "totalEntries": {
                       "type": "integer"
+                    },
+                    "prunedThroughSequence": {
+                      "type": "integer",
+                      "description": "Retention removed every entry up to and including this sequence"
+                    },
+                    "prunedAt": {
+                      "type": "string",
+                      "format": "date-time"
                     }
                   },
                   "required": [
@@ -3939,6 +5120,129 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/orgs/{orgId}/audit/export": {
+      "get": {
+        "tags": [
+          "Audit"
+        ],
+        "summary": "Export the audit log as JSON lines or CEF",
+        "description": "READER. JSON lines include every input of `entryHash`: sha256 of `prevHash|organizationId|projectId|actor|action|targetId|canonical JSON of metadata (sorted keys)|createdAt`, with empty strings for nulls, so a SIEM can recompute the chain itself. CEF is for SIEMs that read Common Event Format. Up to 100,000 entries, oldest first.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgId"
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "jsonl",
+                "cef"
+              ],
+              "default": "jsonl"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The export",
+            "content": {
+              "application/x-ndjson": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/orgs/{orgId}/audit/retention": {
+      "patch": {
+        "tags": [
+          "Audit"
+        ],
+        "summary": "Set how long audit entries are kept",
+        "description": "ADMIN. Entries older than this are removed hourly, oldest first. The removal is logged as AUDIT_PRUNED, and the hash of the last removed entry becomes the point verification starts from. Audited as AUDIT_RETENTION_UPDATED.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "auditRetentionDays": {
+                    "type": "integer",
+                    "minimum": 7,
+                    "maximum": 3650
+                  }
+                },
+                "required": [
+                  "auditRetentionDays"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "auditRetentionDays": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           }
         }
       }
@@ -4301,6 +5605,9 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
+          "409": {
+            "description": "SUBSCRIPTION_EXISTS: the workspace already pays for a plan; change or cancel it through the customer portal"
+          },
           "503": {
             "description": "BILLING_NOT_CONFIGURED"
           }
@@ -4344,6 +5651,1681 @@
           },
           "401": {
             "description": "INVALID_WEBHOOK_SIGNATURE"
+          }
+        }
+      }
+    },
+    "/api/leases/query": {
+      "post": {
+        "tags": [
+          "Leases"
+        ],
+        "summary": "Run one read-only statement without receiving a credential",
+        "description": "Issues a 60-second READ_ONLY lease, runs one SELECT, WITH … SELECT or VALUES statement in a read-only transaction through a cursor, returns at most maxRows rows and revokes the lease before responding. A second statement is rejected by the extended query protocol. Each call is audited as LEASE_QUERY_EXECUTED. Limited to 30 calls per minute per caller.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "projectId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "environment": {
+                    "type": "string",
+                    "enum": [
+                      "dev",
+                      "staging",
+                      "prod"
+                    ],
+                    "default": "dev"
+                  },
+                  "databaseTargetId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "grantRole": {
+                    "type": "string",
+                    "description": "Approved existing role to read as."
+                  },
+                  "sql": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 20000
+                  },
+                  "maxRows": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000,
+                    "default": 100
+                  },
+                  "issuedTo": {
+                    "type": "string",
+                    "maxLength": 120
+                  }
+                },
+                "required": [
+                  "projectId",
+                  "sql"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Rows returned; the temporary login was revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "leaseId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "databaseTargetId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid"
+                    },
+                    "columns": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "rows": {
+                      "type": "array",
+                      "items": {
+                        "type": "array",
+                        "items": {}
+                      }
+                    },
+                    "rowCount": {
+                      "type": "integer"
+                    },
+                    "truncated": {
+                      "type": "boolean",
+                      "description": "More rows existed than maxRows, or the 256 KB response limit was reached."
+                    },
+                    "durationMs": {
+                      "type": "integer"
+                    },
+                    "revocation": {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "CONFIRMED",
+                            "PENDING",
+                            "UNKNOWN"
+                          ]
+                        },
+                        "verifiedAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time"
+                        }
+                      }
+                    }
+                  },
+                  "required": [
+                    "leaseId",
+                    "columns",
+                    "rows",
+                    "rowCount",
+                    "truncated",
+                    "revocation"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "description": "The statement failed on the database (QUERY_FAILED). The lease was still revoked."
+          },
+          "429": {
+            "description": "Query limit reached (RATE_LIMITED)."
+          }
+        }
+      }
+    },
+    "/api/projects/{projectId}/db-targets/{targetId}/roles": {
+      "put": {
+        "tags": [
+          "Leases"
+        ],
+        "summary": "Replace the existing roles leases on a target may be granted",
+        "description": "ADMIN only. Each newly added role is checked on the database first: it must exist, must not have SUPERUSER, CREATEROLE, REPLICATION or BYPASSRLS directly or through roles it inherits, must not include server-file or signal predefined roles, and the connector must be able to grant it. Audited as DB_TARGET_ROLES_UPDATED.",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "targetId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "roles": {
+                    "type": "array",
+                    "maxItems": 50,
+                    "items": {
+                      "$ref": "#/components/schemas/DatabaseTargetRole"
+                    }
+                  }
+                },
+                "required": [
+                  "roles"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The approved roles after the change",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "targetId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "roles": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/DatabaseTargetRole"
+                      }
+                    }
+                  },
+                  "required": [
+                    "targetId",
+                    "roles"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/projects/{projectId}/inbox": {
+      "get": {
+        "tags": [
+          "Access requests"
+        ],
+        "summary": "Everything in a project that needs a person",
+        "description": "One call for the console Inbox: canary trips in the last 7 days, pending access requests (with reviewable for the caller), the caller's approved credentials not yet collected, revocations the database hasn't confirmed, webhooks whose deliveries used every retry in the last day, proxy leases at 90% of their request quota or estimated spend limit, and secrets missing from some environments. Sorted critical, review, warning, info. READER and above. A proxy_probing warning identifies the lease by id and issuedTo while more than 20 calls have been refused in the last ten minutes. Pending access requests include nested approval counts and first-reviewer details. A connector_offline warning includes the connector id, name and registered target ids and names when it has not polled for five minutes. It clears when the connector polls again.",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Inbox items",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "projectId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "canReview": {
+                      "type": "boolean"
+                    },
+                    "serverTime": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "kind",
+                          "severity"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "canary_trip",
+                              "access_request",
+                              "ready_to_claim",
+                              "unconfirmed_revocation",
+                              "webhook_failing",
+                              "proxy_limit",
+                              "secret_drift",
+                              "proxy_probing"
+                            ]
+                          },
+                          "severity": {
+                            "type": "string",
+                            "enum": [
+                              "critical",
+                              "review",
+                              "warning",
+                              "info"
+                            ]
+                          },
+                          "at": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "date-time"
+                          },
+                          "canApprove": {
+                            "type": "boolean",
+                            "description": "The caller may approve a pending request."
+                          },
+                          "canDeny": {
+                            "type": "boolean",
+                            "description": "The caller may deny a pending request."
+                          },
+                          "reviewable": {
+                            "type": "boolean",
+                            "description": "Approval eligibility for a pending request."
+                          },
+                          "request": {
+                            "type": "object",
+                            "properties": {
+                              "approvalsRequired": {
+                                "type": "integer",
+                                "enum": [
+                                  1,
+                                  2
+                                ]
+                              },
+                              "approvalsReceived": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 2
+                              },
+                              "firstApprovedTtlSeconds": {
+                                "type": [
+                                  "integer",
+                                  "null"
+                                ],
+                                "description": "Maximum duration accepted by the first reviewer, before lease policy caps."
+                              },
+                              "firstApprovedBy": {
+                                "type": [
+                                  "object",
+                                  "null"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "format": "uuid"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  }
+                                }
+                              }
+                            },
+                            "additionalProperties": true
+                          }
+                        },
+                        "additionalProperties": true
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/projects/{projectId}/kill-switch/preview": {
+      "get": {
+        "tags": [
+          "Leases"
+        ],
+        "summary": "Dry run of the kill switch",
+        "description": "Counts exactly what the kill switch would revoke (ACTIVE, PROVISIONING, REVOKING and EXPIRING leases) by environment, kind and holder. Changes nothing. READER and above; canRun says whether the caller may run it (ADMIN or OWNER).",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What would be revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "projectId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "total": {
+                      "type": "integer"
+                    },
+                    "holderCount": {
+                      "type": "integer"
+                    },
+                    "canRun": {
+                      "type": "boolean"
+                    },
+                    "byEnvironment": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "object",
+                        "properties": {
+                          "database": {
+                            "type": "integer"
+                          },
+                          "bundle": {
+                            "type": "integer"
+                          },
+                          "proxy": {
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    },
+                    "holders": {
+                      "type": "array",
+                      "maxItems": 20,
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "holder": {
+                            "type": "string"
+                          },
+                          "database": {
+                            "type": "integer"
+                          },
+                          "bundle": {
+                            "type": "integer"
+                          },
+                          "proxy": {
+                            "type": "integer"
+                          },
+                          "total": {
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/orgs/{orgId}": {
+      "get": {
+        "tags": [
+          "Workspace"
+        ],
+        "summary": "Workspace name, slug, plan, logo version and whether image uploads are available",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ id, name, slug, planTier, createdAt, logoVersion, logoUploadsEnabled }`"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Workspace"
+        ],
+        "summary": "Rename the workspace (admins and owners). The slug doesn't change. Audited as ORG_UPDATED.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 64
+                  }
+                },
+                "required": [
+                  "name"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`{ id, name }`"
+          },
+          "400": {
+            "description": "VALIDATION_ERROR"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/orgs/{orgId}/logo": {
+      "get": {
+        "tags": [
+          "Workspace"
+        ],
+        "summary": "The workspace logo",
+        "description": "Any member of the workspace. Send the current version as `?v=` to get a response that can be cached forever; it is served as image/webp with `X-Content-Type-Options: nosniff` and a sandboxing CSP.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgId"
+          },
+          {
+            "name": "v",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The image",
+            "content": {
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No image"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Workspace"
+        ],
+        "summary": "Upload or replace the workspace logo (admins and owners). Audited as ORG_LOGO_UPDATED.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The image bytes (at most 2 MB, under 4096 × 4096 pixels, not animated). The API decodes it, re-encodes it as a WebP of at most 512 × 512 without metadata, and stores that. SVG is refused.",
+          "content": {
+            "image/png": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/jpeg": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/webp": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`{ logoVersion }`"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "413": {
+            "description": "IMAGE_TOO_LARGE: the body is over 2 MB"
+          },
+          "415": {
+            "description": "UNSUPPORTED_IMAGE: not PNG, JPEG or WebP, contents don't match the type, damaged, animated, or over 4096 × 4096 pixels (decompression bombs are refused from the header, before decoding)"
+          },
+          "429": {
+            "description": "RATE_LIMITED: 30 uploads per IP per 10 minutes by default"
+          },
+          "502": {
+            "description": "MEDIA_STORAGE_FAILED: the S3 bucket couldn't be reached"
+          },
+          "503": {
+            "description": "MEDIA_STORAGE_NOT_CONFIGURED (AEGIS_S3_BUCKET is unset) or MEDIA_BUSY"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Workspace"
+        ],
+        "summary": "Remove the workspace logo (admins and owners). Audited as ORG_LOGO_REMOVED.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ logoVersion: null }`"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/users/{userId}/avatar": {
+      "get": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "A person's profile picture",
+        "description": "Your own, or that of someone in a workspace you belong to; anyone else gets 404. Send the current version as `?v=` to get a response that can be cached forever; it is served as image/webp with `X-Content-Type-Options: nosniff` and a sandboxing CSP.",
+        "parameters": [
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "v",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The image",
+            "content": {
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No image"
+          }
+        }
+      }
+    },
+    "/api/auth/me/avatar": {
+      "put": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Upload or replace your profile picture (signed-in people, not tokens). Replaces any picture copied from Google, GitHub or Microsoft at sign-in.",
+        "requestBody": {
+          "required": true,
+          "description": "The image bytes (at most 2 MB, under 4096 × 4096 pixels, not animated). The API decodes it, re-encodes it as a WebP of at most 512 × 512 without metadata, and stores that. SVG is refused.",
+          "content": {
+            "image/png": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/jpeg": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/webp": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`{ avatarVersion }`"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "413": {
+            "description": "IMAGE_TOO_LARGE: the body is over 2 MB"
+          },
+          "415": {
+            "description": "UNSUPPORTED_IMAGE: not PNG, JPEG or WebP, contents don't match the type, damaged, animated, or over 4096 × 4096 pixels (decompression bombs are refused from the header, before decoding)"
+          },
+          "429": {
+            "description": "RATE_LIMITED: 30 uploads per IP per 10 minutes by default"
+          },
+          "502": {
+            "description": "MEDIA_STORAGE_FAILED: the S3 bucket couldn't be reached"
+          },
+          "503": {
+            "description": "MEDIA_STORAGE_NOT_CONFIGURED (AEGIS_S3_BUCKET is unset) or MEDIA_BUSY"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Remove your profile picture. Later social sign-ins no longer copy the provider's picture back.",
+        "responses": {
+          "200": {
+            "description": "`{ avatarVersion: null }`"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/leases/{leaseId}/revocation-receipt": {
+      "get": {
+        "tags": [
+          "Leases"
+        ],
+        "summary": "Signed revocation receipt for a database lease",
+        "description": "Issued when the target database confirms the lease's role is gone from pg_roles and none of its sessions remain in pg_stat_activity. `receipt` is signed with Ed25519 over its canonical JSON (keys sorted, no whitespace); check it with the keys from /api/revocation-receipts/keys. The receipt's SHA-256 is chained into the audit log as REVOCATION_RECEIPT_ISSUED (`auditEntry`). Add `?download=1` for a file download.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/LeaseId"
+          },
+          {
+            "name": "download",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ receipt, signature: { alg, keyId, value }, sha256, howToVerify, auditEntry }`"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "RECEIPT_PENDING while the database hasn't confirmed the revocation; NOT_FOUND when the lease has no receipt"
+          }
+        }
+      }
+    },
+    "/api/revocation-receipts/keys": {
+      "get": {
+        "tags": [
+          "Leases"
+        ],
+        "summary": "Public keys that sign revocation receipts (no session needed)",
+        "description": "The current key and any earlier ones listed in AEGIS_RECEIPT_PREVIOUS_PUBLIC_KEYS, as raw base64 and PEM.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "`{ keys: [{ keyId, alg: \"Ed25519\", publicKey, pem, current }] }`"
+          }
+        }
+      }
+    },
+    "/api/revocation-receipts/verify": {
+      "post": {
+        "tags": [
+          "Leases"
+        ],
+        "summary": "Check a receipt's signature and compare it with the one on record",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "document": {
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "document"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`{ valid, reason?: MALFORMED | UNKNOWN_KEY | BAD_SIGNATURE, keyId, receiptId, onRecord }`. `onRecord` is null when the receipt belongs to a workspace you aren't in."
+          }
+        }
+      }
+    },
+    "/api/projects/{projectId}/db-targets/{targetId}/drills": {
+      "get": {
+        "tags": [
+          "Leases"
+        ],
+        "summary": "A database's revocation drill settings and its last 20 runs",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          },
+          {
+            "name": "targetId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ settings: { enabled, intervalHours, blocksLeases, lastRunAt, lastOk, running, nextRunAt }, drills: [...] }`"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Leases"
+        ],
+        "summary": "Run a revocation drill now (admins)",
+        "description": "Creates a short read-only test login, connects with it, revokes it through the normal path, and checks the open session was cut off and a fresh login is refused. Audited as REVOCATION_DRILL_PASSED or REVOCATION_DRILL_FAILED; a failure emails admins, shows in the Inbox and fires the REVOCATION_DRILL_FAILED webhook. failedStep is one of issue, connect, revoke, session_survived, login_survived.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          },
+          {
+            "name": "targetId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "`{ id, trigger, requestedBy, startedAt, finishedAt, ok, failedStep, error, leaseId, receiptId, sessionsEnded, durationMs }`"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "DRILL_RUNNING, or DRILL_UNAVAILABLE when the database has no environment or is disconnecting"
+          }
+        }
+      }
+    },
+    "/api/projects/{projectId}/db-targets/{targetId}/drill-settings": {
+      "put": {
+        "tags": [
+          "Leases"
+        ],
+        "summary": "Schedule revocation drills on a database (admins). Audited as REVOCATION_DRILL_SETTINGS_UPDATED.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          },
+          {
+            "name": "targetId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "enabled"
+                ],
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "intervalHours": {
+                    "type": "integer",
+                    "enum": [
+                      6,
+                      12,
+                      24,
+                      72,
+                      168
+                    ],
+                    "default": 24
+                  },
+                  "blocksLeases": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "While the last drill failed, new leases on this database answer 409 DRILL_FAILED"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The settings"
+          },
+          "400": {
+            "description": "VALIDATION_ERROR"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/leases/{leaseId}/usage": {
+      "get": {
+        "summary": "Read proxy token usage",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "leaseId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Usage report",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "secretEcho": {
+                      "type": "boolean",
+                      "description": "A credential echo was blocked during this live lease."
+                    },
+                    "denials": {
+                      "$ref": "#/components/schemas/ProxyDenialSummary"
+                    },
+                    "labels": {
+                      "$ref": "#/components/schemas/ProxyLabels"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{projectId}/agent-usage": {
+      "get": {
+        "summary": "Read project agent usage",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Usage report",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "agents": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "leases": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "secretEcho": {
+                                  "type": "boolean",
+                                  "description": "A credential echo was blocked during this live lease."
+                                },
+                                "denials": {
+                                  "$ref": "#/components/schemas/ProxyDenialSummary"
+                                },
+                                "labels": {
+                                  "$ref": "#/components/schemas/ProxyLabels"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/mcp": {
+      "post": {
+        "tags": [
+          "MCP"
+        ],
+        "summary": "Send a JSON-RPC message to the hosted MCP server",
+        "description": "Send X-Aegis-MCP-Read-Only: 1 on every request to expose only identity, project, secret-key and agent metadata reads plus the read-only query tool. Direct calls to hidden tools return JSON-RPC error -32602. The header restricts this request's MCP tool set without changing token permissions. The password-returning database lease tool is unavailable on the hosted transport. Authenticate with a bearer credential or X-API-Key.",
+        "parameters": [
+          {
+            "name": "X-Aegis-MCP-Read-Only",
+            "in": "header",
+            "required": false,
+            "description": "Enables read-only mode for this request. Invalid values are rejected.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "jsonrpc",
+                  "method"
+                ],
+                "properties": {
+                  "jsonrpc": {
+                    "const": "2.0"
+                  },
+                  "id": {
+                    "type": [
+                      "integer",
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "method": {
+                    "type": "string",
+                    "examples": [
+                      "initialize",
+                      "tools/list",
+                      "tools/call"
+                    ]
+                  },
+                  "params": {
+                    "type": "object",
+                    "additionalProperties": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "JSON-RPC result or error, including refused tool calls",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "jsonrpc": {
+                      "const": "2.0"
+                    },
+                    "id": {
+                      "type": [
+                        "integer",
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "result": {
+                      "type": "object"
+                    },
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "code": {
+                          "type": "integer"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Notification accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "accepted": {
+                      "const": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid JSON-RPC message or read-only header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "jsonrpc": {
+                      "const": "2.0"
+                    },
+                    "id": {
+                      "type": [
+                        "integer",
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "code": {
+                          "type": "integer"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid or missing authentication"
+          }
+        }
+      }
+    },
+    "/api/projects/{projectId}/emergency-approvers": {
+      "parameters": [
+        {
+          "name": "projectId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "tags": [
+          "JIT"
+        ],
+        "summary": "Read the project's emergency approver policy",
+        "description": "Workspace ADMIN or OWNER. Candidates are active admins and owners in this workspace.",
+        "responses": {
+          "200": {
+            "description": "Saved approvers and eligible candidates",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "approverIds",
+                    "candidates",
+                    "canEdit",
+                    "prodRequiresTwoApprovals"
+                  ],
+                  "properties": {
+                    "approverIds": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "maxItems": 50,
+                      "uniqueItems": true
+                    },
+                    "candidates": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "role",
+                          "user"
+                        ],
+                        "properties": {
+                          "role": {
+                            "type": "string",
+                            "enum": [
+                              "ADMIN",
+                              "OWNER"
+                            ]
+                          },
+                          "user": {
+                            "type": "object",
+                            "required": [
+                              "id",
+                              "name",
+                              "email"
+                            ],
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "email": {
+                                "type": "string",
+                                "format": "email"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "canEdit": {
+                      "type": "boolean",
+                      "description": "True for workspace owners, who are the only role that can change the list."
+                    },
+                    "prodRequiresTwoApprovals": {
+                      "type": "boolean",
+                      "default": false,
+                      "description": "Require two distinct eligible reviewers on production break-glass requests."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "JIT"
+        ],
+        "summary": "Update the project's emergency approval policy",
+        "description": "Workspace OWNER only. Supply the approver list, the production requirement, or both. An omitted field keeps its current setting. Staging and development require one approval. A production request with a recorded first approval still needs a second when the setting is turned off. With two approvals on, the policy needs at least two possible approvers (two named people, or an empty list in a workspace with two or more admins or owners); otherwise 400 TOO_FEW_EMERGENCY_APPROVERS.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "approverIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "maxItems": 50,
+                    "uniqueItems": true
+                  },
+                  "prodRequiresTwoApprovals": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Require two distinct eligible reviewers on production break-glass requests."
+                  }
+                },
+                "anyOf": [
+                  {
+                    "required": [
+                      "approverIds"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "prodRequiresTwoApprovals"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved approvers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "approverIds",
+                    "prodRequiresTwoApprovals"
+                  ],
+                  "properties": {
+                    "approverIds": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "maxItems": 50,
+                      "uniqueItems": true
+                    },
+                    "prodRequiresTwoApprovals": {
+                      "type": "boolean",
+                      "default": false,
+                      "description": "Require two distinct eligible reviewers on production break-glass requests."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid, duplicate or ineligible approvers"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/access-requests/{requestId}": {
+      "get": {
+        "tags": [
+          "JIT"
+        ],
+        "summary": "Read a linked access request",
+        "description": "Requires authentication and READER access to the request workspace. The request ID grants no authority. The normal review endpoint checks approval policy when a decision is submitted.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "requestId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Request, project name and caller review eligibility",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/AccessRequest"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "projectName": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/projects/{projectId}/connectors": {
+      "parameters": [
+        {
+          "name": "projectId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "tags": [
+          "Connectors"
+        ],
+        "summary": "List the project's connectors",
+        "description": "Workspace READER or above.",
+        "responses": {
+          "200": {
+            "description": "Connectors",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "connectors": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/DatabaseConnector"
+                      }
+                    },
+                    "serverTime": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Connectors"
+        ],
+        "summary": "Add a connector",
+        "description": "Workspace ADMIN. Returns a one-time enrollment token (agl_cn_…, 24 hours), shown only in this response.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "name"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z0-9_-]{2,64}$"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "connector": {
+                      "$ref": "#/components/schemas/DatabaseConnector"
+                    },
+                    "enrollmentToken": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CONNECTOR_EXISTS"
+          }
+        }
+      }
+    },
+    "/api/projects/{projectId}/connectors/{connectorId}": {
+      "parameters": [
+        {
+          "name": "projectId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "name": "connectorId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "delete": {
+        "tags": [
+          "Connectors"
+        ],
+        "summary": "Remove a connector",
+        "description": "Workspace ADMIN. Refused while databases are registered through it, because their leases still need it to be revoked.",
+        "responses": {
+          "200": {
+            "description": "Removed"
+          },
+          "409": {
+            "description": "CONNECTOR_IN_USE"
+          }
+        }
+      }
+    },
+    "/api/connector/enroll": {
+      "post": {
+        "tags": [
+          "Connectors"
+        ],
+        "summary": "Enroll a connector",
+        "description": "Exchanges the one-time token for the connector's Ed25519 public key. Returns the API's job-signing public key, which the connector pins.",
+        "responses": {
+          "201": {
+            "description": "Enrolled"
+          },
+          "401": {
+            "description": "CONNECTOR_TOKEN_INVALID"
+          },
+          "426": {
+            "description": "CONNECTOR_UPGRADE_REQUIRED"
+          }
+        }
+      }
+    },
+    "/api/connector/poll": {
+      "post": {
+        "tags": [
+          "Connectors"
+        ],
+        "summary": "Wait for jobs",
+        "description": "Long-poll, up to 20 seconds. Returns signed jobs. Signed by the connector: X-Aegis-Connector, X-Aegis-Timestamp (ms, ±60 s), X-Aegis-Nonce (single use) and X-Aegis-Signature (Ed25519 over method, path, timestamp, nonce and the body's SHA-256). See docs/decisions/0002-connector-protocol.md.",
+        "responses": {
+          "200": {
+            "description": "Zero or more signed jobs"
+          },
+          "401": {
+            "description": "CONNECTOR_UNAUTHENTICATED, CONNECTOR_REVOKED or CONNECTOR_CLOCK_SKEW"
+          },
+          "426": {
+            "description": "CONNECTOR_UPGRADE_REQUIRED"
+          }
+        }
+      }
+    },
+    "/api/connector/results": {
+      "post": {
+        "tags": [
+          "Connectors"
+        ],
+        "summary": "Report job results",
+        "description": "Accepted only for jobs given to this connector, once each. Signed by the connector: X-Aegis-Connector, X-Aegis-Timestamp (ms, ±60 s), X-Aegis-Nonce (single use) and X-Aegis-Signature (Ed25519 over method, path, timestamp, nonce and the body's SHA-256). See docs/decisions/0002-connector-protocol.md.",
+        "responses": {
+          "200": {
+            "description": "Accepted count"
+          },
+          "401": {
+            "description": "CONNECTOR_UNAUTHENTICATED"
+          }
+        }
+      }
+    },
+    "/api/connector/rotate-key": {
+      "post": {
+        "tags": [
+          "Connectors"
+        ],
+        "summary": "Replace the connector's public key",
+        "description": "Signed by the connector: X-Aegis-Connector, X-Aegis-Timestamp (ms, ±60 s), X-Aegis-Nonce (single use) and X-Aegis-Signature (Ed25519 over method, path, timestamp, nonce and the body's SHA-256). See docs/decisions/0002-connector-protocol.md.",
+        "responses": {
+          "200": {
+            "description": "Rotated"
+          },
+          "401": {
+            "description": "CONNECTOR_UNAUTHENTICATED"
           }
         }
       }
@@ -5011,9 +7993,13 @@
       "RegisterDatabaseTargetInput": {
         "type": "object",
         "properties": {
-          "projectId": {
+          "environment": {
             "type": "string",
-            "format": "uuid"
+            "enum": [
+              "dev",
+              "staging",
+              "prod"
+            ]
           },
           "name": {
             "type": "string",
@@ -5023,7 +8009,7 @@
           },
           "adminConnectionUrl": {
             "type": "string",
-            "description": "PostgreSQL admin connection URL (stored envelope-encrypted)"
+            "description": "Direct connection. Leave out when a connector manages this database."
           },
           "defaultSchema": {
             "type": "string",
@@ -5034,12 +8020,21 @@
             "minimum": 10,
             "maximum": 604800,
             "default": 3600
+          },
+          "connectorId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "A connector in this project. Give this and connectorDatabase instead of adminConnectionUrl."
+          },
+          "connectorDatabase": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+            "description": "The database's name in the connector's config."
           }
         },
         "required": [
-          "projectId",
-          "name",
-          "adminConnectionUrl"
+          "environment",
+          "name"
         ],
         "additionalProperties": false
       },
@@ -5094,6 +8089,12 @@
           "databaseTargetId": {
             "type": "string",
             "format": "uuid"
+          },
+          "grantRole": {
+            "type": "string",
+            "pattern": "^[a-zA-Z_][a-zA-Z0-9_-]*$",
+            "maxLength": 63,
+            "description": "Grant one of the target's approved existing roles instead of the built-in scope grants. The role's declared access replaces scope."
           }
         },
         "required": [
@@ -5136,7 +8137,10 @@
             "enum": [
               "ACTIVE",
               "EXPIRED",
-              "REVOKED"
+              "REVOKED",
+              "PROVISIONING",
+              "REVOKING",
+              "EXPIRING"
             ]
           },
           "issuedTo": {
@@ -5174,6 +8178,16 @@
           "expiresAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "grantedRole": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Existing role granted to the lease role, if one was requested."
+          },
+          "labels": {
+            "$ref": "#/components/schemas/ProxyLabels"
           }
         },
         "required": [
@@ -5269,6 +8283,64 @@
           "issuedTo": {
             "type": "string",
             "maxLength": 120
+          },
+          "spendCapUsd": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Dollar cap. Each call reserves its worst-case cost before it is forwarded and is settled from the provider's token usage afterwards; settled spend plus calls in flight never pass the cap (429 SPEND_CAP_EXCEEDED)."
+          },
+          "costPerRequestUsd": {
+            "type": "number",
+            "minimum": 0,
+            "description": "A fixed price per request instead of token metering, for APIs that don't report usage."
+          },
+          "maxCostPerCallUsd": {
+            "type": "number",
+            "minimum": 0.0001,
+            "description": "The most one call may cost (default $1, or the cap if lower). Calls whose worst case is higher answer 429 PROXY_CALL_COST_LIMIT; calls without max_tokens or with an unpriced model reserve and pay this amount."
+          },
+          "modelPrices": {
+            "type": "array",
+            "maxItems": 50,
+            "description": "Add or replace model prices (USD per 1M tokens).",
+            "items": {
+              "type": "object",
+              "required": [
+                "model",
+                "inputPerMTokUsd",
+                "outputPerMTokUsd"
+              ],
+              "properties": {
+                "model": {
+                  "type": "string"
+                },
+                "inputPerMTokUsd": {
+                  "type": "number"
+                },
+                "outputPerMTokUsd": {
+                  "type": "number"
+                },
+                "cachedInputPerMTokUsd": {
+                  "type": "number"
+                },
+                "cacheWritePerMTokUsd": {
+                  "type": "number"
+                }
+              }
+            }
+          },
+          "blockedPathPrefixes": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024
+            },
+            "description": "Upstream-relative prefixes denied before the allowlist, including token-issuing paths. Matched case-insensitively after repeated slashes are collapsed."
+          },
+          "labels": {
+            "$ref": "#/components/schemas/ProxyLabels"
           }
         },
         "required": [
@@ -5434,6 +8506,52 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "canApprove": {
+            "type": "boolean",
+            "description": "The caller may approve a pending request."
+          },
+          "canDeny": {
+            "type": "boolean",
+            "description": "The caller may deny a pending request."
+          },
+          "approvedByNamedApprover": {
+            "type": "boolean",
+            "description": "Approval was committed by a reviewer named in the project policy."
+          },
+          "approvalsRequired": {
+            "type": "integer",
+            "enum": [
+              1,
+              2
+            ]
+          },
+          "approvalsReceived": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2
+          },
+          "firstApprovedTtlSeconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Maximum duration accepted by the first reviewer, before lease policy caps."
+          },
+          "firstApprovedBy": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "name": {
+                "type": "string"
+              }
+            }
           }
         },
         "required": [
@@ -5741,6 +8859,180 @@
           "hasMore"
         ],
         "description": "All list endpoints accept ?offset=0&limit=50 (max 200) and answer with this block next to the existing array key."
+      },
+      "DatabaseTargetRole": {
+        "type": "object",
+        "properties": {
+          "roleName": {
+            "type": "string",
+            "pattern": "^[a-zA-Z_][a-zA-Z0-9_-]*$",
+            "maxLength": 63
+          },
+          "access": {
+            "type": "string",
+            "enum": [
+              "READ_ONLY",
+              "READ_WRITE"
+            ],
+            "description": "What the role can do. READ_WRITE roles follow the same RBAC rules as READ_WRITE leases."
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "roleName",
+          "access"
+        ]
+      },
+      "ProxyDenialSummary": {
+        "type": "object",
+        "nullable": true,
+        "description": "Refusals during this token’s attribution window. Null after its Redis metadata expires.",
+        "required": [
+          "total",
+          "byCode",
+          "lastCode"
+        ],
+        "properties": {
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "byCode": {
+            "type": "object",
+            "properties": {
+              "PROXY_PATH_BLOCKED": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "PROXY_PATH_FORBIDDEN": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "PROXY_METHOD_FORBIDDEN": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "PROXY_RATE_LIMITED": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "QUOTA_EXHAUSTED": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "SPEND_CAP_EXCEEDED": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "PROXY_CALL_COST_LIMIT": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "LEASE_EXPIRED": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "LEASE_REVOKED": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "additionalProperties": false
+          },
+          "lastCode": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "PROXY_PATH_BLOCKED",
+              "PROXY_PATH_FORBIDDEN",
+              "PROXY_METHOD_FORBIDDEN",
+              "PROXY_RATE_LIMITED",
+              "QUOTA_EXHAUSTED",
+              "SPEND_CAP_EXCEEDED",
+              "PROXY_CALL_COST_LIMIT",
+              "LEASE_EXPIRED",
+              "LEASE_REVOKED",
+              null
+            ]
+          }
+        }
+      },
+      "ProxyLabels": {
+        "type": "array",
+        "maxItems": 20,
+        "default": [],
+        "items": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}=[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$"
+        },
+        "description": "Operational key=value labels. Keys must be distinct (case-insensitive). Issuance trims surrounding whitespace. Labels are stored on the lease and in its issuance audit entry. Use non-secret values.",
+        "examples": [
+          [
+            "ticket=OPS-12",
+            "run=nightly"
+          ]
+        ]
+      },
+      "DatabaseConnector": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "AWAITING_ENROLLMENT",
+              "ONLINE",
+              "OFFLINE",
+              "REVOKED"
+            ]
+          },
+          "enrolledAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "lastSeenAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "version": {
+            "type": "string",
+            "nullable": true
+          },
+          "enrollmentExpiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "databases": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "clientUrl": {
+                  "type": "string",
+                  "description": "Where lease holders connect. Never carries credentials."
+                }
+              }
+            }
+          }
+        }
       }
     },
     "responses": {

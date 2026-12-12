@@ -28,23 +28,25 @@ AegisLease replaces both with **leased, least-privilege, provably dying credenti
 - Every secret is encrypted with **two-layer AES-256-GCM envelope encryption** — a unique 256-bit DEK per secret version, wrapped by a versioned Master KEK. KEK rotation re-wraps DEKs only and **never decrypts a single secret value**.
 - If anything is suspicious, one call to the **Emergency Kill Switch** (or one hit on a **Canary Tripwire**) terminates every active Postgres backend and proxy token for the project in milliseconds.
 
-## Capabilities vs. the field
+## How it compares
 
-| Capability | AegisLease | Doppler | Infisical | StrongDM | HashiCorp Vault |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| Encrypted secret versioning + rollback | ✅ | ✅ | ✅ | ❌ | ✅ |
-| `.env` bulk import / export | ✅ | ✅ | ✅ | ❌ | partial |
-| **Zero-re-encryption Master KEK rotation** | ✅ | ❌ | ❌ | ❌ | partial (re-keys) |
-| **Ephemeral per-request PostgreSQL roles** (`VALID UNTIL`, advisory-locked DDL) | ✅ | ❌ | ❌ | ✅ | partial (dynamic DB plugin) |
-| **Heartbeat Dead-Man's Switch** (laptop died → role dies) | ✅ | ❌ | ❌ | ❌ | ❌ |
-| **Scoped AI-agent API proxy firewall** (method/path/RPM/quota in Redis Lua) | ✅ | ❌ | ❌ | ❌ | ❌ |
-| **Burn-after-reading links** (atomic `GETDEL`, bot-safe `/meta` preview) | ✅ | ❌ | ✅ | ❌ | ❌ |
-| **Canary tripwires → auto Kill Switch** | ✅ | ❌ | ❌ | ❌ | ❌ |
-| **JIT break-glass** with admin approval + one-time claim | ✅ | ❌ | partial | ✅ | ✅ |
-| Tamper-evident SHA-256 audit chain + live SSE | ✅ | partial | partial | ✅ | ✅ (Enterprise) |
-| Environment-locked CI service tokens (`agl_st_...`) | ✅ | ✅ | ✅ | ✅ | partial |
-| CLI RAM-only injection + `[REDACTED:AEGIS]` stdout scrubbing | ✅ | partial | partial | ❌ | partial |
-| Cross-environment drift matrix (metadata-only, READER-safe) | ✅ | partial | ✅ | ❌ | ❌ |
+Checked against public documentation in December 2026. Every cell, with its source, is in [docs/MARKET_RESEARCH.md §2](docs/MARKET_RESEARCH.md#2-capability-matrix). ✅ documented · partial = documented with a real limit · ❌ not offered · — outside the product's category · ? not established in the sources we reviewed.
+
+| What you need | AegisLease | Infisical | Doppler | HashiCorp Vault | Teleport | StrongDM |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| Team secrets with history and rollback | ✅ | ✅ | ✅ | ✅ | — | — |
+| Short-lived PostgreSQL logins for people and jobs | ✅ built-in scopes or approved existing roles | ✅ | partial (Enterprise, cloud IAM) | ✅ | ✅ | ✅ |
+| The database confirms access ended, including open sessions | ✅ NOLOGIN, terminate, verify | partial (PAM ends at disconnect; lease revocation SQL is user-written) | ? | partial (user-written revocation SQL) | ✅ through its proxy | ? |
+| An agent reads a database without the credential entering the model's context | ✅ `aegis_query`, read-only | ✅ | ❌ | ❌ | ✅ | partial |
+| An agent calls an API without seeing the key | ✅ | ✅ | ❌ | — | partial | partial |
+| Reach a database in a private network without opening it | ❌ planned connector ([decision](docs/decisions/0001-private-network-connector.md)) | ✅ | partial | partial (self-host inside the network) | ✅ | ? |
+| Request and approve temporary access | partial (one approver, no chat approvals) | ✅ | ? | ? | ✅ | ✅ |
+| Record what was done during database access | partial (grants and `aegis_query` statements only) | ✅ | — | ❌ | ✅ | ✅ |
+| Detect and contain a leaked credential | ✅ canary key → kill switch | partial (scanning) | ? | ? | ✅ manual lock | ? |
+| Tamper-evident audit log with SIEM export | ✅ hash chain, CEF/JSONL | ✅ | partial (3 or 90 days) | partial (no hash chain documented) | ? | ✅ |
+| Self-host | ✅ Helm | ✅ (some features paid) | partial (Enterprise) | ✅ | ✅ | ? |
+
+Where AegisLease is different: revocation the database itself confirms without a gateway in the connection path, and per-request policy checks in the agent proxy (revocation, expiry, method, path, rate and quota in one Redis Lua call). The console reports refused proxy calls and warns about repeated denials. The proxy scrubs literal credential echoes from replies, and leases can block provider token-issuing paths. The proxy's dollar cap is metered on the token usage OpenAI and Anthropic report: each call holds its worst-case cost before it's sent and pays its real cost afterwards, so concurrent calls can't jointly pass the cap.
 
 ## Architecture
 
@@ -159,14 +161,7 @@ Prisma schema push, and non-root, multi-stage images built from `apps/*/Dockerfi
 
 ### 2. Run any command with ephemeral secrets — RAM only, never on disk
 
-```bash
-npx @aegislease/cli login --token agl_pat_xxxxxxxx --url http://localhost:4000
-
-# Injects dev secrets (personal overrides + ${VAR} interpolation applied) and an
-# optional dynamic Postgres lease directly into the child process environment:
-npx @aegislease/cli run -p <projectId> -e dev --db --db-scope READ_ONLY --ttl 1800 \
-  --heartbeat 30 -- node server.js
-```
+Use the checkout-backed CLI from your application directory and assign the PostgreSQL target to the environment you select. [Clean-consumer quickstart](docs/CONSUMER_QUICKSTART.md)
 
 - Secrets exist **only in the child process RAM** — no `.env` files are written.
 - The CLI pipes `stdout`/`stderr` and scrubs any accidental leak of every leased
@@ -179,7 +174,7 @@ npx @aegislease/cli run -p <projectId> -e dev --db --db-scope READ_ONLY --ttl 18
 curl -X POST http://localhost:4000/api/leases \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{ "projectId": "...", "environment": "prod", "scope": "READ_ONLY", "ttlSeconds": 900 }'
+  -d '{ "projectId": "...", "environment": "staging", "databaseTargetId": "...", "scope": "READ_ONLY", "ttlSeconds": 900 }'
 # -> { lease: {...}, credentials: { username: "lease_ab12cd34ef56", password: "...", connectionUrl: "...", expiresAt: "..." } }
 ```
 

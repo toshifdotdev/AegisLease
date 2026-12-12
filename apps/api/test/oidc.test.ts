@@ -123,14 +123,14 @@ describe("OIDC SSO — authorization code + PKCE, account linking, audit", () =>
     await prisma.user.delete({ where: { id: user.id } });
   });
 
-  it("rejects accounts whose provider email is not verified", async () => {
+  it.each([false, undefined])("rejects an unverified or missing provider email claim (%s)", async (claim) => {
     const email = `sso-unverified-${runSuffix}@example.com`;
     vi.stubGlobal(
       "fetch",
       ssoFetchStub({
         sub: "provider-sub-2",
         email,
-        email_verified: false,
+        email_verified: claim,
         name: "Unverified SSO",
       })
     );

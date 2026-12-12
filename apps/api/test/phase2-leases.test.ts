@@ -1,10 +1,15 @@
+import { fork } from "node:child_process";
+import { once } from "node:events";
+import { join } from "node:path";
 import { Client } from "pg";
 import request from "supertest";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app";
 import { env } from "../src/config/env";
 import { prisma } from "../src/config/prisma";
 import { isLeaseRevokedInRedis, redis } from "../src/config/redis";
+import { inspectLeaseTarget } from "../src/modules/leases/target-inventory";
+import * as provisioner from "../src/modules/leases/pg-provisioner";
 import { reapOrRevokeLease } from "../src/modules/leases/lease.service";
 import {
   leaseReaperQueue,
@@ -166,7 +171,8 @@ describe("Phase 2 — Multi-Tenant Auth, RBAC, Dynamic Postgres Leases & BullMQ 
       .post(`/api/projects/${projectId}/db-targets`)
       .set("Authorization", `Bearer ${ownerToken}`)
       .send({
-        name: "staging-postgres",
+        name: "dev-postgres",
+        environment: "dev",
         adminConnectionUrl: env.SANDBOX_TARGET_DATABASE_URL,
         defaultSchema: "public",
         maxLeaseTtlSeconds: 600,
@@ -180,6 +186,11 @@ describe("Phase 2 — Multi-Tenant Auth, RBAC, Dynamic Postgres Leases & BullMQ 
       where: { id: targetRes.body.id },
     });
     expect(storedTarget.ciphertext).not.toContain("aegis_admin_dev");
+
+    await request(app).post(`/api/projects/${projectId}/db-targets`)
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .send({ name: "staging-postgres", environment: "staging", adminConnectionUrl: env.SANDBOX_TARGET_DATABASE_URL })
+      .expect(201);
 
     // READER cannot request READ_WRITE
     await request(app)
@@ -353,20 +364,19 @@ describe("Phase 2 — Multi-Tenant Auth, RBAC, Dynamic Postgres Leases & BullMQ 
 
     // Works immediately at t = 0s
     const initialClient = new Client({ connectionString: connUrl });
+    initialClient.on("error", () => undefined);
     await initialClient.connect();
-    const countRes = await initialClient.query(
-      "SELECT COUNT(*)::int AS total FROM sandbox_orders;"
-    );
-    expect(countRes.rows[0]?.total).toBeGreaterThanOrEqual(2);
-    await initialClient.end();
-
-    // Wait for BullMQ delayed job (5s TTL + buffer) to reap the role
-    await new Promise((resolve) => setTimeout(resolve, 6500));
-
-    const updatedLease = await prisma.lease.findUniqueOrThrow({
-      where: { id: leaseId },
-    });
-    expect(updatedLease.status).toBe("EXPIRED");
+    try {
+      const countRes = await initialClient.query("SELECT COUNT(*)::int AS total FROM sandbox_orders");
+      expect(countRes.rows[0]?.total).toBeGreaterThanOrEqual(2);
+      await vi.waitFor(async () => {
+        const lease = await prisma.lease.findUniqueOrThrow({ where: { id: leaseId } });
+        expect(lease.status).toBe("EXPIRED");
+      }, { timeout: 13000, interval: 100 });
+      await expect(initialClient.query("SELECT 1")).rejects.toThrow();
+    } finally {
+      await initialClient.end().catch(() => undefined);
+    }
 
     // Role is dropped in Postgres -> connection fails
     const expiredClient = new Client({ connectionString: connUrl });
@@ -379,5 +389,186 @@ describe("Phase 2 — Multi-Tenant Auth, RBAC, Dynamic Postgres Leases & BullMQ 
     });
     expect(expiryAudit).not.toBeNull();
     expect(expiryAudit?.entryHash).toHaveLength(64);
-  }, 15_000);
+  }, 20_000);
+
+  it("recovers a target role after the issuing process dies before activation", async () => {
+    const target = await prisma.databaseTarget.findFirstOrThrow({ where: { projectId, environmentName: "dev" } });
+    const environment = await prisma.environment.findFirstOrThrow({ where: { projectId, name: "dev" } });
+    const issuedTo = "crash-fixture-" + runSuffix;
+    const child = fork(join(__dirname, "fixtures", "interrupted-postgres-issuer.ts"), [JSON.stringify({
+      organizationId: orgId, projectId, databaseTargetId: target.id, environmentId: environment.id, issuedTo,
+    })], { execArgv: ["--import", "tsx"], stdio: ["ignore", "ignore", "inherit", "ipc"] });
+    const exit = once(child, "exit");
+    const ready = once(child, "message", { signal: AbortSignal.timeout(15000) });
+    const db = new Client({ connectionString: env.SANDBOX_TARGET_DATABASE_URL });
+    try {
+      await db.connect();
+      const message = await ready;
+      expect(message[0]).toBe("target-committed");
+      child.kill("SIGKILL");
+      await exit;
+      const intent = await prisma.lease.findFirstOrThrow({ where: { projectId, issuedTo } });
+      expect(intent.status).toBe("PROVISIONING");
+      const roles = await db.query("SELECT shobj_description(oid, 'pg_authid') AS marker FROM pg_roles WHERE rolname=$1", [intent.pgRoleName]);
+      expect(roles.rows[0].marker).toBe(intent.pgOwnershipMarker);
+      await reaperHandle.stop();
+      await prisma.lease.update({ where: { id: intent.id }, data: { createdAt: new Date(Date.now() - 120000) } });
+      reaperHandle = startLeaseReaperRuntime(reapOrRevokeLease, 1000);
+      await vi.waitFor(async () => {
+        expect((await prisma.lease.findUniqueOrThrow({ where: { id: intent.id } })).status).toBe("REVOKED");
+      }, { timeout: 10000, interval: 100 });
+      expect((await db.query("SELECT 1 FROM pg_roles WHERE rolname=$1", [intent.pgRoleName])).rowCount).toBe(0);
+      await reapOrRevokeLease(intent.id, "REVOKED", "test:retry", "retry");
+      expect(await prisma.auditLog.count({ where: { targetId: intent.id, action: "LEASE_REVOKED" } })).toBe(1);
+    } finally {
+      if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+      await exit;
+      await db.end().catch(() => undefined);
+    }
+  }, 35000);
+
+  it("retains a failed cleanup decision across a target outage and finishes after recovery", async () => {
+    const issued = await request(app).post("/api/leases").set("x-api-key", devPatToken)
+      .send({ projectId, environment: "dev", scope: "READ_ONLY", ttlSeconds: 120 }).expect(201);
+    const id = issued.body.lease.id;
+    await reaperHandle.stop();
+    const original = provisioner.revokeDynamicPostgresRole;
+    const fault = vi.spyOn(provisioner, "revokeDynamicPostgresRole").mockImplementationOnce(params =>
+      original({ ...params, adminUrl: "postgresql://unused@127.0.0.1:1/unavailable" }));
+    try {
+      const pending = await request(app).post(`/api/leases/${id}/revoke`).set("x-api-key", devPatToken)
+        .send({ reason: "incident" }).expect(202);
+      expect(pending.body.verification).toMatchObject({ state: "PENDING", verifiedAt: null,
+        requestedAt: expect.any(String), lastAttemptAt: expect.any(String) });
+      expect(await prisma.lease.findUniqueOrThrow({ where: { id } })).toMatchObject({
+        status: "REVOKING", cleanupActor: `dev-${runSuffix}@aegislease.dev`, revocationReason: "incident",
+      });
+      expect(await prisma.auditLog.count({ where: { targetId: id, action: "LEASE_REVOKED" } })).toBe(0);
+    } finally {
+      fault.mockRestore();
+      reaperHandle = startLeaseReaperRuntime(reapOrRevokeLease, 1000);
+    }
+    await vi.waitFor(async () => {
+      expect((await prisma.lease.findUniqueOrThrow({ where: { id } })).status).toBe("REVOKED");
+    }, { timeout: 10000 });
+    expect(await prisma.auditLog.count({ where: { targetId: id, action: "LEASE_REVOKED" } })).toBe(1);
+  });
+
+  it("leaves a role with a mismatched ownership marker untouched until ownership is verified", async () => {
+    const issued = await request(app).post("/api/leases").set("x-api-key", devPatToken)
+      .send({ projectId, environment: "dev", scope: "READ_ONLY", ttlSeconds: 120 }).expect(201);
+    const row = await prisma.lease.findUniqueOrThrow({ where: { id: issued.body.lease.id } });
+    const name = provisioner.quoteIdent(row.pgRoleName!);
+    const admin = new Client({ connectionString: env.SANDBOX_TARGET_DATABASE_URL });
+    await admin.connect();
+    try {
+      await admin.query(`COMMENT ON ROLE ${name} IS 'aegislease:v1:different:lease'`);
+      await expect(reapOrRevokeLease(row.id, "REVOKED", "test:operator", "manual_revoke"))
+        .rejects.toThrow("ownership");
+      expect((await admin.query("SELECT rolcanlogin FROM pg_roles WHERE rolname=$1", [row.pgRoleName])).rows[0].rolcanlogin).toBe(true);
+      expect((await prisma.lease.findUniqueOrThrow({ where: { id: row.id } })).status).toBe("REVOKING");
+    } finally {
+      await admin.query(`COMMENT ON ROLE ${name} IS ${provisioner.quoteLiteral(row.pgOwnershipMarker!)}`);
+      await admin.end();
+      await reapOrRevokeLease(row.id, "REVOKED", "test:retry", "retry");
+    }
+    expect(await prisma.auditLog.count({ where: { targetId: row.id, action: "LEASE_REVOKED" } })).toBe(1);
+  });
+
+  it("reports a role and its open connection when the isolated vault no longer has its lease", async () => {
+    const issued = await request(app).post("/api/leases").set("x-api-key", devPatToken)
+      .send({ projectId, environment: "dev", scope: "READ_ONLY", ttlSeconds: 120 }).expect(201);
+    const id = issued.body.lease.id;
+    const held = new Client({ connectionString: issued.body.credentials.connectionUrl });
+    held.on("error", () => undefined);
+    await held.connect();
+    // Remove only this synthetic lease to model independently restored databases.
+    const row = await prisma.lease.delete({ where: { id } });
+    try {
+      const report = await inspectLeaseTarget(row.databaseTargetId!);
+      expect(report.findings).toContainEqual({
+        issue: "target_role_missing_lease", roleName: row.pgRoleName, leaseId: null, sessions: 1,
+      });
+      expect((await held.query("SELECT 1 AS alive")).rows[0].alive).toBe(1);
+    } finally {
+      await held.end();
+      await prisma.lease.create({ data: row });
+      await reapOrRevokeLease(id, "REVOKED", "test:operator", "fixture_complete");
+    }
+  });
+
+  it("keeps a renewed lease active on a stale expiry job and makes revocation final", async () => {
+    const issued = await request(app).post("/api/leases").set("x-api-key", devPatToken)
+      .send({ projectId, environment: "dev", scope: "READ_ONLY", ttlSeconds: 45 }).expect(201);
+    const id = issued.body.lease.id;
+    const renew = () => request(app).post(`/api/leases/${id}/renew`).set("x-api-key", devPatToken)
+      .send({ additionalSeconds: 30 });
+    await renew().expect(200);
+    await expect(reapOrRevokeLease(id, "EXPIRED", "system:bullmq-reaper", "ttl_expired"))
+      .resolves.toMatchObject({ stillActive: true });
+    const db = new Client({ connectionString: issued.body.credentials.connectionUrl });
+    db.on("error", () => undefined);
+    await db.connect();
+    try {
+      const [renewal] = await Promise.all([renew(), reapOrRevokeLease(id, "REVOKED", "test:operator", "manual_revoke")]);
+      expect([200, 409]).toContain(renewal.status);
+      expect((await prisma.lease.findUniqueOrThrow({ where: { id } })).status).toBe("REVOKED");
+      await expect(db.query("SELECT 1")).rejects.toThrow();
+      await renew().expect(409);
+    } finally {
+      await db.end().catch(() => undefined);
+    }
+  });
+
+  it("resumes offboarding one target and preserves its confirmed lease history", async () => {
+    const registered = await request(app).post(`/api/projects/${projectId}/db-targets`)
+      .set("Authorization", `Bearer ${ownerToken}`).send({ name: "retiring-target", environment: "dev",
+        adminConnectionUrl: env.SANDBOX_TARGET_DATABASE_URL, defaultSchema: "public", maxLeaseTtlSeconds: 600 }).expect(201);
+    const targetId = registered.body.id;
+    const issue = () => request(app).post("/api/leases").set("x-api-key", devPatToken)
+      .send({ projectId, databaseTargetId: targetId, environment: "dev", scope: "READ_ONLY", ttlSeconds: 120 });
+    const disconnect = (token: string) => request(app).post(`/api/projects/${projectId}/db-targets/${targetId}/disconnect`)
+      .set("Authorization", `Bearer ${token}`);
+    const lease = (await issue().expect(201)).body;
+    const held = new Client({ connectionString: lease.credentials.connectionUrl });
+    held.on("error", () => undefined);
+    await held.connect();
+    await reaperHandle.stop();
+    try {
+      await disconnect(readerToken).expect(403);
+      const fault = vi.spyOn(provisioner, "revokeDynamicPostgresRole").mockRejectedValueOnce(new Error("offline"));
+      try {
+        expect((await disconnect(ownerToken).expect(202)).body.status).toBe("PENDING");
+      } finally {
+        fault.mockRestore();
+      }
+      expect(await prisma.databaseTarget.count({ where: { id: targetId } })).toBe(1);
+      await issue().expect(409);
+      await request(app).post(`/api/leases/${lease.lease.id}/renew`).set("x-api-key", devPatToken)
+        .send({ additionalSeconds: 30 }).expect(409);
+      const other = (await request(app).post("/api/leases").set("x-api-key", devPatToken)
+        .send({ projectId, environment: "dev", scope: "READ_ONLY", ttlSeconds: 120 }).expect(201)).body;
+      expect(other.lease.databaseTargetId).not.toBe(targetId);
+      await disconnect(ownerToken).expect(200);
+      await disconnect(ownerToken).expect(200);
+      await expect(held.query("SELECT 1")).rejects.toThrow();
+      const fresh = new Client({ connectionString: lease.credentials.connectionUrl });
+      await expect(fresh.connect()).rejects.toThrow();
+      await fresh.end().catch(() => undefined);
+      const listed = await request(app).get(`/api/projects/${projectId}/leases`)
+        .set("Authorization", `Bearer ${ownerToken}`).expect(200);
+      expect(listed.body.leases.find((row: { id: string }) => row.id === lease.lease.id).verification)
+        .toMatchObject({ state: "CONFIRMED", targetId, verifiedAt: expect.any(String) });
+      expect(await prisma.databaseTarget.count({ where: { id: targetId } })).toBe(0);
+      expect(await prisma.auditLog.count({ where: { targetId, action: "DB_TARGET_DISCONNECTED" } })).toBe(1);
+      await request(app).post(`/api/leases/${other.lease.id}/renew`).set("x-api-key", devPatToken)
+        .send({ additionalSeconds: 30 }).expect(200);
+      await reapOrRevokeLease(other.lease.id, "REVOKED", "test:operator", "fixture_complete");
+    } finally {
+      await held.end().catch(() => undefined);
+      reaperHandle = startLeaseReaperRuntime(reapOrRevokeLease, 1000);
+      await reaperHandle.worker.waitUntilReady();
+    }
+  }, 35000);
+
 });

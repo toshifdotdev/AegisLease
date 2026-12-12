@@ -40,13 +40,13 @@ export default function VerifyEmailPage() {
     <div className="film-grain flex min-h-screen flex-col items-center justify-center bg-canvas px-4">
       <div className="w-full max-w-md">
         <Link href="/" className="mb-8 inline-flex items-center gap-2.5">
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-white/[0.04]">
+          <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-white/4">
             <AegisLogoMark className="h-5 w-5" />
           </span>
           <span className="text-sm font-semibold text-white">AegisLease</span>
         </Link>
 
-        <div className="specular-card rounded-2xl border border-white/[0.11] bg-[#08080b] p-7 text-center sm:p-8">
+        <div className="specular-card rounded-2xl border border-white/11 bg-[#08080b] p-7 text-center sm:p-8">
           {status === "verifying" && (
             <div className="space-y-3 py-4">
               <div className="mx-auto h-6 w-6 animate-spin rounded-full border-2 border-white/20 border-t-white" />
@@ -80,7 +80,7 @@ export default function VerifyEmailPage() {
               <p className="text-xs text-neutral-400">{message}</p>
               <Link
                 href="/login"
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/[0.04] py-2.5 text-xs font-semibold text-white transition hover:bg-white/[0.08]"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/4 py-2.5 text-xs font-semibold text-white transition hover:bg-white/8"
               >
                 <span>Return to Sign In</span>
               </Link>

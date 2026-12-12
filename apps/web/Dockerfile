@@ -14,6 +14,7 @@ COPY package.json package-lock.json ./
 COPY packages/shared/package.json packages/shared/
 COPY packages/sdk/package.json packages/sdk/
 COPY packages/mcp-server/package.json packages/mcp-server/
+COPY packages/connector/package.json packages/connector/
 COPY packages/cli/package.json packages/cli/
 COPY apps/api/package.json apps/api/
 COPY apps/web/package.json apps/web/
@@ -29,7 +30,6 @@ COPY packages/shared packages/shared
 COPY apps/web/tsconfig.json apps/web/
 COPY apps/web/next.config.mjs apps/web/
 COPY apps/web/postcss.config.mjs apps/web/
-COPY apps/web/tailwind.config.ts apps/web/
 COPY apps/web/src apps/web/src
 RUN npm --workspace=@aegislease/shared run build \
  && npm --workspace=@aegislease/web run build \
@@ -43,6 +43,7 @@ COPY package.json package-lock.json ./
 COPY packages/shared/package.json packages/shared/
 COPY packages/sdk/package.json packages/sdk/
 COPY packages/mcp-server/package.json packages/mcp-server/
+COPY packages/connector/package.json packages/connector/
 COPY packages/cli/package.json packages/cli/
 COPY apps/api/package.json apps/api/
 COPY apps/web/package.json apps/web/

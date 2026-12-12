@@ -57,6 +57,33 @@ apps/api/src/modules/<module>/
   3. Grants strictly `SELECT` (`READ_ONLY`) or `SELECT, INSERT, UPDATE, DELETE` (`READ_WRITE`).
   4. Schedules a **BullMQ delayed job** (`reaper.queue.ts`) to run `pg_terminate_backend` + `REVOKE` + `DROP OWNED BY` + `DROP ROLE` the exact second the lease expires.
 
+#### Register a PostgreSQL target with a dedicated connector
+
+Before registering a customer target, the deployment operator approves its exact PostgreSQL hostname, port and destination IP. Set `AEGIS_PG_TARGET_ROUTES` on every API and lease worker. The value is a JSON object, for example `{"orders.example.com:5432":"10.20.30.40"}`. Customer target connections are denied by default. Use a lowercase hostname and include the port, including 5432. Aegis connects to the specified IP and uses the approved hostname for TLS certificate verification when TLS is enabled. Use `sslmode=verify-full` for a TLS target. The URL supports explicit credentials, a database name, `sslmode` and `application_name`.
+
+These routes apply across the deployment. Workspace authorization and database credentials still govern who can use a target. A private customer database requires its own approved route and network connectivity. Keep the vault, Redis, the demo database and other platform services on separate addresses from customer targets. The connector checks the current addresses of the vault, Redis and demo database on every customer connection and fails closed if it cannot resolve them. Keep deployment network rules aligned with the approved destinations.
+
+Before enabling the policy on an existing deployment, populate routes for saved targets, including targets with leases awaiting cleanup. Before removing or changing a route, pause new leases, revoke outstanding logins at the old destination and verify cleanup. If a provider changes a database IP, verify the replacement address and update every API and worker before resuming access.
+
+For PostgreSQL 16 and later, create a dedicated login for each target. In this example the target database is `orders` and its application schema is `sales`. A database administrator creates the login. The owners of the database, schema, tables and sequences grant the corresponding permissions. Run the following in `psql` connected to `orders`, substituting your own identifiers.
+
+```sql
+CREATE ROLE aegis_connector LOGIN CREATEROLE NOSUPERUSER NOCREATEDB NOREPLICATION NOBYPASSRLS;
+\password aegis_connector
+GRANT CONNECT ON DATABASE orders TO aegis_connector WITH GRANT OPTION;
+GRANT USAGE ON SCHEMA sales TO aegis_connector WITH GRANT OPTION;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA sales
+  TO aegis_connector WITH GRANT OPTION;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA sales
+  TO aegis_connector WITH GRANT OPTION;
+```
+
+For a read-only target, grant only `SELECT` on its tables and sequences in the last two statements. Repeat the appropriate grants when new objects are created, or have each object creator configure matching default privileges in that schema. A lease receives grants on objects present at issuance.
+
+Register the connector's connection URL in Aegis and set the target schema to `sales`. The connector can create PostgreSQL roles and delegate its granted data privileges. PostgreSQL role creation applies across the cluster. Access already granted to `PUBLIC` also applies to lease logins, including access to other databases and schemas. Review those grants when choosing the target's isolation boundary.
+
+Aegis requests membership in the logins this connector creates, allowing it to end their sessions during revocation. The setup needs no cluster-wide `pg_signal_backend` grant. When replacing an existing connector with a different login, finish revoking leases issued by the previous login while its credential is still available.
+
 ### 2.3 Tamper-Evident `SHA-256` Audit Chain + Live SSE Stream
 - **What it solves:** Even if a rogue DBA gains direct SQL access to the Vault DB and runs `UPDATE "AuditLog" SET actor = '...'` or `DELETE FROM "AuditLog"`, AegisLease detects the tampering immediately.
 - **How it works (`audit.service.ts`):**
@@ -124,7 +151,7 @@ apps/api/src/modules/<module>/
 - **What it solves:** Autonomous AI coding agents and external contractors frequently need to call OpenAI, Anthropic, or Stripe APIs. Giving them your raw `sk_live_...` API key means they could call `DELETE` endpoints, rack up a \$5,000 bill in an infinite loop, or exfiltrate your key.
 - **Under the hood (`proxy.service.ts` -> `CONSUME_PROXY_QUOTA_LUA`):**
   - Issues an ephemeral `lse_pxy_...` token while keeping the real API key inside AegisLease RAM.
-  - Every proxied call (`/api/proxy/:token/*`) runs an **atomic Redis Lua script** before touching the network:
+  - Every proxied call (`/api/proxy/*` with the token in the `X-Aegis-Proxy-Token` header; the older `/api/proxy/:token/*` form still works and is marked deprecated) runs an **atomic Redis Lua script** before touching the network:
     1. Checks Emergency Kill Switch (`O(1)`).
     2. Checks millisecond expiration.
     3. Enforces **HTTP Method Allowlist** (e.g., `["POST"]` -> blocks `DELETE` with `403 PROXY_METHOD_FORBIDDEN`).
@@ -148,6 +175,9 @@ apps/api/src/modules/<module>/
     2. Records the intruder's IP & User-Agent in the `SHA-256` audit ledger (`CANARY_TRIGGERED`).
     3. Fires signed `CRITICAL` outbound webhooks.
     4. **Automatically triggers the Project Emergency Kill Switch** (`autoKillSwitch: true`), terminating every active Postgres role and proxy token on that project in milliseconds!
+  - A canary can only be planted under a key that doesn't exist yet in that environment (`409 SECRET_EXISTS`), so it never replaces a real value.
+  - Admins mark a trip handled (`POST /api/canaries/:id/acknowledge`), which clears it from the Inbox until the next trip, and can remove a canary (`DELETE /api/canaries/:id`), which also deletes its decoy secret while it still holds the trap URL. `GET /api/canaries/:id/trips` lists the last 25 trips from the audit chain.
+  - **Known limitation:** the trap URL reads `…/api/canary/cny_…`, so an attacker who looks at the value before using it can tell it is a decoy. It catches automated scanners and careless use, not a careful human. A neutral-looking path is a possible follow-up.
 
 ### B5. CLI `stdout`/`stderr` Secret Redaction Shield
 - **What it solves:** Even when secrets are injected purely into RAM (zero `.env` files on disk), a careless `console.log(process.env)` or crash stack trace can print plaintext API keys or DB passwords straight into GitHub Actions / Datadog logs.

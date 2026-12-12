@@ -139,11 +139,13 @@ export async function runWithEphemeralLease(
       ? ["inherit", "pipe", "pipe"]
       : options.stdio ?? "inherit";
 
+    const childEnv = { ...process.env };
+    delete childEnv.AEGIS_API_TOKEN;
     const child = spawn(options.command, options.args, {
       stdio: stdioMode,
       shell: process.platform === "win32" && !options.command.endsWith(".exe"),
       env: {
-        ...process.env,
+        ...childEnv,
         ...injectedEnv,
         AEGIS_LEASE_ACTIVE: "1",
       },

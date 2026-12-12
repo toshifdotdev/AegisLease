@@ -1,0 +1,133 @@
+# A private-network rehearsal for the connector. Run with scripts/connector-rehearsal.mjs.
+#
+#   control network: vault, redis, api, gateway (TLS in front of the API), driver
+#   vpc network:     privatedb, client (a lease holder inside the network)
+#   connector:       on both, like a host inside a customer's VPC
+#
+# The API has no route to privatedb. Everything it does there goes through the connector.
+x-postgres: &postgres
+  image: postgres:16-alpine
+  tmpfs:
+    - /var/lib/postgresql/data
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+    interval: 2s
+    timeout: 3s
+    retries: 45
+services:
+  vault:
+    <<: *postgres
+    networks: [control]
+    environment:
+      POSTGRES_USER: aegis_vault
+      POSTGRES_PASSWORD: rehearsal_vault_fixture
+      POSTGRES_DB: aegislease_vault
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    networks: [control]
+    tmpfs:
+      - /data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 45
+  privatedb:
+    <<: *postgres
+    networks: [vpc]
+    environment:
+      POSTGRES_USER: orders_owner
+      POSTGRES_PASSWORD: rehearsal_owner_fixture
+      POSTGRES_DB: orders
+    volumes:
+      - ./scripts/connector-rehearsal/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+      target: build
+    working_dir: /app/apps/api
+    networks: [control]
+    environment:
+      DATABASE_URL: postgresql://aegis_vault:rehearsal_vault_fixture@vault:5432/aegislease_vault?schema=public
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: aegislease-connector-rehearsal-signing-key
+      AEGIS_MASTER_KEK: "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
+      APP_BASE_URL: https://console.internal
+    command: ["sh", "-ec", "/app/node_modules/.bin/prisma migrate deploy && exec node dist/src/index.js"]
+    depends_on:
+      vault: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:4000/api/health"]
+      interval: 2s
+      timeout: 3s
+      retries: 90
+  gateway:
+    # TLS in front of the API, as in production. The connector refuses plain HTTP.
+    image: caddy:2-alpine
+    networks:
+      control:
+        aliases: [api.internal]
+    command:
+      - sh
+      - -ec
+      - |
+        caddy reverse-proxy --from https://api.internal --to api:4000 --internal-certs &
+        until [ -f /data/caddy/pki/authorities/local/root.crt ]; do sleep 1; done
+        cp /data/caddy/pki/authorities/local/root.crt /ca/root.crt
+        chmod 0644 /ca/root.crt
+        wait
+    volumes:
+      - ca:/ca
+    depends_on:
+      api: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "test", "-f", "/ca/root.crt"]
+      interval: 2s
+      timeout: 3s
+      retries: 45
+  connector:
+    build:
+      context: .
+      dockerfile: packages/connector/Dockerfile
+    read_only: true
+    networks: [control, vpc]
+    environment:
+      AEGIS_API_URL: https://api.internal
+      AEGIS_CONNECTOR_DATABASES: '{"orders":"postgresql://aegis_connector:rehearsal_connector_fixture@privatedb:5432/orders"}'
+      NODE_EXTRA_CA_CERTS: /ca/root.crt
+    volumes:
+      - connector-state:/data
+      - ca:/ca:ro
+    profiles: [connector]
+  driver:
+    image: node:22-alpine
+    networks: [control]
+    environment:
+      API: http://api:4000
+    volumes:
+      - ./scripts/connector-rehearsal:/rehearsal:ro
+      - work:/work
+    entrypoint: ["node", "/rehearsal/driver.mjs"]
+    profiles: [tools]
+  client:
+    image: postgres:16-alpine
+    networks: [vpc]
+    environment:
+      PGCONNECT_TIMEOUT: "5"
+    volumes:
+      - ./scripts/connector-rehearsal:/rehearsal:ro
+      - work:/work:ro
+    entrypoint: ["sh", "/rehearsal/client.sh"]
+    profiles: [tools]
+volumes:
+  ca: {}
+  connector-state: {}
+  work: {}
+networks:
+  control:
+    internal: true
+  vpc:
+    internal: true

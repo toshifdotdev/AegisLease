@@ -1,13 +1,13 @@
 import { Router } from "express";
 import { asyncHandler } from "../../utils/async-handler";
-import { requireAuth } from "../auth/auth.middleware";
+import { requireAuth, requireAuthOrServiceToken } from "../auth/auth.middleware";
 import * as vaultController from "./vault.controller";
 
 export const vaultRouter = Router();
 
 vaultRouter.get(
   "/orgs/:orgId/projects",
-  requireAuth,
+  requireAuthOrServiceToken,
   asyncHandler(vaultController.handleListOrgProjects)
 );
 vaultRouter.patch(
@@ -29,12 +29,12 @@ vaultRouter.delete(
 );
 vaultRouter.get(
   "/projects/:projectId/environments/:envName/secrets",
-  requireAuth,
+  requireAuthOrServiceToken,
   asyncHandler(vaultController.handleListEnvironmentSecrets)
 );
 vaultRouter.get(
   "/projects/:projectId/environments/:envName/export",
-  requireAuth,
+  requireAuthOrServiceToken,
   asyncHandler(vaultController.handleExportEnvironmentSecrets)
 );
 vaultRouter.get(
@@ -61,7 +61,7 @@ vaultRouter.delete(
 
 vaultRouter.get(
   "/secrets/:secretId/reveal",
-  requireAuth,
+  requireAuthOrServiceToken,
   asyncHandler(vaultController.handleRevealSecret)
 );
 vaultRouter.post(
@@ -71,7 +71,7 @@ vaultRouter.post(
 );
 vaultRouter.post(
   "/leases/env-bundle",
-  requireAuth,
+  requireAuthOrServiceToken,
   asyncHandler(vaultController.handleIssueEnvBundleLease)
 );
 vaultRouter.post(

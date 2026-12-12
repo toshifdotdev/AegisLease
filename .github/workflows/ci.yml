@@ -52,14 +52,25 @@ jobs:
           --health-timeout 5s
           --health-retries 10
 
+      # S3-compatible store for the workspace logo and profile picture tests.
+      s3:
+        image: adobe/s3mock:5
+        env:
+          COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS: aegis-media-ci
+        ports:
+          - 9090:9090
+
     env:
       DATABASE_URL: postgresql://aegis_vault:aegis_vault_dev@localhost:5434/aegislease_vault?schema=public
+      AEGIS_TEST_SANDBOX_TARGET: "1"
       SANDBOX_TARGET_DATABASE_URL: postgresql://aegis_admin:aegis_admin_dev@localhost:5433/aegislease_sandbox
       REDIS_URL: redis://localhost:6379
       AEGIS_MASTER_KEK: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
       AEGIS_KEK_VERSION: "1"
       JWT_SECRET: aegislease-ci-jwt-secret-key-verification-9f8e7d6c5b4a
       NEXT_PUBLIC_API_URL: http://localhost:4000
+      AEGIS_TEST_S3_ENDPOINT: http://localhost:9090
+      AEGIS_TEST_S3_BUCKET: aegis-media-ci
 
     steps:
       - name: Checkout repository
@@ -79,12 +90,15 @@ jobs:
           npm --workspace=@aegislease/shared run build
           npm --workspace=@aegislease/sdk run build
           npm --workspace=@aegislease/mcp-server run build
+          npm --workspace=@aegislease/connector run build
           npm --workspace=@aegislease/cli run build
 
-      - name: Push Prisma schema to Vault PostgreSQL & generate client
+      - name: Deploy migrations to a fresh database and verify schema parity
+        working-directory: apps/api
         run: |
-          npx --workspace=@aegislease/api prisma db push --skip-generate
-          npm --workspace=@aegislease/api run db:generate
+          npx --no-install prisma migrate deploy
+          npx --no-install prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel prisma/schema.prisma --exit-code
+          npm run db:generate
 
       - name: Typecheck all workspaces
         run: npm run typecheck
@@ -96,6 +110,43 @@ jobs:
         run: |
           npm --workspace=@aegislease/api run build
           npm --workspace=@aegislease/web run build
+
+  web-visual-regression:
+    name: Web visual regression (Playwright)
+    runs-on: windows-latest # baselines in apps/web/tests/visual/__screenshots__ were recorded on Windows
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install workspace dependencies
+        run: npm ci
+
+      - name: Build shared package
+        run: npm --workspace=@aegislease/shared run build
+
+      - name: Install Chromium
+        working-directory: apps/web
+        run: npx playwright install chromium
+
+      - name: Run visual suite against a production build
+        working-directory: apps/web
+        env:
+          CI: "1"
+        run: npx playwright test
+
+      - name: Upload screenshot diffs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-diffs
+          path: apps/web/test-results
 
   docker-build:
     name: Docker Production Image Build
@@ -114,3 +165,25 @@ jobs:
           docker build -f apps/web/Dockerfile \
             --build-arg NEXT_PUBLIC_API_URL=http://localhost:4000 \
             -t aegislease-web:ci .
+
+      - name: Build and check connector image
+        run: |
+          docker build -f packages/connector/Dockerfile -t aegislease-connector:ci .
+          docker run --rm --network none --read-only --entrypoint sh aegislease-connector:ci -ec '
+            test "$(id -u)" -ne 0
+            awk '\''$2 == "/" && $4 ~ /^ro(,|$)/ { ok = 1 } END { exit !ok }'\'' /proc/mounts
+            test "$AEGIS_CONNECTOR_STATE" = /data/state.json
+            touch /data/smoke
+            node -e "require(\"./packages/connector/dist/agent.js\")"
+          '
+
+  connector-rehearsal:
+    name: Connector private-network rehearsal
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Rehearse leases on a database the API can't reach
+        run: node scripts/connector-rehearsal.mjs

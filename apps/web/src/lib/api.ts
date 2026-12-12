@@ -162,3 +162,50 @@ export async function apiFetchText(
   }
   return res.text();
 }
+
+/** Fetches a binary response (such as a workspace logo) with the session attached. */
+export async function apiFetchBlob(
+  path: string,
+  options: RequestInit & { skipAuth?: boolean } = {}
+): Promise<Blob> {
+  const res = await rawAuthenticatedFetch(path, options);
+  if (!res.ok) {
+    throw new ApiError(`Request failed (${res.status})`, res.status, `HTTP_${res.status}`);
+  }
+  return res.blob();
+}
+
+/**
+ * Reads a server-sent event stream with the session in the Authorization
+ * header (EventSource can't send headers, and a token in the URL ends up in
+ * proxy and server logs). Resolves when the stream ends; rejects on failure.
+ */
+export async function streamEvents(
+  path: string,
+  onEvent: (event: string, data: string) => void,
+  signal: AbortSignal
+): Promise<void> {
+  const res = await rawAuthenticatedFetch(path, { headers: { Accept: "text/event-stream" }, signal });
+  if (!res.ok || !res.body) {
+    throw new ApiError(`Stream failed (${res.status})`, res.status, `HTTP_${res.status}`);
+  }
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) return;
+    buffer += value;
+    let end: number;
+    while ((end = buffer.indexOf("\n\n")) >= 0) {
+      const block = buffer.slice(0, end);
+      buffer = buffer.slice(end + 2);
+      let event = "message";
+      const data: string[] = [];
+      for (const line of block.split("\n")) {
+        if (line.startsWith("event:")) event = line.slice(6).trim();
+        else if (line.startsWith("data:")) data.push(line.slice(5).trimStart());
+      }
+      if (data.length) onEvent(event, data.join("\n"));
+    }
+  }
+}

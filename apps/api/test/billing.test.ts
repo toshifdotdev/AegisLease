@@ -1,10 +1,21 @@
 import crypto from "node:crypto";
 import request from "supertest";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app";
 import { prisma } from "../src/config/prisma";
 import { redis } from "../src/config/redis";
 import { leaseReaperQueue } from "../src/modules/reaper/reaper.queue";
+
+const checkout = vi.hoisted(() => vi.fn());
+vi.mock("dodopayments", async (importOriginal) => {
+  const { default: SDK } = await importOriginal<typeof import("dodopayments")>();
+  return { default: class extends SDK {
+    constructor(options: ConstructorParameters<typeof SDK>[0]) {
+      super(options);
+      this.checkoutSessions.create = checkout;
+    }
+  } };
+});
 
 const app = createApp();
 
@@ -219,5 +230,99 @@ describe("Dodo Payments SaaS Billing & Signed Webhook Reconciliation", () => {
 
     expect(res.body.planTier).toBe("SPARK");
     expect(res.body.subscriptionStatus).toBe("cancelled");
+
+    const earlier = new Date(Date.parse(JSON.parse(rawPayload).timestamp) - 60_000);
+    const older = JSON.stringify({
+      business_id: "bus_aegis_test", type: "subscription.active", timestamp: earlier.toISOString(),
+      data: { subscription_id: org.dodoSubscriptionId, product_id: "pdt_shield_annual_test",
+        customer: { customer_id: org.dodoCustomerId } },
+    });
+    const delayed = await request(app).post("/api/webhooks/dodo")
+      .set("Content-Type", "application/json")
+      .set(signStandardWebhook(older, `msg_delayed_${crypto.randomBytes(6).toString("hex")}`))
+      .send(older).expect(200);
+    expect(delayed.body.ignored).toBe("older_or_tied_event");
+    const after = await prisma.organization.findUniqueOrThrow({ where: { id: orgId } });
+    expect(after.planTier).toBe("SPARK");
+  });
+
+  it("reconciles a mocked checkout through renewal, dunning, downgrade and cancellation", async () => {
+    const org = (await request(app).post("/api/orgs").set("Authorization", `Bearer ${accessToken}`)
+      .send({ name: "Synthetic Billing Lifecycle" }).expect(201)).body;
+    vi.stubEnv("DODO_PAYMENTS_API_KEY", "synthetic-fixture-only");
+    vi.stubEnv("DODO_PAYMENTS_ENVIRONMENT", "test_mode");
+    vi.stubEnv("DODO_PRODUCT_WARD_MONTHLY", "pdt_ward_monthly_fixture");
+    vi.stubEnv("APP_BASE_URL", "http://consumer.example.test/");
+    checkout.mockReset();
+    const guard = `Bearer ${accessToken}`;
+    const getSummary = async () => (await request(app).get(`/api/orgs/${org.id}/billing`)
+      .set("Authorization", guard).expect(200)).body;
+    const identity = { subscription_id: "sub_lifecycle_fixture", customer: { customer_id: "cus_lifecycle_fixture" } };
+    const plans = { shield: "pdt_shield_annual_test", ward: "pdt_ward_monthly_fixture" };
+    const deliver = (type: string, offset: number, data: object = identity, id = crypto.randomUUID()) => {
+      const body = JSON.stringify({ business_id: "fixture", type, timestamp: new Date(Date.UTC(2026, 0, 1, 0, 0, offset)), data });
+      return request(app).post("/api/webhooks/dodo").set("Content-Type", "application/json")
+        .set(signStandardWebhook(body, id)).send(body);
+    };
+
+    try {
+      const createCheckout = () => request(app).post(`/api/orgs/${org.id}/billing/checkout`).set("Authorization", guard)
+        .send({ tier: "SHIELD", interval: "annual" });
+      checkout.mockRejectedValueOnce(new Error("synthetic upstream failure"));
+      expect((await createCheckout().expect(502)).body.error).toBe("BILLING_UPSTREAM_ERROR");
+      checkout.mockResolvedValueOnce({ session_id: "fixture-session", checkout_url: "https://provider.example.test/checkout" });
+      expect((await createCheckout().expect(201)).body).toMatchObject({ sessionId: "fixture-session", tier: "SHIELD", interval: "annual" });
+      expect(checkout).toHaveBeenLastCalledWith(expect.objectContaining({
+        product_cart: [{ product_id: plans.shield, quantity: 1 }],
+        customer: { email: expect.any(String), name: "Billing Owner" },
+        metadata: expect.objectContaining({ organization_id: org.id, target_tier: "SHIELD", billing_interval: "annual" }),
+        return_url: "http://consumer.example.test/dashboard/billing?checkout=return",
+      }));
+      expect((await getSummary()).planTier).toBe("SPARK");
+
+      const activation = { ...identity, product_id: plans.shield, metadata: { organization_id: org.id, target_tier: "CITADEL" } };
+      expect((await deliver("subscription.active", 1, activation).expect(200)).body.planTier).toBe("SHIELD");
+      const renewedUntil = "2027-02-01T00:00:00.000Z";
+      await deliver("subscription.renewed", 2, { ...identity, product_id: plans.shield, next_billing_date: renewedUntil }).expect(200);
+      expect(await getSummary()).toMatchObject({ planTier: "SHIELD", subscriptionStatus: "active", billingInterval: "annual",
+        currentPeriodEnd: renewedUntil, quotas: { allowKekRotation: true, maxSeats: 15 } });
+
+      // A paying workspace can't start a second subscription; the webhook would ignore it after charging.
+      const calls = checkout.mock.calls.length;
+      const second = await request(app).post(`/api/orgs/${org.id}/billing/checkout`).set("Authorization", guard)
+        .send({ tier: "CITADEL", interval: "monthly" }).expect(409);
+      expect(second.body.error).toBe("SUBSCRIPTION_EXISTS");
+      expect(checkout.mock.calls.length).toBe(calls);
+
+      await deliver("payment.failed", 9).expect(200);
+      expect((await getSummary()).subscriptionStatus).toBe("active");
+      await deliver("subscription.on_hold", 3, { ...identity, product_id: plans.ward, next_billing_date: "2027-01-01" }).expect(200);
+      expect(await getSummary()).toMatchObject({ planTier: "SHIELD", subscriptionStatus: "past_due", billingInterval: "annual",
+        currentPeriodEnd: renewedUntil, quotas: { allowKekRotation: true, maxSeats: 15 } });
+      const recovered = { subscription_id: identity.subscription_id, customer_id: identity.customer.customer_id, status: "recovered" };
+      await deliver("dunning.recovered", 4, recovered).expect(200);
+      expect(await getSummary()).toMatchObject({ planTier: "SHIELD", subscriptionStatus: "active", billingInterval: "annual",
+        currentPeriodEnd: renewedUntil });
+
+      const changedUntil = "2027-03-01T00:00:00.000Z";
+      const planChange = { ...identity, product_id: plans.ward, next_billing_date: changedUntil };
+      const changeId = crypto.randomUUID();
+      const duplicate = await Promise.all([deliver("subscription.plan_changed", 6, planChange, changeId).expect(200),
+        deliver("subscription.plan_changed", 6, planChange, changeId).expect(200)]);
+      expect(duplicate.map(({ body }) => body.duplicate).sort()).toEqual([false, true]);
+      await deliver("subscription.renewed", 5, { ...identity, product_id: plans.shield }).expect(200);
+      expect(await getSummary()).toMatchObject({ planTier: "WARD", billingInterval: "monthly", currentPeriodEnd: changedUntil,
+        quotas: { allowKekRotation: false, maxSeats: 5 } });
+      expect(await prisma.auditLog.count({ where: { organizationId: org.id, action: "BILLING_SUBSCRIPTION_UPDATED" } })).toBe(5);
+
+      await deliver("subscription.cancelled", 6).expect(200);
+      await deliver("subscription.active", 6, activation).expect(200);
+      await deliver("dunning.recovered", 7, recovered).expect(200);
+      expect(await getSummary()).toMatchObject({ planTier: "SPARK", subscriptionStatus: "cancelled", billingInterval: null,
+        quotas: { maxSeats: 1, allowScopedProxy: false } });
+    } finally {
+      vi.unstubAllEnvs();
+      await prisma.organization.delete({ where: { id: org.id } });
+    }
   });
 });

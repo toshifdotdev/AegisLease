@@ -8,9 +8,7 @@ be recovered after the fact, only prevented.
 
 ## 1. The Master KEK is the crown jewel
 
-Every secret version, DB target URL, personal override, webhook signing secret,
-and (since `account-access-hardening`) every TOTP 2FA secret is encrypted with a
-per-item **DEK** that is itself wrapped ("enveloped") by a **Master KEK**:
+New workspace-scoped secret versions and target credentials use an item DEK wrapped under a workspace KEK. The deployment root KEK protects the workspace KEK envelope and some legacy or account-level records. Recover every key version referenced by the restored database.
 
 - `AEGIS_MASTER_KEK` — the active 256-bit KEK (64 hex chars), version `AEGIS_KEK_VERSION`
 - `AEGIS_KEK_ARCHIVE` — optional JSON `{"1":"<64-hex>","2":"<64-hex>"}` of older KEK versions
@@ -40,15 +38,11 @@ Symptom: API boots but reveals fail (`KEYRING_VERSION_MISSING` / GCM auth
 errors) — the KEK for a given `kekVersion` is not in the keyring.
 
 1. Recover the missing KEK from your offline backup (§1.1).
-2. Inject it without restarting into a hot keyring via env:
+2. Merge the recovered version into the boot configuration:
    `AEGIS_KEK_ARCHIVE={"2":"<recovered-64-hex>"}` (merge with existing versions).
 3. Restart the API. Old envelopes decrypt immediately; **no re-encryption is
    needed** — ciphertext never depends on which KEK version is active.
-4. If the *active* KEK is compromised (not lost), run a rotation instead:
-   `POST /api/orgs/:orgId/rotate-kek` — it re-wraps every DEK to a fresh KEK
-   **without decrypting a single secret**, then remove the compromised KEK from
-   the archive once no data still references it (`SELECT DISTINCT "kekVersion"`
-   across secret versions / overrides / webhooks).
+4. If the deployment root is compromised, restrict access, preserve evidence and inventory every root-wrapped workspace key, legacy item, account-level secret and backup. The organization rotation endpoint rotates one workspace data key. Plan and rehearse deployment-wide rewrapping, rotate exposed downstream credentials, and verify older backups before retiring any root key.
 
 ### 1.2b KMS mode ("auto-unseal", implemented)
 
@@ -99,10 +93,25 @@ pg_restore --dbname=aegislease_vault_restored vault-<timestamp>.dump
 # restored database (update DATABASE_URL / promote the instance).
 ```
 
-The SHA-256 audit chain is content-addressed — if the restored chain verifies
-`valid: true`, the restore is byte-faithful. If it reports
-`ENTRY_HASH_TAMPERED`, the dump or target DB was corrupted/tampered: stop and
-investigate before serving traffic.
+A valid chain verifies the internal relationships amongst the restored entries. Compare the latest entry, timestamp, row counts and recovery point with an independent pre-incident checkpoint. Check representative secrets across tenants and historic key versions and reconcile live target credentials before reopening traffic.
+
+### Rehearse a vault restore in Docker
+
+Run `npm run test:restore:docker` from the repository root. On Windows PowerShell use `npm.cmd run test:restore:docker`. The runner creates its own internal Compose network and temporary PostgreSQL and Redis services. It records an audit checkpoint outside the vault, takes a PostgreSQL custom-format dump, changes two leases on the source and holds a connection open on the target. It restores the dump into a new database on the disposable vault server and connects a fresh API process to that database and an empty Redis logical database. No lease worker runs during inspection.
+
+The rehearsal compares the restored audit head, entry count and lease count with the backup checkpoint. It verifies both directions of target drift, a restored login and secret reveal, and denial of access from a second workspace. It uses the separately recorded fixture identity to remove the post-backup role, verifies the open connection ends, and runs a fresh issue/revoke cycle before checking the inventory again. The transcript `aegis-restore-<run-id>.log` records timings and cleanup. The checkpoint interval measures the fixture's changes after backup. Production recovery times, archived key versions and failover to a different host need separate evidence.
+
+### Roll back application code across the target environment migration
+
+Before migration, pause vault writes and lease issuance and take a native vault backup. Record its audit head, row counts and recovery point separately and keep the KEKs needed to read it. Drain or inventory target grants before opening a restored application to traffic.
+
+Use an application-only rollback only for a version verified against the current schema and its stored enum values. An additive migration can leave new values in old columns, which an older Prisma client may be unable to read. An app that predates environment bindings also lacks the current PostgreSQL access boundary.
+
+For a version that cannot read the migrated schema, stop API writes and lease workers, preserve the upgraded database for investigation and replay, and restore the pre-migration dump into a separate vault. Start the matching old app against the restored vault with isolated Redis state. Verify migration/schema parity, sign-in, representative secret decryption and the original audit checkpoint. Reconcile live target roles and any grants created after the backup before reopening access. Writes after the backup are absent from the restored vault and require separate reconciliation.
+
+The local drill uses `node scripts/rehearse-release-rollback.mjs` with `AEGIS_CHECKS_IMAGE`, `AEGIS_RC_IMAGE`, `AEGIS_PREVIOUS_IMAGE`, and `AEGIS_LEGACY_IMAGE` set to locally built images. The script starts fresh internal-network fixtures with synthetic credentials. [Local release evidence](LOCAL_RELEASE_VERIFICATION.md)
+
+The drill verified an application-only rollback from `cbc5f66` to `88a69f9` with the seven-migration vault and a post-upgrade secret intact. The older `821e454` could sign in on that vault, but its audit reader could not decode `DB_TARGET_ENVIRONMENT_ASSIGNED`. After restoration to a separate vault, that version verified the original audit checkpoint, decrypted the original secret, and completed a PostgreSQL grant and revoke. [Commands and test results](LOCAL_RELEASE_VERIFICATION.md#application-rollback-and-database-restore)
 
 ### 2.3 Redis persistence
 
@@ -116,10 +125,15 @@ redelivery is a manual re-dispatch of the same event).
 
 ## 3. Sandbox / lease-target PostgreSQL
 
-`SANDBOX_TARGET_DATABASE_URL` holds only ephemeral `lease_*` roles created by
-the broker. Backups are unnecessary: roles expire and are dropped by the reaper.
-After a restore of the target DB, any still-ACTIVE lease rows in the Vault DB
-reference roles that no longer exist — the next reaper sweep reconciles them.
+Keep the public sandbox target separate from the metadata database and customer targets. PostgreSQL password expiry controls new authentication. During restore, reconcile existing sessions and every broker-created role with the live lease inventory. Investigate mismatches before reopening access. Handle customer database backups under the customer's own recovery policy.
+
+With writes and lease workers paused on the isolated restore, run the following in the configured API image for each registered target:
+
+```sh
+node apps/api/dist/src/inspect-lease-target.js <registered-target-id>
+```
+
+The report includes role names and open-session counts for discrepancies in either direction. It checks login capability and password deadlines for active leases. Exit code 0 means the scan found no discrepancy, 2 means findings require investigation, and 1 means the inventory could not be completed. Unattributed role names from older releases are counted separately because multiple registrations can share a PostgreSQL cluster. Compare those names using the target administrator's catalog and pre-incident evidence. The command only inspects state. Resolve outstanding access on the target, resume the recovery worker for pending lease records, then repeat the inventory before opening ingress. Check the pre-incident list of targets separately, since a restore can also lose an entire target registration.
 
 ---
 
@@ -127,11 +141,7 @@ reference roles that no longer exist — the next reaper sweep reconciles them.
 
 1. Restore Vault Postgres (§2.2) → verify audit chain.
 2. Restore KEKs into env (`AEGIS_MASTER_KEK` + `AEGIS_KEK_ARCHIVE`) (§1.2).
-3. Restore `JWT_SECRET` (any new value is fine — access tokens are 15-minute
-   JWTs; users re-login; refresh sessions live in the restored DB).
-4. Start Redis fresh (AOF optional), start the API — boot must pass the
-   production fail-fast guard.
-5. Verify: `/api/health`, `/metrics` scrape, one reveal, one audit verify,
-   one lease issue + revoke cycle.
-6. Post-incident: audit `WebhookDelivery` rows with `ok=false` and re-notify
-   downstream consumers of missed events.
+3. Keep public ingress closed while recovering. Preserve or deliberately rotate the signing key according to the incident. A new signing key invalidates old access JWTs. Restored refresh sessions need their own revocation decision.
+4. Reconcile Redis-backed revocations, previous burn-link consumption, proxy budgets and active leases against durable evidence. Discard affected ephemeral grants when continuity cannot be established. Check actual database roles and connected sessions against approved leases before reopening access.
+5. In the isolated restore, verify a login, older secret reveal, tenant boundary, signed audit export/checkpoint comparison and a lease issue/revoke cycle with an open target connection. Record the observed recovery time and data-loss window.
+6. Review failed webhook deliveries and decide which events can safely be redelivered. Record the recovery point and operator decisions.

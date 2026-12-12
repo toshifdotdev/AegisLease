@@ -1,3 +1,4 @@
+import { requireIsolatedDirectoryTest } from "../auth/enterprise-directory";
 import crypto from "node:crypto";
 import { PLAN_QUOTAS } from "@aegislease/shared";
 import { prisma } from "../../config/prisma";
@@ -22,6 +23,7 @@ export async function createScimToken(
   principal: AuthenticatedPrincipal,
   organizationId: string
 ) {
+  requireIsolatedDirectoryTest();
   if (principal.authType !== "JWT") {
     throw new HttpError(
       403,
@@ -128,9 +130,13 @@ export async function scimAuthenticate(
   }
   const token = await prisma.scimToken.findUnique({
     where: { tokenHash },
+    include: { organization: { select: { planTier: true } } },
   });
   if (!token || token.revokedAt !== null) {
     throw new HttpError(401, "Invalid SCIM token", "UNAUTHORIZED");
+  }
+  if (!PLAN_QUOTAS[token.organization.planTier].allowEnterpriseSso) {
+    throw new HttpError(403, "SCIM provisioning requires Citadel.", "PLAN_QUOTA_EXCEEDED");
   }
   void prisma.scimToken
     .update({ where: { id: token.id }, data: { lastUsedAt: new Date() } })
@@ -303,6 +309,7 @@ export async function scimCreateUser(params: {
   resource: Record<string, unknown>;
   actor: string;
 }) {
+  requireIsolatedDirectoryTest();
   const input = parseScimUser(params.resource);
   const existing = await prisma.user.findUnique({
     where: { email: input.userName },
@@ -410,6 +417,7 @@ export async function scimUpdateUser(params: {
   resource: Record<string, unknown>;
   actor: string;
 }) {
+  requireIsolatedDirectoryTest();
   const input = parseScimUser(params.resource);
   const user = await loadOrgUser(
     params.principal.organizationId,
@@ -619,6 +627,7 @@ export async function scimPatchUser(params: {
   operations: Array<{ op: string; path?: string; value?: unknown }>;
   actor: string;
 }) {
+  requireIsolatedDirectoryTest();
   await loadOrgUser(params.principal.organizationId, params.userId);
 
   for (const operation of params.operations) {
@@ -664,6 +673,7 @@ export async function scimDeactivateViaDelete(params: {
   userId: string;
   actor: string;
 }) {
+  requireIsolatedDirectoryTest();
   const user = await loadOrgUser(
     params.principal.organizationId,
     params.userId

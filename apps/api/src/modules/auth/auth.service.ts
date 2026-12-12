@@ -1,4 +1,6 @@
+import { lockWorkspacePlan } from "../billing/plan-lock";
 import crypto from "node:crypto";
+import type { Prisma } from "@prisma/client";
 import {
   PLAN_QUOTAS,
   type AcceptOrgInviteInput,
@@ -21,6 +23,9 @@ import { env } from "../../config/env";
 import { parseListPagination, buildPagination, type ListPagination } from "../../utils/pagination";
 import { HttpError } from "../../utils/http-error";
 import { recordAuditEvent } from "../audit/audit.service";
+import { avatarVersionOf } from "../media/avatars.service";
+import { readMediaStorageConfig } from "../media/storage";
+import { logoVersionOf } from "../orgs/orgs.service";
 import {
   isEmailDeliveryConfigured,
   sendEmailVerificationEmail,
@@ -70,14 +75,8 @@ async function issueAuthTokens(
   user: { id: string; email: string; name: string },
   device?: SessionDeviceMeta
 ) {
-  const accessToken = signAccessToken({
-    sub: user.id,
-    email: user.email,
-    name: user.name,
-  });
   const refresh = generateRefreshToken();
-
-  await prisma.refreshSession.create({
+  const session = await prisma.refreshSession.create({
     data: {
       userId: user.id,
       tokenHash: refresh.tokenHash,
@@ -85,6 +84,13 @@ async function issueAuthTokens(
       ipAddress: device?.ipAddress ?? null,
       expiresAt: new Date(Date.now() + REFRESH_TTL_MS),
     },
+    select: { id: true },
+  });
+  const accessToken = signAccessToken({
+    sub: user.id,
+    email: user.email,
+    name: user.name,
+    sid: session.id,
   });
 
   return {
@@ -281,9 +287,15 @@ export async function loginUser(
   }
 
   if (!user.emailVerified) {
+    // Older accounts can predate verification emails and have no signed-in session.
+    const canSend = await redis.set(`aegis:login-verification:${user.id}`, "1", "EX", 300, "NX");
+    if (canSend) {
+      const verifyUrl = await createEmailVerificationToken(user.id);
+      sendEmailVerificationEmail(user.email, user.name, verifyUrl);
+    }
     throw new HttpError(
       403,
-      "Email not verified. Check your inbox for the verification link, or log in and request a new one.",
+      "Check your email for a verification link before signing in. If it hasn't arrived, try signing in again in five minutes.",
       "EMAIL_NOT_VERIFIED"
     );
   }
@@ -402,6 +414,7 @@ export async function getCurrentUserProfile(principal: AuthenticatedPrincipal) {
     where: { id: principal.userId },
     include: {
       memberships: {
+        where: principal.scopedOrgId ? { organizationId: principal.scopedOrgId } : undefined,
         include: { organization: true },
       },
     },
@@ -418,6 +431,10 @@ export async function getCurrentUserProfile(principal: AuthenticatedPrincipal) {
     authType: principal.authType,
     emailVerified: user.emailVerified,
     twoFactorEnabled: user.twoFactorEnabled,
+    avatarVersion: avatarVersionOf(user),
+    imageUploadsEnabled: readMediaStorageConfig() !== null,
+    // How many unused recovery codes are left, so people can make new ones before running out.
+    recoveryCodesLeft: user.twoFactorEnabled ? (JSON.parse(user.twoFactorRecoveryCodes ?? "[]") as string[]).length : null,
     scopedOrgId: principal.scopedOrgId ?? null,
     scopedProjectId: principal.scopedProjectId ?? null,
     scopedEnvironment: principal.scopedEnvironment ?? null,
@@ -426,8 +443,9 @@ export async function getCurrentUserProfile(principal: AuthenticatedPrincipal) {
       name: m.organization.name,
       slug: m.organization.slug,
       planTier: m.organization.planTier,
-      role: m.role,
+      role: principal.authType === "SERVICE_TOKEN" ? "READER" : m.role,
       quotas: PLAN_QUOTAS[m.organization.planTier],
+      logoVersion: logoVersionOf(m.organization),
     })),
   };
 }
@@ -480,21 +498,22 @@ export async function createOrganization(
   });
 }
 
+async function assertSeatAvailable(tx: Prisma.TransactionClient, organizationId: string) {
+  const { tier, quota } = await lockWorkspacePlan(tx, organizationId);
+  const seats = await tx.orgMember.count({ where: { organizationId } });
+  if (seats >= quota.maxSeats) {
+    throw new HttpError(403, `Seat limit reached for ${tier} (${quota.maxSeats} seats).`, "PLAN_QUOTA_EXCEEDED");
+  }
+}
+
 export async function addOrganizationMember(
   principal: AuthenticatedPrincipal,
   organizationId: string,
   input: AddOrgMemberInput
 ) {
-  const { organization } = await assertOrgRole(principal, organizationId, "ADMIN");
-  const quota = PLAN_QUOTAS[organization.planTier];
-
-  const seatCount = await prisma.orgMember.count({ where: { organizationId } });
-  if (seatCount >= quota.maxSeats) {
-    throw new HttpError(
-      403,
-      `Seat limit reached for ${organization.planTier} tier (${quota.maxSeats} seats max). Upgrade plan to invite more teammates.`,
-      "PLAN_QUOTA_EXCEEDED"
-    );
+  const { membership } = await assertOrgRole(principal, organizationId, "ADMIN");
+  if (input.role === "OWNER" && membership.role !== "OWNER") {
+    throw new HttpError(403, "Only an OWNER can grant OWNER access", "INSUFFICIENT_ROLE");
   }
 
   const targetUser = await prisma.user.findUnique({
@@ -521,6 +540,7 @@ export async function addOrganizationMember(
   }
 
   return prisma.$transaction(async (tx) => {
+    await assertSeatAvailable(tx, organizationId);
     const member = await tx.orgMember.create({
       data: {
         organizationId,
@@ -631,6 +651,9 @@ export async function revokeCliApiToken(
   if (token.userId !== principal.userId) {
     await assertOrgRole(principal, organizationId, "ADMIN");
   }
+  if (token.revokedAt) {
+    throw new HttpError(409, "This token is already revoked", "ALREADY_REVOKED");
+  }
 
   await prisma.apiToken.update({
     where: { id: token.id },
@@ -643,7 +666,7 @@ export async function revokeCliApiToken(
     actor: principal.email,
     action: "API_TOKEN_REVOKED",
     targetId: token.id,
-    metadata: { tokenPrefix: token.tokenPrefix },
+    metadata: { name: token.name, tokenPrefix: token.tokenPrefix },
   });
 
   return { id: token.id, revoked: true };
@@ -745,6 +768,7 @@ export async function listProjectServiceTokens(
         expiresAt: true,
         revokedAt: true,
         createdAt: true,
+        createdBy: { select: { id: true, email: true, name: true } },
       },
     }),
     prisma.serviceToken.count({ where }),
@@ -762,13 +786,26 @@ export async function revokeProjectServiceToken(
   if (!project) {
     throw new HttpError(404, "Project not found", "NOT_FOUND");
   }
-  await assertOrgRole(principal, project.organizationId, "ADMIN");
+  if (principal.authType === "SERVICE_TOKEN") {
+    throw new HttpError(403, "Service tokens cannot revoke service tokens", "FORBIDDEN");
+  }
+  // Anyone who could create the token can revoke it: admins, or the member who
+  // created it while they still have the role creating it needed.
+  const { membership } = await assertOrgRole(principal, project.organizationId, "READER");
 
   const token = await prisma.serviceToken.findFirst({
     where: { id: tokenId, projectId },
   });
   if (!token) {
     throw new HttpError(404, "Service token not found", "NOT_FOUND");
+  }
+  const isAdmin = membership.role === "OWNER" || membership.role === "ADMIN";
+  const ownDev = token.createdByUserId === principal.userId && token.environmentName !== "prod" && membership.role === "DEVELOPER";
+  if (!isAdmin && !ownDev) {
+    throw new HttpError(403, "Only admins, or the developer who created a non-production token, can revoke it", "INSUFFICIENT_ROLE");
+  }
+  if (token.revokedAt) {
+    throw new HttpError(409, "This service token is already revoked", "ALREADY_REVOKED");
   }
 
   await prisma.serviceToken.update({
@@ -783,7 +820,7 @@ export async function revokeProjectServiceToken(
     actor: principal.email,
     action: "SERVICE_TOKEN_REVOKED",
     targetId: token.id,
-    metadata: { tokenPrefix: token.tokenPrefix, environment: token.environmentName },
+    metadata: { name: token.name, tokenPrefix: token.tokenPrefix, environment: token.environmentName },
   });
 
   return { id: token.id, revoked: true };
@@ -1041,9 +1078,15 @@ export async function disableTwoFactor(
     throw new HttpError(409, "Two-factor authentication is not enabled", "TWO_FACTOR_NOT_ENABLED");
   }
 
-  const passwordValid = await verifyPassword(input.password, user.passwordHash);
-  if (!passwordValid) {
-    throw new HttpError(401, "Password confirmation failed", "INVALID_CREDENTIALS");
+  if (input.code) {
+    if (!(await matchesSecondFactor(user, input.code))) {
+      throw new HttpError(401, "That code didn't match", "TWO_FACTOR_INVALID");
+    }
+  } else {
+    const passwordValid = await verifyPassword(input.password!, user.passwordHash);
+    if (!passwordValid) {
+      throw new HttpError(401, "Password confirmation failed", "INVALID_CREDENTIALS");
+    }
   }
 
   await prisma.user.update({
@@ -1060,6 +1103,46 @@ export async function disableTwoFactor(
   });
 
   return { enabled: false };
+}
+
+/** A current authenticator code, or an unused recovery code (which is not used up here). */
+async function matchesSecondFactor(user: Parameters<typeof decryptUserTwoFactorSecret>[0] & { twoFactorRecoveryCodes: string | null }, code: string) {
+  if (/^\d{6}$/.test(code.trim())) return verifyTotpCode(await decryptUserTwoFactorSecret(user), code.trim());
+  const hashes = JSON.parse(user.twoFactorRecoveryCodes ?? "[]") as string[];
+  return hashes.includes(sha256Hex(normalizeRecoveryCode(code)));
+}
+
+const newRecoveryCodes = () => {
+  const codes = Array.from({ length: RECOVERY_CODE_COUNT }, () => `aegl_rc_${crypto.randomBytes(6).toString("hex")}`);
+  return { codes, hashes: codes.map((c) => sha256Hex(normalizeRecoveryCode(c))) };
+};
+
+/** Replaces every recovery code. Needs a current authenticator code. */
+export async function regenerateRecoveryCodes(
+  principal: AuthenticatedPrincipal,
+  input: ConfirmTwoFactorInput
+): Promise<{ recoveryCodes: string[] }> {
+  requireJwtPrincipal(principal);
+  const user = await prisma.user.findUnique({ where: { id: principal.userId } });
+  if (!user) {
+    throw new HttpError(404, "User not found", "NOT_FOUND");
+  }
+  if (!user.twoFactorEnabled) {
+    throw new HttpError(409, "Two-factor authentication is not enabled", "TWO_FACTOR_NOT_ENABLED");
+  }
+  if (!verifyTotpCode(await decryptUserTwoFactorSecret(user), input.code)) {
+    throw new HttpError(400, "That code didn't match. Use the code your authenticator app shows now.", "TWO_FACTOR_INVALID");
+  }
+  const { codes, hashes } = newRecoveryCodes();
+  await prisma.user.update({ where: { id: user.id }, data: { twoFactorRecoveryCodes: JSON.stringify(hashes) } });
+  await recordAuditEvent({
+    organizationId: null,
+    actor: principal.email,
+    action: "TWO_FACTOR_RECOVERY_CODES_RESET",
+    targetId: user.id,
+    metadata: { email: user.email, count: codes.length },
+  });
+  return { recoveryCodes: codes };
 }
 
 // ── Session management ───────────────────────────────────────────────────────
@@ -1079,7 +1162,7 @@ export async function listMySessions(principal: AuthenticatedPrincipal) {
       expiresAt: true,
     },
   });
-  return { sessions };
+  return { sessions: sessions.map((s) => ({ ...s, current: s.id === principal.sessionId })) };
 }
 
 export async function revokeMySession(
@@ -1111,14 +1194,29 @@ export async function revokeMySession(
   return { revoked: true };
 }
 
+/** Access tokens last 15 minutes, so sessions rotated within that window can still have one in use. */
+const ACCESS_TOKEN_LIFETIME_MS = 15 * 60 * 1000;
+
 export async function revokeAllMySessions(
-  principal: AuthenticatedPrincipal
+  principal: AuthenticatedPrincipal,
+  options: { exceptCurrent?: boolean } = {}
 ): Promise<{ revokedCount: number }> {
   requireJwtPrincipal(principal);
+  const keep = options.exceptCurrent && principal.sessionId ? principal.sessionId : undefined;
+  const now = new Date();
 
+  // Active sessions, plus recently rotated ones whose last access token may
+  // still be live; marking them manual makes the middleware refuse it now.
   const result = await prisma.refreshSession.updateMany({
-    where: { userId: principal.userId, revokedAt: null },
-    data: { revokedAt: new Date(), revokedReason: "manual" },
+    where: {
+      userId: principal.userId,
+      ...(keep && { id: { not: keep } }),
+      OR: [
+        { revokedAt: null },
+        { revokedReason: "rotation", revokedAt: { gt: new Date(now.getTime() - ACCESS_TOKEN_LIFETIME_MS) } },
+      ],
+    },
+    data: { revokedAt: now, revokedReason: "manual" },
   });
 
   await recordAuditEvent({
@@ -1126,7 +1224,7 @@ export async function revokeAllMySessions(
     actor: principal.email,
     action: "SESSION_REVOKED",
     targetId: principal.userId,
-    metadata: { email: principal.email, revokedCount: result.count, scope: "all" },
+    metadata: { email: principal.email, revokedCount: result.count, scope: keep ? "others" : "all" },
   });
 
   return { revokedCount: result.count };
@@ -1150,7 +1248,7 @@ export async function listOrgMembers(
       skip: offset,
       take: limit,
       include: {
-        user: { select: { id: true, email: true, name: true, emailVerified: true } },
+        user: { select: { id: true, email: true, name: true, emailVerified: true, avatarKey: true, avatarUpdatedAt: true } },
       },
     }),
     prisma.orgMember.count({ where }),
@@ -1164,6 +1262,7 @@ export async function listOrgMembers(
       email: m.user.email,
       name: m.user.name,
       emailVerified: m.user.emailVerified,
+      avatarVersion: avatarVersionOf(m.user),
       role: m.role,
       createdAt: m.createdAt,
     })),
@@ -1229,11 +1328,8 @@ export async function removeOrgMember(
       await assertNotLastOwner(tx, organizationId);
     }
     await tx.orgMember.delete({ where: { id: target.id } });
-    // Kill every active session so removed members cannot keep operating.
-    await tx.refreshSession.updateMany({
-      where: { userId: target.userId, revokedAt: null },
-      data: { revokedAt: new Date(), revokedReason: "member-removed" },
-    });
+    // Human sessions can belong to multiple workspaces. The removed
+    // membership blocks future requests to this workspace at authorization.
     await tx.apiToken.updateMany({
       where: { id: { in: orgTokens.map((t) => t.id) }, revokedAt: null },
       data: { revokedAt: new Date() },
@@ -1247,7 +1343,6 @@ export async function removeOrgMember(
         metadata: {
           memberEmail: target.user.email,
           role: target.role,
-          revokedSessions: "all",
           revokedApiTokens: orgTokens.length,
         },
       },
@@ -1561,16 +1656,21 @@ export async function acceptOrgInvite(
   }
 
   const member = await prisma.$transaction(async (tx) => {
+    await assertSeatAvailable(tx, invite.organizationId);
+    const now = new Date();
+    const claimed = await tx.orgInvite.updateMany({
+      where: { id: invite.id, tokenHash: sha256Hex(input.token), acceptedAt: null, revokedAt: null, expiresAt: { gt: now } },
+      data: { acceptedAt: now },
+    });
+    if (claimed.count !== 1) {
+      throw new HttpError(400, "This invite is invalid, expired, or already used", "INVALID_INVITE");
+    }
     const created = await tx.orgMember.create({
       data: {
         organizationId: invite.organizationId,
         userId: principal.userId,
         role: invite.role,
       },
-    });
-    await tx.orgInvite.update({
-      where: { id: invite.id },
-      data: { acceptedAt: new Date() },
     });
     await recordAuditEvent(
       {

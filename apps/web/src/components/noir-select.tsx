@@ -135,7 +135,7 @@ export function NoirSelect({
         className={`flex w-full items-center justify-between gap-2 rounded-lg border text-left transition ${
           open
             ? "border-white/35 bg-[#0b0b0f] text-white shadow-[0_0_0_3px_rgba(255,255,255,0.05)]"
-            : "border-white/[0.12] bg-[#050507] text-neutral-100 hover:border-white/25 hover:bg-[#09090d]"
+            : "border-white/12 bg-[#050507] text-neutral-100 hover:border-white/25 hover:bg-[#09090d]"
         } ${size === "sm" ? "px-2.5 py-1.5 text-xs" : "px-3 py-2 text-xs"} ${
           mono ? "font-mono" : ""
         } ${className}`}
@@ -145,7 +145,7 @@ export function NoirSelect({
             {selected ? selected.label : placeholder}
           </span>
           {selected?.badge && (
-            <span className="shrink-0 rounded border border-white/15 bg-white/[0.06] px-1.5 py-0.5 font-mono text-[9px] uppercase text-neutral-300">
+            <span className="shrink-0 rounded-sm border border-white/15 bg-white/6 px-1.5 py-0.5 font-mono text-[9px] uppercase text-neutral-300">
               {selected.badge}
             </span>
           )}
@@ -187,7 +187,7 @@ export function NoirSelect({
                   width: coords.width,
                   zIndex: 9999,
                 }}
-                className="overflow-hidden rounded-xl border border-white/[0.16] bg-[#0a0a0e] shadow-[0_20px_50px_rgba(0,0,0,0.95),inset_0_1px_0_rgba(255,255,255,0.12)]"
+                className="overflow-hidden rounded-xl border border-white/16 bg-[#0a0a0e] shadow-[0_20px_50px_rgba(0,0,0,0.95),inset_0_1px_0_rgba(255,255,255,0.12)]"
               >
                 <div className="max-h-60 overflow-y-auto p-1">
                   {options.length === 0 ? (
@@ -209,15 +209,15 @@ export function NoirSelect({
                           }}
                           className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition ${
                             isSelected
-                              ? "bg-white/[0.1] font-semibold text-white"
-                              : "text-neutral-300 hover:bg-white/[0.06] hover:text-white"
+                              ? "bg-white/10 font-semibold text-white"
+                              : "text-neutral-300 hover:bg-white/6 hover:text-white"
                           } ${mono ? "font-mono" : ""}`}
                         >
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-2">
                               <span className="truncate">{opt.label}</span>
                               {opt.badge && (
-                                <span className="shrink-0 rounded border border-white/15 bg-white/[0.05] px-1.5 py-0.5 font-mono text-[9px] uppercase text-neutral-300">
+                                <span className="shrink-0 rounded-sm border border-white/15 bg-white/5 px-1.5 py-0.5 font-mono text-[9px] uppercase text-neutral-300">
                                   {opt.badge}
                                 </span>
                               )}
@@ -238,14 +238,14 @@ export function NoirSelect({
                 </div>
 
                 {footerAction && (
-                  <div className="border-t border-white/[0.08] bg-black/50 p-1">
+                  <div className="border-t border-white/8 bg-black/50 p-1">
                     <button
                       type="button"
                       onClick={() => {
                         setOpen(false);
                         footerAction.onClick();
                       }}
-                      className="flex w-full items-center gap-1.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-neutral-200 transition hover:bg-white/[0.08] hover:text-white"
+                      className="flex w-full items-center gap-1.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-neutral-200 transition hover:bg-white/8 hover:text-white"
                     >
                       <Plus className="h-3.5 w-3.5 text-white" />
                       <span>{footerAction.label}</span>

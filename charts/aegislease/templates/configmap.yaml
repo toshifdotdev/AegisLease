@@ -6,6 +6,8 @@ metadata:
     {{- include "aegislease.labels" . | nindent 4 }}
 data:
   NODE_ENV: "production"
+  AEGIS_PG_TARGET_ROUTES: {{ .Values.config.AEGIS_PG_TARGET_ROUTES | default "{}" | quote }}
+  AEGIS_HTTP_EGRESS_ROUTES: {{ .Values.config.AEGIS_HTTP_EGRESS_ROUTES | default "{}" | quote }}
   AEGIS_KEK_VERSION: {{ .Values.config.AEGIS_KEK_VERSION | quote }}
   APP_BASE_URL: {{ .Values.config.APP_BASE_URL | quote }}
   CORS_ORIGIN: {{ .Values.config.CORS_ORIGIN | quote }}

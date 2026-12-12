@@ -1,3 +1,4 @@
+import { lockWorkspacePlan } from "../billing/plan-lock";
 import crypto from "node:crypto";
 import {
   PLAN_QUOTAS,
@@ -47,6 +48,9 @@ export async function listOrganizationProjects(
     organizationId,
     ...(principal.scopedProjectId ? { id: principal.scopedProjectId } : {}),
   };
+  const targetScope = principal.scopedEnvironment
+    ? { environmentName: principal.scopedEnvironment, isSandbox: false }
+    : undefined;
   const { offset, limit } = pagination ?? { offset: 0, limit: 50 };
   const [projects, total] = await Promise.all([
     prisma.project.findMany({
@@ -56,24 +60,39 @@ export async function listOrganizationProjects(
       take: limit,
       include: {
         environments: {
+          where: principal.scopedEnvironment ? { name: principal.scopedEnvironment } : undefined,
           include: {
             _count: { select: { secrets: true, leases: true } },
           },
         },
         databaseTargets: {
+          where: targetScope,
           select: {
             id: true,
             name: true,
+            environmentName: true,
+            disconnectRequestedAt: true,
             defaultSchema: true,
             maxLeaseTtlSeconds: true,
             isSandbox: true,
             createdAt: true,
             updatedAt: true,
+            drillEnabled: true,
+            drillIntervalHours: true,
+            drillBlocksLeases: true,
+            drillLastRunAt: true,
+            drillLastOk: true,
+            connectorId: true,
+            connectorDatabase: true,
+            roles: { select: { roleName: true, access: true, description: true }, orderBy: { roleName: "asc" } },
           },
           orderBy: { createdAt: "desc" },
         },
         _count: {
-          select: { databaseTargets: true, leases: true },
+          select: {
+            databaseTargets: targetScope ? { where: targetScope } : true,
+            leases: principal.scopedEnvironment ? { where: { environment: { name: principal.scopedEnvironment } } } : true,
+          },
         },
       },
     }),
@@ -151,36 +170,36 @@ export async function upsertSecret(
   const orgKek = await getOrgKek(organization.id);
   const envelope = encryptSecret(input.value, orgKek.hex, orgKek.version, "org");
 
-  const existingSecret = await prisma.secret.findUnique({
-    where: {
-      environmentId_key: {
-        environmentId: environment.id,
-        key: input.key,
+  const result = await prisma.$transaction(async (tx) => {
+    const { tier, quota } = await lockWorkspacePlan(tx, organization.id);
+    const existingSecret = await tx.secret.findUnique({
+      where: {
+        environmentId_key: {
+          environmentId: environment.id,
+          key: input.key,
+        },
       },
-    },
-    include: {
-      versions: {
-        orderBy: { version: "desc" },
-        take: 1,
+      include: {
+        versions: {
+          orderBy: { version: "desc" },
+          take: 1,
+        },
       },
-    },
-  });
-
-  if (!existingSecret) {
-    const quota = PLAN_QUOTAS[organization.planTier];
-    const totalProjectSecrets = await prisma.secret.count({
-      where: { environment: { projectId: project.id } },
     });
 
-    if (totalProjectSecrets >= quota.maxSecretsPerProject) {
-      throw new HttpError(
-        403,
-        `Secret limit reached for ${organization.planTier} tier (${quota.maxSecretsPerProject} secrets/project max)`,
-        "PLAN_QUOTA_EXCEEDED"
-      );
-    }
+    if (!existingSecret) {
+      const totalProjectSecrets = await tx.secret.count({
+        where: { environment: { projectId: project.id } },
+      });
 
-    const created = await prisma.$transaction(async (tx) => {
+      if (totalProjectSecrets >= quota.maxSecretsPerProject) {
+        throw new HttpError(
+          403,
+          `Secret limit reached for ${tier} tier (${quota.maxSecretsPerProject} secrets/project max)`,
+          "PLAN_QUOTA_EXCEEDED"
+        );
+      }
+
       const s = await tx.secret.create({
         data: {
           environmentId: environment.id,
@@ -226,22 +245,12 @@ export async function upsertSecret(
       );
 
       return s;
-    });
+    }
 
-    dispatchProjectWebhooks(project.id, "SECRET_CREATED", {
-      key: created.key,
-      environment: environment.name,
-      version: 1,
-    }).catch(() => undefined);
+    const maxExistingVersion =
+      existingSecret.versions[0]?.version ?? existingSecret.currentVersion;
+    const nextVersion = maxExistingVersion + 1;
 
-    return created;
-  }
-
-  const maxExistingVersion =
-    existingSecret.versions[0]?.version ?? existingSecret.currentVersion;
-  const nextVersion = maxExistingVersion + 1;
-
-  const updated = await prisma.$transaction(async (tx) => {
     await tx.secretVersion.create({
       data: {
         secretId: existingSecret.id,
@@ -292,13 +301,12 @@ export async function upsertSecret(
     return u;
   });
 
-  dispatchProjectWebhooks(project.id, "SECRET_ROTATED", {
-    key: updated.key,
+  dispatchProjectWebhooks(project.id, result.currentVersion === 1 ? "SECRET_CREATED" : "SECRET_ROTATED", {
+    key: result.key,
     environment: environment.name,
-    version: nextVersion,
+    version: result.currentVersion,
   }).catch(() => undefined);
-
-  return updated;
+  return result;
 }
 
 /**
@@ -389,34 +397,34 @@ export async function bulkImportSecrets(
     throw new HttpError(404, "Environment not found", "NOT_FOUND");
   }
 
-  const existingSecrets = await prisma.secret.findMany({
-    where: { environmentId: environment.id, key: { in: keys } },
-    include: {
-      versions: { orderBy: { version: "desc" }, take: 1 },
-    },
-  });
-  const existingByKey = new Map(existingSecrets.map((s) => [s.key, s]));
-
-  const newKeyCount = keys.filter((k) => !existingByKey.has(k)).length;
-  const currentTotalCount = await prisma.secret.count({
-    where: { environment: { projectId: project.id } },
-  });
-  const quota = PLAN_QUOTAS[organization.planTier];
-
-  if (currentTotalCount + newKeyCount > quota.maxSecretsPerProject) {
-    throw new HttpError(
-      403,
-      `Bulk import exceeds secret limit for ${organization.planTier} tier (${quota.maxSecretsPerProject} max)`,
-      "PLAN_QUOTA_EXCEEDED"
-    );
-  }
-
   const orgKek = await getOrgKek(organization.id);
   let createdCount = 0;
   let updatedCount = 0;
   let skippedCount = 0;
 
   await prisma.$transaction(async (tx) => {
+    const { tier, quota } = await lockWorkspacePlan(tx, organization.id);
+    const existingSecrets = await tx.secret.findMany({
+      where: { environmentId: environment.id, key: { in: keys } },
+      include: {
+        versions: { orderBy: { version: "desc" }, take: 1 },
+      },
+    });
+    const existingByKey = new Map(existingSecrets.map((s) => [s.key, s]));
+
+    const newKeyCount = keys.filter((k) => !existingByKey.has(k)).length;
+    const currentTotalCount = await tx.secret.count({
+      where: { environment: { projectId: project.id } },
+    });
+
+    if (newKeyCount > 0 && currentTotalCount + newKeyCount > quota.maxSecretsPerProject) {
+      throw new HttpError(
+        403,
+        `Bulk import exceeds secret limit for ${tier} tier (${quota.maxSecretsPerProject} max)`,
+        "PLAN_QUOTA_EXCEEDED"
+      );
+    }
+
     for (const key of keys) {
       const val = parsedPairs[key]!;
       const existing = existingByKey.get(key);
@@ -513,7 +521,7 @@ export async function exportEnvironmentSecrets(
     throw new HttpError(404, "Project not found", "NOT_FOUND");
   }
 
-  const requiredRole = environmentName === "prod" ? "ADMIN" : "DEVELOPER";
+  const requiredRole = principal.authType === "SERVICE_TOKEN" ? "READER" : environmentName === "prod" ? "ADMIN" : "DEVELOPER";
   await assertOrgRole(principal, project.organizationId, requiredRole);
 
   const environment = project.environments.find(
@@ -548,6 +556,21 @@ export async function exportEnvironmentSecrets(
   }
 
   const resolved = resolveSecretInterpolations(rawBundle);
+
+  // An export decrypts the whole environment, so it goes into the audit chain like a reveal.
+  await recordAuditEvent({
+    organizationId: project.organizationId,
+    projectId: project.id,
+    actor: principal.email,
+    action: "SECRETS_EXPORTED",
+    targetId: environment.id,
+    metadata: {
+      environment: environmentName,
+      format,
+      secretCount: Object.keys(resolved).length,
+    },
+  });
+
   return {
     environment: environmentName,
     format,
@@ -624,16 +647,14 @@ export async function compareProjectEnvironments(
     const presentInAll = Boolean(devInfo && stagingInfo && prodInfo);
     if (presentInAll) inSyncCount++;
 
+    const cell = (info: { version: number; updatedAt: Date } | null) =>
+      info ? { exists: true, version: info.version, updatedAt: info.updatedAt } : { exists: false };
     return {
       key,
       presentInAll,
-      dev: devInfo ? { exists: true, version: devInfo.version } : { exists: false },
-      staging: stagingInfo
-        ? { exists: true, version: stagingInfo.version }
-        : { exists: false },
-      prod: prodInfo
-        ? { exists: true, version: prodInfo.version }
-        : { exists: false },
+      dev: cell(devInfo),
+      staging: cell(stagingInfo),
+      prod: cell(prodInfo),
     };
   });
 
@@ -670,7 +691,8 @@ export async function upsertPersonalSecretOverride(
     throw new HttpError(404, "Project not found", "NOT_FOUND");
   }
 
-  await assertOrgRole(principal, project.organizationId, "DEVELOPER");
+  const requiredRole = input.environment === "prod" ? "ADMIN" : "DEVELOPER";
+  await assertOrgRole(principal, project.organizationId, requiredRole);
   const environment = project.environments.find(
     (e) => e.name === input.environment
   );
@@ -767,6 +789,8 @@ export async function deletePersonalSecretOverride(
   if (!row || row.userId !== principal.userId) {
     throw new HttpError(404, "Personal override not found", "NOT_FOUND");
   }
+  const requiredRole = row.environment.name === "prod" ? "ADMIN" : "DEVELOPER";
+  await assertOrgRole(principal, row.environment.project.organizationId, requiredRole);
   await prisma.personalSecretOverride.delete({ where: { id: row.id } });
   return { id: row.id, deleted: true };
 }
@@ -1123,6 +1147,7 @@ export async function issueStaticEnvBundleLease(
       projectId: project.id,
       environmentId: environment.id,
       createdByUserId: principal.userId,
+      issuedByServiceTokenId: principal.serviceTokenId,
       type: "STATIC_ENV_BUNDLE",
       scope: "READ_ONLY",
       status: "ACTIVE",
