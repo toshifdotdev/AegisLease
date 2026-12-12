@@ -1416,8 +1416,12 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "The caller already owns a free workspace. `403 PLAN_QUOTA_EXCEEDED` names the plan needed. See docs/PLANS.md."
           }
-        }
+        },
+        "description": "New workspaces start on Spark. Each person can own one Spark workspace, so this is refused while the caller owns one; upgrade or delete it first."
       }
     },
     "/api/orgs/{orgId}/tokens": {
@@ -3752,7 +3756,7 @@
           "Canary"
         ],
         "summary": "Plant a canary tripwire honey-secret",
-        "description": "Plants a decoy secret pointing at `/api/canary/cny_...`. The key must not already exist in that environment (409 `SECRET_EXISTS`), so a real value is never replaced. Any hit logs a CRITICAL audit event, fires signed webhooks, and with `autoKillSwitch: true` runs the project kill switch.",
+        "description": "Plants a decoy secret pointing at `/api/canary/cny_...`. The key must not already exist in that environment (409 `SECRET_EXISTS`), so a real value is never replaced. Any hit logs a CRITICAL audit event, fires signed webhooks, and with `autoKillSwitch: true` runs the project kill switch. Counts toward the plan's `maxCanaries` across the whole workspace.",
         "requestBody": {
           "required": true,
           "content": {
@@ -3807,7 +3811,8 @@
             }
           },
           "403": {
-            "$ref": "#/components/responses/Forbidden"
+            "$ref": "#/components/responses/Forbidden",
+            "description": "Not an ADMIN, or the workspace has planted all the canaries its plan includes. `403 PLAN_QUOTA_EXCEEDED` names the plan needed. See docs/PLANS.md."
           },
           "409": {
             "description": "A secret with this key already exists in the environment (`SECRET_EXISTS`)"
@@ -4181,7 +4186,7 @@
           "Webhooks"
         ],
         "summary": "Create an HMAC-SHA256 signed outbound webhook endpoint",
-        "description": "ADMIN. Events must be ones AegisLease sends: CANARY_TRIGGERED, KILL_SWITCH_TRIGGERED, LEASE_REVOKED, SECRET_CREATED, SECRET_ROTATED, SECRET_DELETED, DB_TARGET_ROTATED. The destination origin must be approved for the project in AEGIS_HTTP_EGRESS_ROUTES (otherwise 400 HTTP_DESTINATION_DENIED). The signing secret is returned once. ACCESS_REQUEST_CREATED and ACCESS_REQUEST_FIRST_APPROVAL deliver access-review notices. The standard JSON envelope includes data.reviewUrl, a signed-in console link without credentials. Recognized Slack and Teams URLs receive provider-formatted notices with the same link.",
+        "description": "ADMIN. Events must be ones AegisLease sends: CANARY_TRIGGERED, KILL_SWITCH_TRIGGERED, LEASE_REVOKED, SECRET_CREATED, SECRET_ROTATED, SECRET_DELETED, DB_TARGET_ROTATED. The destination origin must be approved for the project in AEGIS_HTTP_EGRESS_ROUTES (otherwise 400 HTTP_DESTINATION_DENIED). The signing secret is returned once. ACCESS_REQUEST_CREATED and ACCESS_REQUEST_FIRST_APPROVAL deliver access-review notices. The standard JSON envelope includes data.reviewUrl, a signed-in console link without credentials. Recognized Slack and Teams URLs receive provider-formatted notices with the same link. Requires the Ward plan or higher (`allowWebhooks`). Workspaces below Ward keep saved webhooks, but nothing is sent to them.",
         "parameters": [
           {
             "$ref": "#/components/parameters/ProjectId"
@@ -4232,7 +4237,8 @@
             }
           },
           "403": {
-            "$ref": "#/components/responses/Forbidden"
+            "$ref": "#/components/responses/Forbidden",
+            "description": "Not an ADMIN, or the plan doesn't include webhooks. `403 PLAN_QUOTA_EXCEEDED` names the plan needed. See docs/PLANS.md."
           }
         }
       },
@@ -5302,7 +5308,7 @@
           "Audit"
         ],
         "summary": "Set how long audit entries are kept",
-        "description": "ADMIN. Entries older than this are removed hourly, oldest first. The removal is logged as AUDIT_PRUNED, and the hash of the last removed entry becomes the point verification starts from. Audited as AUDIT_RETENTION_UPDATED.",
+        "description": "ADMIN. Entries older than this are removed hourly, oldest first. The removal is logged as AUDIT_PRUNED, and the hash of the last removed entry becomes the point verification starts from. Audited as AUDIT_RETENTION_UPDATED. A period longer than the plan's `maxAuditRetentionDays` (1 year on Spark and Ward, 3 on Shield, 10 on Citadel) is refused unless it doesn't exceed the period already saved.",
         "parameters": [
           {
             "$ref": "#/components/parameters/OrgId"
@@ -5349,7 +5355,8 @@
             }
           },
           "403": {
-            "$ref": "#/components/responses/Forbidden"
+            "$ref": "#/components/responses/Forbidden",
+            "description": "Not an ADMIN, or the period is longer than the plan allows. `403 PLAN_QUOTA_EXCEEDED` names the plan needed. See docs/PLANS.md."
           }
         }
       }
@@ -5660,7 +5667,8 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           }
-        }
+        },
+        "description": "`usage` includes `canariesUsed`, counted across the workspace like `maxCanaries`."
       }
     },
     "/api/orgs/{orgId}/billing/checkout": {
@@ -6850,9 +6858,11 @@
             "description": "VALIDATION_ERROR"
           },
           "403": {
-            "$ref": "#/components/responses/Forbidden"
+            "$ref": "#/components/responses/Forbidden",
+            "description": "Not an ADMIN, or scheduled drills aren't on the workspace's plan. `403 PLAN_QUOTA_EXCEEDED` names the plan needed. See docs/PLANS.md."
           }
-        }
+        },
+        "description": "Turning a schedule on, or changing its interval, requires the Shield plan or higher (`allowScheduledDrills`). Turning it off and changing the lease safeguard work on every plan. Drills on demand are on every plan."
       }
     },
     "/api/leases/{leaseId}/usage": {
@@ -7215,7 +7225,7 @@
           "JIT"
         ],
         "summary": "Update the project's emergency approval policy",
-        "description": "Workspace OWNER only. Supply the approver list, the production requirement, or both. An omitted field keeps its current setting. Staging and development require one approval. A production request with a recorded first approval still needs a second when the setting is turned off. With two approvals on, the policy needs at least two possible approvers (two named people, or an empty list in a workspace with two or more admins or owners); otherwise 400 TOO_FEW_EMERGENCY_APPROVERS.",
+        "description": "Workspace OWNER only. Supply the approver list, the production requirement, or both. An omitted field keeps its current setting. Staging and development require one approval. A production request with a recorded first approval still needs a second when the setting is turned off. With two approvals on, the policy needs at least two possible approvers (two named people, or an empty list in a workspace with two or more admins or owners); otherwise 400 TOO_FEW_EMERGENCY_APPROVERS. Naming approvers or turning on two approvals requires the Shield plan or higher (`allowApprovalPolicies`). Clearing the list or turning two approvals off works on every plan, and a saved policy keeps applying after a downgrade.",
         "requestBody": {
           "required": true,
           "content": {
@@ -7289,7 +7299,8 @@
             "description": "Invalid, duplicate or ineligible approvers"
           },
           "403": {
-            "$ref": "#/components/responses/Forbidden"
+            "$ref": "#/components/responses/Forbidden",
+            "description": "Not the workspace OWNER, or approval policies aren't on the workspace's plan. `403 PLAN_QUOTA_EXCEEDED` names the plan needed. See docs/PLANS.md."
           },
           "404": {
             "$ref": "#/components/responses/NotFound"

@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import type { AuditAction, CreateProjectWebhookInput, UpdateProjectWebhookInput } from "@aegislease/shared";
+import { PLAN_QUOTAS, PlanTierSchema, type AuditAction, type PlanTier, type CreateProjectWebhookInput, type UpdateProjectWebhookInput } from "@aegislease/shared";
 import { prisma } from "../../config/prisma";
 import { HttpError } from "../../utils/http-error";
 import { requireApprovedHttpDestination, requestApprovedHttpDestination } from "../../utils/http-egress";
@@ -13,11 +13,17 @@ import {
 import { decryptSecret, encryptSecret } from "../crypto/envelope";
 import { keyring } from "../crypto/keyring";
 import { getOrgKek, resolveEnvelopeKek } from "../crypto/org-kek";
+import { assertPlanFeature } from "../billing/plan-lock";
 import { scheduleWebhookDeliveryRetry } from "../reaper/reaper.queue";
 import { formatWebhookPayload } from "./access-review-payload";
 
 const WEBHOOK_FETCH_TIMEOUT_MS = 8000;
 const WEBHOOK_MAX_ATTEMPTS = 5;
+// A workspace that moves below these plans keeps its webhooks, but nothing is sent.
+const WEBHOOK_TIERS = PlanTierSchema.options.filter((tier) => PLAN_QUOTAS[tier].allowWebhooks);
+
+const assertWebhooksIncluded = (organization: { planTier: PlanTier }) =>
+  assertPlanFeature(organization.planTier, "allowWebhooks", "Webhooks");
 
 /** The receiver answered, but not with 2xx. Thrown so the queue retries. */
 class ReceiverRejected extends Error {}
@@ -37,7 +43,8 @@ export async function createProjectWebhook(
     throw new HttpError(404, "Project not found", "NOT_FOUND");
   }
 
-  await assertOrgRole(principal, project.organizationId, "ADMIN");
+  const { organization } = await assertOrgRole(principal, project.organizationId, "ADMIN");
+  assertWebhooksIncluded(organization);
   requireApprovedHttpDestination(input.url, { kind: "webhook", projectId: project.id });
 
   const rawSigningSecret = `whsec_${crypto.randomBytes(24).toString("hex")}`;
@@ -167,12 +174,12 @@ async function loadWebhookForAdmin(principal: AuthenticatedPrincipal, projectId:
   if (!project) {
     throw new HttpError(404, "Project not found", "NOT_FOUND");
   }
-  await assertOrgRole(principal, project.organizationId, "ADMIN");
+  const { organization } = await assertOrgRole(principal, project.organizationId, "ADMIN");
   const webhook = await prisma.projectWebhook.findFirst({ where: { id: webhookId, projectId } });
   if (!webhook) {
     throw new HttpError(404, "Webhook endpoint not found", "NOT_FOUND");
   }
-  return { project, webhook };
+  return { project, organization, webhook };
 }
 
 export async function deleteProjectWebhook(
@@ -202,7 +209,10 @@ export async function updateProjectWebhook(
   webhookId: string,
   input: UpdateProjectWebhookInput
 ) {
-  const { project, webhook } = await loadWebhookForAdmin(principal, projectId, webhookId);
+  const { project, organization, webhook } = await loadWebhookForAdmin(principal, projectId, webhookId);
+  // Pausing stays possible after a downgrade; everything else needs the plan.
+  const onlyPauses = input.isActive === false && input.events === undefined && input.description === undefined;
+  if (!onlyPauses) assertWebhooksIncluded(organization);
   const data = {
     ...(input.description !== undefined && { description: input.description || null }),
     ...(input.events && { events: [...new Set(input.events)] }),
@@ -229,7 +239,8 @@ export async function updateProjectWebhook(
 
 /** Replaces the signing secret. The old one stops verifying at once; the new one is shown once. */
 export async function rotateWebhookSigningSecret(principal: AuthenticatedPrincipal, projectId: string, webhookId: string) {
-  const { project, webhook } = await loadWebhookForAdmin(principal, projectId, webhookId);
+  const { project, organization, webhook } = await loadWebhookForAdmin(principal, projectId, webhookId);
+  assertWebhooksIncluded(organization);
   const rawSigningSecret = `whsec_${crypto.randomBytes(24).toString("hex")}`;
   const orgKek = await getOrgKek(project.organizationId);
   const envelope = encryptSecret(rawSigningSecret, orgKek.hex, orgKek.version, "org");
@@ -266,7 +277,8 @@ const DELIVERY_FIELDS = {
  * answer and returns the delivery. Test deliveries are not retried.
  */
 export async function sendTestWebhook(principal: AuthenticatedPrincipal, projectId: string, webhookId: string) {
-  const { webhook } = await loadWebhookForAdmin(principal, projectId, webhookId);
+  const { organization, webhook } = await loadWebhookForAdmin(principal, projectId, webhookId);
+  assertWebhooksIncluded(organization);
   if (!webhook.isActive) {
     throw new HttpError(409, "This webhook is paused. Resume it to send a test.", "WEBHOOK_PAUSED");
   }
@@ -292,7 +304,8 @@ export async function sendTestWebhook(principal: AuthenticatedPrincipal, project
 
 /** Tries a delivery that used every retry once more, right now. */
 export async function retryWebhookDelivery(principal: AuthenticatedPrincipal, projectId: string, webhookId: string, deliveryId: string) {
-  const { webhook } = await loadWebhookForAdmin(principal, projectId, webhookId);
+  const { organization, webhook } = await loadWebhookForAdmin(principal, projectId, webhookId);
+  assertWebhooksIncluded(organization);
   const delivery = await prisma.webhookDelivery.findFirst({ where: { id: deliveryId, webhookId: webhook.id } });
   if (!delivery) {
     throw new HttpError(404, "Delivery not found", "NOT_FOUND");
@@ -452,6 +465,7 @@ export async function dispatchProjectWebhooks(
       projectId,
       isActive: true,
       events: { has: event },
+      organization: { planTier: { in: WEBHOOK_TIERS } },
     },
   });
 

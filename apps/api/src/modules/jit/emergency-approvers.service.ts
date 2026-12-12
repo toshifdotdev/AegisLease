@@ -4,6 +4,7 @@ import { prisma } from "../../config/prisma";
 import { HttpError } from "../../utils/http-error";
 import { recordAuditEvent } from "../audit/audit.service";
 import { assertOrgRole, type AuthenticatedPrincipal } from "../auth/auth.middleware";
+import { assertPlanFeature } from "../billing/plan-lock";
 
 const eligibleMembers = (organizationId: string) => ({
   organizationId,
@@ -40,12 +41,16 @@ export async function updateEmergencyApprovers(principal: AuthenticatedPrincipal
       SELECT "emergencyApproverIds", "prodRequiresTwoApprovals" FROM "Project" WHERE id = ${projectId} FOR NO KEY UPDATE
     `;
     if (!policy) throw new HttpError(404, "Project not found", "NOT_FOUND");
-    await assertOrgRole(principal, project.organizationId, EDIT_ROLE, tx);
+    const { organization } = await assertOrgRole(principal, project.organizationId, EDIT_ROLE, tx);
     const previous = [...policy.emergencyApproverIds].sort();
     const next = input.approverIds === undefined ? previous : [...input.approverIds].sort();
     const listChanged = previous.length !== next.length || previous.some((id, i) => id !== next[i]);
     const prodRequiresTwoApprovals = input.prodRequiresTwoApprovals ?? policy.prodRequiresTwoApprovals;
     const thresholdChanged = prodRequiresTwoApprovals !== policy.prodRequiresTwoApprovals;
+    // Clearing a policy stays possible on any plan. A saved policy keeps applying after a downgrade.
+    if ((listChanged && next.length > 0) || (thresholdChanged && prodRequiresTwoApprovals)) {
+      assertPlanFeature(organization.planTier, "allowApprovalPolicies", "Approval policies");
+    }
     if (listChanged) {
       const eligible = await tx.orgMember.count({ where: { ...eligibleMembers(project.organizationId), userId: { in: next } } });
       if (eligible !== next.length) {

@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import type { Prisma } from "@prisma/client";
-import type { AuditAction } from "@aegislease/shared";
+import { PLAN_QUOTAS, type AuditAction } from "@aegislease/shared";
 import { prisma } from "../../config/prisma";
 import { redis } from "../../config/redis";
 import { buildPagination } from "../../utils/pagination";
@@ -386,6 +386,12 @@ export async function updateAuditRetentionPolicy(
   input: UpdateAuditRetentionPolicyInput
 ) {
   const { organization } = await assertOrgRole(principal, organizationId, "ADMIN");
+  // A longer period than the plan allows can't be chosen. A period saved on a
+  // higher plan is kept after a downgrade, so nothing is pruned by a plan change.
+  const { maxAuditRetentionDays } = PLAN_QUOTAS[organization.planTier];
+  if (input.auditRetentionDays > maxAuditRetentionDays && input.auditRetentionDays > organization.auditRetentionDays) {
+    throw new HttpError(403, `Your plan keeps audit entries for up to ${maxAuditRetentionDays} days`, "PLAN_QUOTA_EXCEEDED");
+  }
 
   const updated = await prisma.organization.update({
     where: { id: organization.id },
