@@ -135,6 +135,10 @@ const FAQS = [
     a: "Each scoped proxy lease carries a request quota, an optional per-minute rate and an optional spend cap in dollars. Before a call is forwarded, one Redis Lua script checks them all and holds the most the call could cost; afterwards the call pays what the provider's token usage says it cost. Calls running at the same time can't pass the cap together, which stops runaway agent loops. AegisLease reads only the usage numbers, never the prompt or the answer.",
   },
   {
+    q: "Do the limits cover all of our workspaces?",
+    a: "No. Each workspace has its own plan, its own encryption key and its own audit log, and its limits count across all of its projects. Most teams need one workspace with several projects. Each person can own one free workspace; further workspaces need a paid plan.",
+  },
+  {
     q: "What happens if we move to a lower plan?",
     a: "Nothing is deleted. Anything over the new limits keeps working, but you can't add more until you're back under them. Webhooks stop sending and scheduled drills stop running until you upgrade again. Canary keys keep watching, approval policies keep applying until an owner clears them, and your audit history keeps its current retention.",
   },
