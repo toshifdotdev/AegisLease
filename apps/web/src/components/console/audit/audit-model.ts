@@ -38,7 +38,7 @@ export const CATEGORY: Record<AuditAction, AuditCategory> = {
   SCIM_TOKEN_CREATED: "people", SCIM_TOKEN_REVOKED: "people", SCIM_USER_PROVISIONED: "people", SCIM_USER_UPDATED: "people",
   SCIM_USER_DEACTIVATED: "people",
   PROJECT_CREATED: "workspace", PROJECT_RENAMED: "workspace", PROJECT_DELETED: "workspace", BILLING_SUBSCRIPTION_UPDATED: "workspace",
-  ORG_DELETED: "workspace", ORG_UPDATED: "workspace", ORG_LOGO_UPDATED: "workspace", ORG_LOGO_REMOVED: "workspace",
+  ACCOUNT_DELETED: "people", ACCOUNT_DATA_EXPORTED: "people", ORG_DELETED: "workspace", ORG_UPDATED: "workspace", ORG_LOGO_UPDATED: "workspace", ORG_LOGO_REMOVED: "workspace",
   REVOCATION_RECEIPT_ISSUED: "access", LEASE_REVOCATION_STALLED: "access",
   REVOCATION_DRILL_PASSED: "access", REVOCATION_DRILL_FAILED: "access", REVOCATION_DRILL_SETTINGS_UPDATED: "access",
 };

@@ -139,3 +139,55 @@ export async function deleteWorkspace(principal: AuthenticatedPrincipal, organiz
   await removeImage(logoKey);
   return { deleted: true };
 }
+
+export async function exportAccount(principal: AuthenticatedPrincipal) {
+  requireJwtPrincipal(principal);
+  const { userId } = principal;
+  // Explicit projections keep newly introduced credentials out by default.
+  const { memberships, refreshSessions, personalOverrides, ...profile } = await prisma.user.findUniqueOrThrow({
+    where: { id: userId },
+    select: {
+      id: true, email: true, name: true, emailVerified: true, twoFactorEnabled: true, createdAt: true, updatedAt: true,
+      memberships: { select: { organizationId: true, organization: { select: { name: true } }, role: true, createdAt: true } },
+      refreshSessions: { select: { id: true, createdAt: true, expiresAt: true, lastUsedAt: true, revokedAt: true, ipAddress: true, userAgent: true } },
+      personalOverrides: { select: { id: true, environmentId: true, key: true, createdAt: true, updatedAt: true } },
+    },
+  });
+  // Actor is historical text. Never return a previous holder's activity after email reuse.
+  const auditEntries = await prisma.auditLog.findMany({
+    where: { actor: profile.email, createdAt: { gte: profile.createdAt } },
+    orderBy: { sequence: "asc" },
+    select: { id: true, organizationId: true, projectId: true, action: true, actor: true, targetId: true, createdAt: true },
+  });
+  await recordAuditEvent({ actor: profile.email, targetId: userId, action: "ACCOUNT_DATA_EXPORTED" });
+  return { profile, memberships, sessions: refreshSessions, auditEntries, personalOverrides };
+}
+
+export async function deleteAccount(principal: AuthenticatedPrincipal, input: DisableTwoFactorInput) {
+  const { userId } = principal;
+  const avatarKey = await prisma.$transaction(async tx => {
+    const user = await reauthenticate(tx, principal, input);
+    // Lock owned workspaces in stable order, shared with concurrent leaves.
+    const owned = await tx.orgMember.findMany({
+      where: { userId, role: "OWNER" }, orderBy: { organizationId: "asc" },
+      select: { organizationId: true, organization: { select: { name: true } } },
+    });
+    const blockers = [];
+    for (const { organizationId, organization } of owned) {
+      await lockWorkspace(tx, organizationId);
+      if (!await otherOwner(tx, organizationId, userId)) {
+        blockers.push({ kind: "ownership", count: 1, id: organizationId, name: organization.name });
+      }
+    }
+    if (blockers.length) throw new HttpError(409, "Transfer ownership or delete these workspaces first.", "SOLE_OWNER", blockers);
+
+    await tx.refreshSession.updateMany({ where: { userId }, data: { revokedAt: new Date(), revokedReason: "account_deleted" } });
+    const revoked = await revokeCredentials(tx, userId);
+    await recordAuditEvent({ actor: user.email, targetId: userId, action: "ACCOUNT_DELETED", metadata: { revoked } }, tx);
+    // Auth rows, memberships and personal overrides cascade. Audit actors are immutable text.
+    await tx.user.delete({ where: { id: userId } });
+    return user.avatarKey;
+  });
+  await removeImage(avatarKey);
+  return { deleted: true };
+}

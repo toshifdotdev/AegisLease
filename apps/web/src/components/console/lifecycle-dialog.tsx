@@ -70,6 +70,7 @@ export function LifecycleAction({ label, name, description, confirmName = true, 
         {error && <div role="alert" className="space-y-2">
           <p className="text-[var(--al-red)]">{error}</p>
           {blockers.map(b => {
+            if (b.kind === "ownership") return <p key={b.id} className="break-words font-medium">{b.name}</p>;
             const dest = destinations[b.kind];
             return dest && <Link key={b.kind} className="block underline" href={dest[1]} onClick={close}>{dest[0]} ({b.count})</Link>;
           })}

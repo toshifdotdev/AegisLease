@@ -22,6 +22,7 @@ export type ConsoleSection =
   | "team"
   | "security"
   | "billing"
+  | "account"
   | "project"
   | "workspace";
 

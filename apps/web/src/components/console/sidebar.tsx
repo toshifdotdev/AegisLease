@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { motion } from "framer-motion";
 import { Dropdown } from "@heroui/react";
-import { ArrowUpRight, BookOpen, Building2, Check, ChevronsUpDown, LogOut, Plus, ShieldCheck, X } from "lucide-react";
+import { ArrowUpRight, BookOpen, Building2, Check, ChevronsUpDown, CircleUser, LogOut, Plus, ShieldCheck, X } from "lucide-react";
 import type { ConsoleSection } from "@/components/dashboard/types";
 import { OrgAvatar, UserAvatar } from "./avatars";
 import { useConsole } from "./console-context";
@@ -178,7 +178,8 @@ function UserMenu({ collapsed }: { collapsed: boolean }) {
         )}
       </Dropdown.Trigger>
       <Dropdown.Popover placement="top start" className="min-w-60 font-console">
-        <Dropdown.Menu aria-label="Account" onAction={(key) => (key === "signout" ? signOut() : router.push(sectionHref("security")))}>
+        <Dropdown.Menu aria-label="Account" onAction={(key) => (key === "signout" ? signOut() : router.push(sectionHref(key === "account" ? "account" : "security")))}>
+          <Dropdown.Item id="account" textValue="Account settings"><span className="flex items-center gap-2"><CircleUser className="h-3.5 w-3.5" aria-hidden />Account settings</span></Dropdown.Item>
           <Dropdown.Item id="security" textValue="Sign-in and security"><span className="flex items-center gap-2"><ShieldCheck className="h-3.5 w-3.5" aria-hidden />Sign-in & security</span></Dropdown.Item>
           <Dropdown.Item id="signout" textValue="Sign out"><span className="flex items-center gap-2"><LogOut className="h-3.5 w-3.5" aria-hidden />Sign out</span></Dropdown.Item>
         </Dropdown.Menu>

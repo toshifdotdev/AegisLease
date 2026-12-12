@@ -107,9 +107,37 @@ it("protects workspace deletion and records it only on the platform chain", asyn
   await verifyPlatformEntry(organizationId, "ORG_DELETED");
 });
 
-async function verifyPlatformEntry(targetId: string, action: "ORG_DELETED") {
+async function verifyPlatformEntry(targetId: string, action: "ORG_DELETED" | "ACCOUNT_DELETED" | "ACCOUNT_DATA_EXPORTED") {
   const row = await prisma.auditLog.findFirstOrThrow({ where: { targetId, action, organizationId: null } });
   const previous = await prisma.auditLog.findFirst({ where: { organizationId: null, sequence: { lt: row.sequence } }, orderBy: { sequence: "desc" } });
   expect(row.prevHash).toBe(previous?.entryHash ?? GENESIS_AUDIT_HASH);
   expect(row.entryHash).toBe(computeAuditEntryHash({ ...row, canonicalMetadataJson: canonicalJsonStringify(row.metadata), createdAtIso: row.createdAt.toISOString() }));
 }
+
+it("exports only personal metadata and preserves workspace history when deleting a co-owner", async () => {
+  const { auth, userId, organizationId, email } = await register();
+  const coOwner = await register();
+  const { environments } = await prisma.project.create({
+    data: { organizationId, name: "Testing", environments: { create: { name: "dev" } } }, include: { environments: true },
+  });
+  await prisma.personalSecretOverride.create({ data: {
+    environmentId: environments[0]!.id, userId, key: "DB_URL", ciphertext: "hidden", iv: "", authTag: "", encryptedDek: "hidden", dekIv: "", dekAuthTag: "",
+  } });
+  const download = await request(app).get("/api/auth/me/export").set(auth).expect(200);
+  expect(download.headers["content-disposition"]).toContain("attachment");
+  expect(download.body.personalOverrides[0].key).toBe("DB_URL");
+  expect(download.body.auditEntries.some((e: { actor: string }) => e.actor === email)).toBe(true);
+  expect(download.text).not.toMatch(/hidden|passwordHash|twoFactorSecret|twoFactorRecoveryCodes|tokenHash|encryptedDek|ciphertext|orgKekEnvelope/);
+  await verifyPlatformEntry(userId, "ACCOUNT_DATA_EXPORTED");
+  const blocked = await request(app).delete("/api/auth/me").set(auth).send({ password }).expect(409);
+  expect(blocked.body.blockers[0].id).toBe(organizationId);
+  await prisma.orgMember.create({ data: { organizationId, role: "OWNER", userId: coOwner.userId } });
+  await request(app).delete("/api/auth/me").set(auth).send({ code: "123456" }).expect(403);
+  await request(app).delete("/api/auth/me").set(auth).send({ password }).expect(200);
+  await request(app).get("/api/auth/me").set(auth).expect(401);
+  expect(await prisma.refreshSession.count({ where: { userId } })).toBe(0);
+  expect(await prisma.personalSecretOverride.count({ where: { userId } })).toBe(0);
+  const report = await request(app).get(`/api/orgs/${organizationId}/audit/verify`).set(coOwner.auth).expect(200);
+  expect(report.body.valid).toBe(true);
+  await verifyPlatformEntry(userId, "ACCOUNT_DELETED");
+});
