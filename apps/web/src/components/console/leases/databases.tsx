@@ -28,6 +28,7 @@ export function DatabasesTable({ targets, leases, onIssue, historyLoading, histo
   const [rolesFor, setRolesFor] = useState<DatabaseTargetSummary | null>(null);
   const [assignFor, setAssignFor] = useState<DatabaseTargetSummary | null>(null);
   const [drillFor, setDrillFor] = useState<DatabaseTargetSummary | null>(null);
+  const [disconnectFor, setDisconnectFor] = useState<DatabaseTargetSummary | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const now = useServerNow(1000);
 
@@ -37,6 +38,27 @@ export function DatabasesTable({ targets, leases, onIssue, historyLoading, histo
     try {
       await apiFetch(`/api/projects/${activeProject.id}/db-targets/${t.id}/rotate`, { method: "POST" });
       notify("ok", `New admin password set on ${t.name} and checked with a fresh login.`);
+      await reloadProjects();
+    } catch (err) {
+      notify("err", (err as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  // Revokes every lease on the database, checks nothing is left, then removes it.
+  // A retry finishes a disconnect that couldn't confirm its cleanup the first time.
+  const disconnect = async (t: DatabaseTargetSummary) => {
+    if (!activeProject) return;
+    setBusy(t.id);
+    try {
+      const r = await apiFetch<{ status: "DISCONNECTED" | "PENDING"; reason?: string }>(
+        `/api/projects/${activeProject.id}/db-targets/${t.id}/disconnect`, { method: "POST" });
+      if (r.status === "DISCONNECTED") notify("ok", `Disconnected ${t.name}. Its lease and audit history are kept.`);
+      else notify("err", r.reason === "INVENTORY_REQUIRES_REVIEW"
+        ? `${t.name} still has logins or sessions AegisLease can't account for. Check the database, then try again.`
+        : `Couldn't confirm every lease on ${t.name} was removed. AegisLease keeps retrying; try again once the database is reachable.`);
+      setDisconnectFor(null);
       await reloadProjects();
     } catch (err) {
       notify("err", (err as Error).message);
@@ -93,11 +115,12 @@ export function DatabasesTable({ targets, leases, onIssue, historyLoading, histo
                       <Ellipsis className="h-4 w-4" />
                     </Dropdown.Trigger>
                     <Dropdown.Popover placement="bottom end" className="min-w-56 font-console">
-                      <Dropdown.Menu aria-label={`Actions for ${t.name}`} onAction={(key) => (key === "roles" ? setRolesFor(t) : key === "drill" ? setDrillFor(t) : void rotate(t))}>
+                      <Dropdown.Menu aria-label={`Actions for ${t.name}`} onAction={(key) => (key === "roles" ? setRolesFor(t) : key === "drill" ? setDrillFor(t) : key === "disconnect" ? setDisconnectFor(t) : void rotate(t))}>
                         <Dropdown.Item id="roles" textValue="Approved roles">Approved roles…</Dropdown.Item>
                         {t.environmentName && !t.connectorId && <Dropdown.Item id="drill" textValue="Revocation drill">Revocation drill…</Dropdown.Item>}
                         {/* The connector holds this database's admin password, so it's rotated on that host. */}
                         {!t.connectorId && <Dropdown.Item id="rotate" textValue="Rotate admin password" isDisabled={busy === t.id}>{busy === t.id ? "Rotating…" : "Rotate admin password"}</Dropdown.Item>}
+                        <Dropdown.Item id="disconnect" textValue="Disconnect database" className="text-[var(--al-red)]">Disconnect database…</Dropdown.Item>
                       </Dropdown.Menu>
                     </Dropdown.Popover>
                   </Dropdown>
@@ -145,7 +168,10 @@ export function DatabasesTable({ targets, leases, onIssue, historyLoading, histo
               <div className="mt-auto pt-4">
               <div className="flex items-center gap-3 border-t border-console-line bg-black/10 px-4 py-2.5">
                 <span className="flex min-w-0 flex-1 items-center gap-2 text-xs">
-                  {t.disconnectRequestedAt ? <Tag tone="warn" dot>Disconnecting</Tag>
+                  {t.disconnectRequestedAt ? <>
+                    <Tag tone="warn" dot>Disconnecting</Tag>
+                    {canManage && <button type="button" disabled={busy === t.id} onClick={() => void disconnect(t)} className="font-medium text-console-ink-2 hover:text-console-ink hover:underline disabled:opacity-50">{busy === t.id ? "Checking…" : "Finish disconnecting"}</button>}
+                  </>
                     : env ? <><EnvDot env={env} /><span className="text-console-ink-2">{ENV_LABEL[env]}</span><span className="text-console-ink-3">· up to {formatLength(t.maxLeaseTtlSeconds)}</span></>
                       : canManage ? <button type="button" onClick={() => setAssignFor(t)} className="font-medium text-brand-amber hover:underline">Assign an environment</button>
                         : <span className="text-console-ink-3">Not assigned to an environment</span>}
@@ -164,6 +190,13 @@ export function DatabasesTable({ targets, leases, onIssue, historyLoading, histo
       <RolesDialog target={rolesFor} onClose={() => setRolesFor(null)} />
       <AssignDialog target={assignFor} onClose={() => setAssignFor(null)} />
       <DrillDialog target={drillFor} onClose={() => setDrillFor(null)} />
+      <FormModal open={!!disconnectFor} onClose={() => { if (!busy) setDisconnectFor(null); }} onSubmit={() => { if (disconnectFor) void disconnect(disconnectFor); }}
+        busy={!!disconnectFor && busy === disconnectFor.id} busyLabel="Disconnecting…" danger
+        title={`Disconnect ${disconnectFor?.name ?? "this database"}?`} submitLabel="Disconnect"
+        description={(() => {
+          const live = disconnectFor ? leases.filter((l) => l.databaseTargetId === disconnectFor.id && isLive(l)).length : 0;
+          return `${live ? `Its ${live} live ${live === 1 ? "lease ends" : "leases end"} now, and open sessions are closed. ` : ""}AegisLease removes every login it created there, checks nothing is left, then forgets the database. Lease and audit history are kept, and it no longer counts toward your plan.`;
+        })()} />
     </>
   );
 }

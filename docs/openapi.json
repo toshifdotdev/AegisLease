@@ -1021,6 +1021,53 @@
             "$ref": "#/components/responses/NotFound"
           }
         }
+      },
+      "get": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "List workspace members",
+        "description": "READER. Each member's role, name, email and when they joined.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgId"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Members and pagination",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
       }
     },
     "/api/orgs/{orgId}/members/{userId}": {
@@ -1480,6 +1527,36 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "List live CLI tokens in a workspace",
+        "description": "READER sees their own tokens; admins and owners see every member's. Metadata only (name, prefix, owner, created, last used, expiry). The token value is shown once, at creation.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Tokens",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
           }
         }
       }
@@ -7797,6 +7874,271 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/projects/{projectId}/agents": {
+      "post": {
+        "tags": [
+          "Proxy"
+        ],
+        "summary": "Register an AI agent identity",
+        "description": "ADMIN. Names are unique per project. Proxy tokens can be issued to a registered agent, and revoking the agent revokes its live tokens.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "name"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Agent identity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "ADMIN required"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "An agent with this name exists in the project"
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Proxy"
+        ],
+        "summary": "List a project's live agent identities",
+        "description": "READER. Revoked agents are not listed.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Agents and pagination",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/projects/{projectId}/agents/{agentId}": {
+      "delete": {
+        "tags": [
+          "Proxy"
+        ],
+        "summary": "Revoke an agent identity and its live proxy tokens",
+        "description": "ADMIN. Returns the number of proxy leases revoked with it.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          },
+          {
+            "name": "agentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Revoked, with revokedLeases",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "ADMIN required"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/projects/{projectId}/db-targets/{targetId}/rotate": {
+      "post": {
+        "tags": [
+          "Leases"
+        ],
+        "summary": "Rotate a database's admin password",
+        "description": "ADMIN. Sets a new password, proves it with a fresh connection, then stores it; on any failure the old password is restored. Not available for databases behind a connector (409 CONNECTOR_TARGET): rotate those on the connector's host.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          },
+          {
+            "name": "targetId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Rotated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "NOT_ROTATABLE"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "ADMIN required, or service token"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "CONNECTOR_TARGET"
+          }
+        }
+      }
+    },
+    "/api/auth/oidc/authorize": {
+      "get": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Start OIDC single sign-on",
+        "description": "Redirects to the deployment's OIDC provider with state and PKCE, or returns the URL with `?format=json`. Available when the operator configures OIDC.",
+        "responses": {
+          "200": {
+            "description": "The authorize URL (format=json)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "302": {
+            "description": "Redirect to the provider"
+          },
+          "503": {
+            "description": "OIDC is not configured"
+          }
+        }
+      }
+    },
+    "/api/auth/oidc/callback": {
+      "get": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Finish OIDC single sign-on",
+        "description": "The provider's redirect target. Checks the single-use state and PKCE verifier, requires a verified email, then signs the person in.",
+        "responses": {
+          "302": {
+            "description": "Back to the console, signed in"
+          },
+          "400": {
+            "description": "Invalid or reused state"
+          },
+          "403": {
+            "description": "OIDC_EMAIL_NOT_VERIFIED"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Finish OIDC single sign-on",
+        "description": "The provider's redirect target. Checks the single-use state and PKCE verifier, requires a verified email, then signs the person in.",
+        "responses": {
+          "302": {
+            "description": "Back to the console, signed in"
+          },
+          "400": {
+            "description": "Invalid or reused state"
+          },
+          "403": {
+            "description": "OIDC_EMAIL_NOT_VERIFIED"
           }
         }
       }
