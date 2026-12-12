@@ -1,6 +1,6 @@
 {
   "/_global-error": 504709,
-  "/_not-found": 504709,
+  "/_not-found": 557632,
   "/burn/[token]": 734797,
   "/burn": 745468,
   "/dashboard/access-requests": 1296975,
@@ -8,7 +8,7 @@
   "/dashboard/ai-proxy": 1393557,
   "/dashboard/audit": 1312573,
   "/dashboard/billing": 1291154,
-  "/dashboard/canaries": 1301195,
+  "/dashboard/canaries": 1431642,
   "/dashboard/drift": 1298076,
   "/dashboard/leases": 1347035,
   "/dashboard": 1349961,
