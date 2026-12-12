@@ -10,6 +10,8 @@ const key = "orders.example.test:5544";
 const approve = (ip: string) => { env.AEGIS_PG_TARGET_ROUTES = JSON.stringify({ [key]: ip }); };
 
 beforeEach(() => {
+  // Operator routes only; public mode is covered in public-egress.test.ts.
+  vi.stubEnv("AEGIS_EGRESS_MODE", "allowlist");
   vi.stubEnv("AEGIS_TEST_SANDBOX_TARGET", "");
   env.DATABASE_URL = "postgresql://10.11.0.2/vault";
   env.REDIS_URL = "redis://10.11.0.3";

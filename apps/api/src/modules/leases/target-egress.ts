@@ -3,6 +3,7 @@ import { BlockList, isIP } from "node:net";
 import { Client, type ClientConfig } from "pg";
 import { env } from "../../config/env";
 import { HttpError } from "../../utils/http-error";
+import { egressMode, resolvePublicAddress } from "../../utils/public-address";
 
 const denied = () => new HttpError(400, "PostgreSQL target destination is not approved", "DB_TARGET_DENIED");
 const hostname = (url: URL) => url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
@@ -16,7 +17,10 @@ ipv6Targets.addSubnet("fc00::", 7, "ipv6");
 blocked.addSubnet("2002::", 16, "ipv6");
 blocked.addSubnet("2001::", 32, "ipv6");
 
-/** Only deployment-owned hostnames are resolved. Customer hostnames are routing keys. */
+/**
+ * Operator routes pin a customer host to an address. Without one, `public` egress mode resolves the
+ * host on every connection and accepts it only if every address is public (`allowlist` refuses it).
+ */
 export async function targetClientConfig(raw: string, sandbox = false): Promise<ClientConfig> {
   let url: URL;
   try { url = new URL(raw); } catch { throw denied(); }
@@ -36,7 +40,15 @@ export async function targetClientConfig(raw: string, sandbox = false): Promise<
   } else {
     let routes: Record<string, unknown>;
     try { routes = JSON.parse(env.AEGIS_PG_TARGET_ROUTES); } catch { throw denied(); }
-    const pin = routes && Object.hasOwn(routes, endpoint(url)) ? routes[endpoint(url)] : undefined;
+    let pin = routes && Object.hasOwn(routes, endpoint(url)) ? routes[endpoint(url)] : undefined;
+    if (pin === undefined && egressMode() === "public") {
+      // Self-serve: a customer database reachable on the public internet (Neon, Supabase, a public RDS
+      // endpoint). Resolved on every connection and pinned. Private networks use a connector, or an
+      // operator route in self-hosted deployments.
+      const resolved = await resolvePublicAddress(host);
+      if (!resolved) throw new HttpError(400, "PostgreSQL target destination is not approved: its host must resolve only to public internet addresses. Use a connector for a database in a private network.", "DB_TARGET_DENIED");
+      pin = resolved.address;
+    }
     if (typeof pin !== "string" || !isIP(pin)) throw denied();
     if (isIP(host) && pin !== host) throw denied();
     const family = isIP(pin) === 6 ? "ipv6" : "ipv4";

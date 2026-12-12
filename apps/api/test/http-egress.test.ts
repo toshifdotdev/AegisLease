@@ -1,7 +1,7 @@
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { text } from "node:stream/consumers";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { requireApprovedHttpDestination, requestApprovedHttpDestination } from "../src/utils/http-egress";
 import { approveFixtureHttpDestination } from "./fixtures/http-egress";
 
@@ -10,26 +10,28 @@ const dev = { projectId, kind: "proxy", environment: "dev" } as const;
 const webhook = { projectId, kind: "webhook" } as const;
 const syntheticOrigin = "http://service.example.test:1234";
 
+// Operator pins only; public mode has its own tests in public-egress.test.ts.
+beforeEach(() => vi.stubEnv("AEGIS_EGRESS_MODE", "allowlist"));
 afterEach(() => vi.unstubAllEnvs());
 
-it("requires an exact approval for the project, environment, feature and origin", () => {
+it("requires an exact approval for the project, environment, feature and origin", async () => {
   vi.stubEnv("AEGIS_HTTP_EGRESS_ROUTES", "{}");
-  expect(() => requireApprovedHttpDestination(syntheticOrigin, dev)).toThrow(/not approved/);
+  await expect(requireApprovedHttpDestination(syntheticOrigin, dev)).rejects.toThrow(/not approved/);
   approveFixtureHttpDestination(projectId, syntheticOrigin, dev);
-  expect(() => requireApprovedHttpDestination(`${syntheticOrigin}/v1`, dev)).not.toThrow();
-  expect(() => requireApprovedHttpDestination(syntheticOrigin, { ...dev, projectId: "synthetic-project-b" })).toThrow(/not approved/);
-  expect(() => requireApprovedHttpDestination(syntheticOrigin, { ...dev, environment: "prod" })).toThrow(/not approved/);
-  expect(() => requireApprovedHttpDestination(syntheticOrigin, webhook)).toThrow(/not approved/);
-  expect(() => requireApprovedHttpDestination("http://service.example.test:1235", dev)).toThrow(/not approved/);
+  await expect(requireApprovedHttpDestination(`${syntheticOrigin}/v1`, dev)).resolves.toBeUndefined();
+  await expect(requireApprovedHttpDestination(syntheticOrigin, { ...dev, projectId: "synthetic-project-b" })).rejects.toThrow(/not approved/);
+  await expect(requireApprovedHttpDestination(syntheticOrigin, { ...dev, environment: "prod" })).rejects.toThrow(/not approved/);
+  await expect(requireApprovedHttpDestination(syntheticOrigin, webhook)).rejects.toThrow(/not approved/);
+  await expect(requireApprovedHttpDestination("http://service.example.test:1235", dev)).rejects.toThrow(/not approved/);
   vi.stubEnv("NODE_ENV", "production");
-  expect(() => requireApprovedHttpDestination(syntheticOrigin, dev)).toThrow(/not approved/);
+  await expect(requireApprovedHttpDestination(syntheticOrigin, dev)).rejects.toThrow(/not approved/);
 });
 
 it.each(["127.0.0.1", "10.20.30.40", "169.254.1.1", "::1", "::ffff:127.0.0.1", "fe80::1", "fc00::1"])(
-  "denies a protected HTTPS destination address even when configured (%s)", (address) => {
+  "denies a protected HTTPS destination address even when configured (%s)", async (address) => {
     const url = "https://receiver.example.test";
     vi.stubEnv("AEGIS_HTTP_EGRESS_ROUTES", JSON.stringify({ [projectId]: { webhook: { [url]: address } } }));
-    expect(() => requireApprovedHttpDestination(url, webhook)).toThrow(/not approved/);
+    await expect(requireApprovedHttpDestination(url, webhook)).rejects.toThrow(/not approved/);
   },
 );
 

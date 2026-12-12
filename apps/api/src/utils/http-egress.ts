@@ -1,26 +1,14 @@
 import { request as httpRequest, type IncomingMessage } from "node:http";
 import { request as httpsRequest } from "node:https";
-import { BlockList, isIP } from "node:net";
+import { isIP } from "node:net";
 import type { EnvironmentName } from "@aegislease/shared";
 import { HttpError } from "./http-error";
+import { egressMode, isPublicAddress, resolvePublicAddress } from "./public-address";
 
 type DestinationScope = { projectId: string } & (
   | { kind: "proxy"; environment: EnvironmentName }
   | { kind: "webhook" }
 );
-
-const blocked = new BlockList();
-for (const [address, bits] of [
-  ["0.0.0.0", 8], ["10.0.0.0", 8], ["100.64.0.0", 10], ["127.0.0.0", 8],
-  ["169.254.0.0", 16], ["172.16.0.0", 12], ["192.0.0.0", 24], ["192.0.2.0", 24],
-  ["192.88.99.0", 24], ["192.168.0.0", 16], ["198.18.0.0", 15], ["198.51.100.0", 24],
-  ["203.0.113.0", 24], ["224.0.0.0", 4], ["240.0.0.0", 4],
-] as const) blocked.addSubnet(address, bits, "ipv4");
-for (const [address, bits] of [
-  ["2001::", 23], ["2001:db8::", 32], ["2002::", 16], ["3fff::", 20],
-] as const) blocked.addSubnet(address, bits, "ipv6");
-const globalIpv6 = new BlockList();
-globalIpv6.addSubnet("2000::", 3, "ipv6");
 
 function approvedValue(rules: unknown, key: string): unknown {
   if (rules && typeof rules === "object" && Object.hasOwn(rules, key)) {
@@ -28,45 +16,52 @@ function approvedValue(rules: unknown, key: string): unknown {
   }
 }
 
-function denied() {
-  return new HttpError(400, "Outbound HTTP destination is not approved", "HTTP_DESTINATION_DENIED");
+function denied(hint = "Outbound HTTP destination is not approved") {
+  return new HttpError(400, hint, "HTTP_DESTINATION_DENIED");
 }
 
-function resolveDestination(value: string | URL, scope: DestinationScope) {
-  let url: URL;
+/** The operator's pinned address for this project, feature and origin, if any. */
+function operatorPin(url: URL, scope: DestinationScope): unknown {
   let policy: unknown;
-  try {
-    url = new URL(value);
-    policy = JSON.parse(process.env.AEGIS_HTTP_EGRESS_ROUTES || "{}");
-  } catch {
-    throw denied();
-  }
-  if (url.username || url.password || url.hash || url.port === "0") throw denied();
-
+  try { policy = JSON.parse(process.env.AEGIS_HTTP_EGRESS_ROUTES || "{}"); } catch { throw denied(); }
   const project = approvedValue(policy, scope.projectId);
   const routes = scope.kind === "proxy"
     ? approvedValue(approvedValue(project, "proxy"), scope.environment)
     : approvedValue(project, "webhook");
-  const address = approvedValue(routes, url.origin);
-  if (typeof address !== "string") throw denied();
-
-  // Opt-in loopback fixtures use the same exact-origin policy as real routes.
-  if (process.env.NODE_ENV === "test" && url.protocol === "http:" && address === "127.0.0.1" &&
-      (url.hostname === "127.0.0.1" || url.hostname.endsWith(".example.test"))) {
-    return { url, address, family: 4 };
-  }
-
-  const family = isIP(address);
-  if (url.protocol !== "https:" || isIP(url.hostname.replace(/^\[|\]$/g, "")) || address.includes("%") ||
-      !family || blocked.check(address, family === 4 ? "ipv4" : "ipv6") ||
-      (family === 6 && !globalIpv6.check(address, "ipv6"))) {
-    throw denied();
-  }
-  return { url, address, family };
+  return approvedValue(routes, url.origin);
 }
 
-export function requireApprovedHttpDestination(value: string | URL, scope: DestinationScope): void {
-  resolveDestination(value, scope);
+async function resolveDestination(value: string | URL, scope: DestinationScope) {
+  let url: URL;
+  try { url = new URL(value); } catch { throw denied(); }
+  if (url.username || url.password || url.hash || url.port === "0") throw denied();
+
+  const pin = operatorPin(url, scope);
+  if (pin !== undefined) {
+    if (typeof pin !== "string") throw denied();
+    // Opt-in loopback fixtures use the same exact-origin policy as real routes.
+    if (process.env.NODE_ENV === "test" && url.protocol === "http:" && pin === "127.0.0.1" &&
+        (url.hostname === "127.0.0.1" || url.hostname.endsWith(".example.test"))) {
+      return { url, address: pin, family: 4 as const };
+    }
+    if (url.protocol !== "https:" || isIP(url.hostname.replace(/^\[|\]$/g, "")) || !isPublicAddress(pin)) throw denied();
+    return { url, address: pin, family: isIP(pin) as 4 | 6 };
+  }
+
+  if (egressMode() === "allowlist") throw denied();
+  // Self-serve destinations: HTTPS to a name, resolved now and only to public addresses.
+  // Pinning the socket to this answer means a later DNS change can't reach an internal service.
+  if (url.protocol !== "https:" || isIP(url.hostname.replace(/^\[|\]$/g, ""))) {
+    throw denied("Outbound HTTP destination is not approved: use an https:// address with a hostname");
+  }
+  const resolved = await resolvePublicAddress(url.hostname);
+  if (!resolved) throw denied("Outbound HTTP destination is not approved: its hostname must resolve only to public internet addresses");
+  return { url, ...resolved };
+}
+
+/** Checks a destination before it's saved. Every request checks it again. */
+export async function requireApprovedHttpDestination(value: string | URL, scope: DestinationScope): Promise<void> {
+  await resolveDestination(value, scope);
 }
 
 export async function requestApprovedHttpDestination(
@@ -74,7 +69,7 @@ export async function requestApprovedHttpDestination(
   scope: DestinationScope,
   options: { method: string; headers: Record<string, string>; body?: Buffer | string; signal?: AbortSignal },
 ): Promise<IncomingMessage> {
-  const { url, address, family } = resolveDestination(value, scope);
+  const { url, address, family } = await resolveDestination(value, scope);
   const request = url.protocol === "https:" ? httpsRequest : httpRequest;
   return new Promise((resolve, reject) => {
     const outbound = request(url, {

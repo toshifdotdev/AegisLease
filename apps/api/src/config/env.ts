@@ -7,6 +7,8 @@ dotenv.config();
 
 const EnvSchema = z.object({
   AEGIS_PG_TARGET_ROUTES: z.string().default("{}"),
+  // Read through egressMode() in utils/public-address.ts; declared here so a typo fails at boot.
+  AEGIS_EGRESS_MODE: z.enum(["public", "allowlist"]).default("public"),
   DATABASE_URL: z
     .string()
     .default(

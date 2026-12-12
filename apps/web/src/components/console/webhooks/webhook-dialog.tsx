@@ -38,7 +38,7 @@ const valid = fresh && v1?.length === expected.length &&
 
 const errorText = (err: unknown) =>
   err instanceof ApiError && err.code === "HTTP_DESTINATION_DENIED"
-    ? "This address isn't approved for webhooks. Whoever runs your AegisLease server has to allow it first (AEGIS_HTTP_EGRESS_ROUTES), and it must be HTTPS on a public address."
+    ? "AegisLease can't send to this address. Use an https:// address whose name points to the public internet; private, internal and IP-only addresses are refused."
     : (err as Error).message;
 
 /** Adds a webhook, or edits one when `editing` is set. */
