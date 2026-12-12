@@ -100,7 +100,7 @@ export function WebhooksPage() {
                     <WebhookRow webhook={w} now={now} canManage={canManage} expanded={expanded === w.id}
                       onToggle={() => setExpanded((e) => (e === w.id ? null : w.id))}
                       onAction={(kind) => setDialog({ kind, webhook: w })} />
-                    {expanded === w.id && <DeliveriesRow webhook={w} now={now} canManage={canManage} />}
+                    {canManage && expanded === w.id && <DeliveriesRow webhook={w} now={now} canManage={canManage} />}
                   </Fragment>
                 ))}
               </tbody>
@@ -176,12 +176,15 @@ function WebhookRow({ webhook: w, now, canManage, expanded, onToggle, onAction }
       <td className={`${td} hidden sm:table-cell`}><LastDelivery webhook={w} now={now} failing={failing} /></td>
       <td className={`${td} whitespace-nowrap text-right`}>
         <span className="inline-flex items-center gap-1">
-          <button type="button" aria-expanded={expanded} onClick={onToggle}
-            className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs text-console-ink-3 hover:bg-white/5 hover:text-console-ink">
-            <span className="hidden sm:inline">Deliveries</span><span className="sr-only sm:hidden">Deliveries</span>
-            <ChevronDown className={`h-3.5 w-3.5 transition-transform ${expanded ? "rotate-180" : ""}`} aria-hidden />
-            <span className="sr-only"> to {host}</span>
-          </button>
+          {/* Delivery bodies carry event details, so only admins can open them. */}
+          {canManage && (
+            <button type="button" aria-expanded={expanded} onClick={onToggle}
+              className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs text-console-ink-3 hover:bg-white/5 hover:text-console-ink">
+              <span className="hidden sm:inline">Deliveries</span><span className="sr-only sm:hidden">Deliveries</span>
+              <ChevronDown className={`h-3.5 w-3.5 transition-transform ${expanded ? "rotate-180" : ""}`} aria-hidden />
+              <span className="sr-only"> to {host}</span>
+            </button>
+          )}
           {canManage && w.isActive && (
             <Button size="sm" variant="secondary" className="hidden h-7 text-xs sm:inline-flex" isDisabled={busy !== null} onPress={() => void test()} aria-label={`Send a test to ${host}`}>
               {busy === "test" ? <RotateCw className="h-3 w-3 animate-spin" aria-hidden /> : <Send className="h-3 w-3" aria-hidden />}Send test

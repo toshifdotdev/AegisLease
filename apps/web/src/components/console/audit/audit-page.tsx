@@ -52,7 +52,7 @@ function useAuditStream(orgId: string | undefined, onEntry: (e: AuditEntry) => v
 }
 
 export function AuditPage() {
-  const { activeOrg, activeProject, projects, canManage, notify } = useConsole();
+  const { activeOrg, activeProject, projects, notify } = useConsole();
   const queryClient = useQueryClient();
   const now = useServerNow(30_000);
   const [scope, setScope] = useState<Scope>("workspace");
@@ -223,7 +223,8 @@ export function AuditPage() {
         <span className="basis-full">Each entry includes the hash of the one before it, so changing or deleting any entry breaks every hash after it. “Verify the chain” checks all of them.</span>
       </div>
 
-      <RetentionSettings orgId={activeOrg.id} canManage={canManage} retentionDays={first?.retentionDays ?? null}
+      {/* Shortening retention deletes history, so it's an owner's decision. */}
+      <RetentionSettings orgId={activeOrg.id} canManage={activeOrg.role === "OWNER"} retentionDays={first?.retentionDays ?? null}
         prunedThroughSequence={first?.prunedThroughSequence ?? null} prunedAt={first?.prunedAt ?? null} now={now}
         onSaved={() => void queryClient.invalidateQueries({ queryKey: ["audit"] })} />
     </>
@@ -362,7 +363,7 @@ function RetentionSettings({ orgId, canManage, retentionDays, prunedThroughSeque
           <p className="mt-0.5 text-xs text-console-ink-3">
             Older entries are removed once an hour, oldest first, and the removal is itself logged. The chain still verifies from the last removed entry.
             {prunedThroughSequence ? ` Entries up to #${prunedThroughSequence} were removed${prunedAt ? ` ${timeAgo(prunedAt, now)}` : ""}.` : ""}
-            {!canManage && " Admins can change this."}
+            {!canManage && " Owners can change this."}
             {canManage && planMax < 3650 && <> Your plan keeps entries for up to {daysLabel(planMax)}. <Link href={`${sectionHref("billing")}?upgrade=${planMax < 1095 ? "SHIELD" : "CITADEL"}`} className="text-console-ink-2 underline hover:text-console-ink">Compare plans</Link></>}
           </p>
         </div>

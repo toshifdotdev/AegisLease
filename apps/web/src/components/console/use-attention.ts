@@ -7,7 +7,7 @@ import { syncServerClock, useServerNow } from "@/lib/server-clock";
 import type { AccessApprovalProgress, ConsoleSection, LeaseRecord } from "@/components/dashboard/types";
 import { approvalProgressLabel } from "./access/approval-progress";
 import { useConsole } from "./console-context";
-import { formatDuration, secondsLeft } from "./leases/lease-model";
+import { canExtendLease, formatDuration, secondsLeft } from "./leases/lease-model";
 import { sectionHref } from "./sections";
 
 const REFRESH_MS = 30_000;
@@ -161,7 +161,7 @@ export function useAttention() {
       title: proxy ? "Your proxy token expires soon" : "Your lease expires soon",
       detail: `${target} · ${lease.environment.name} · ${formatDuration(left)} left`,
       section: proxy ? "proxy" : "leases",
-      ...(lease.type === "POSTGRES_DYNAMIC" && (canManage || lease.createdByUserId === profile.id) && { expiringLease: lease }),
+      ...(lease.type === "POSTGRES_DYNAMIC" && (canManage || lease.createdByUserId === profile.id) && canExtendLease(lease, canManage) && { expiringLease: lease }),
     }];
   });
   const items = [...fromServer.filter((i) => i.severity !== "info"), ...expiring, ...fromServer.filter((i) => i.severity === "info")];
