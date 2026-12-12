@@ -229,7 +229,7 @@ export function Navbar() {
           {/* Center: Clean Airy Horizon Links (Zero Outer Pill Box!) */}
           <nav
             aria-label="Main navigation"
-            className="hidden h-full items-center gap-1 sm:flex md:gap-2"
+            className="hidden h-full items-center gap-1 lg:flex lg:gap-2"
           >
             {/* Platform Mega-Popover Trigger */}
             <div
@@ -399,7 +399,7 @@ export function Navbar() {
               aria-label="Toggle navigation menu"
                 aria-expanded={menuOpen}
               onClick={() => setMenuOpen((v) => !v)}
-              className="rounded-lg border border-white/12 bg-white/3 p-1.5 text-neutral-300 transition hover:border-white/25 hover:text-white sm:hidden"
+              className="rounded-lg border border-white/12 bg-white/3 p-1.5 text-neutral-300 transition hover:border-white/25 hover:text-white lg:hidden"
             >
               {menuOpen ? (
                 <X className="h-4 w-4" />
@@ -423,7 +423,7 @@ export function Navbar() {
           )}
         </div>
 
-        {/* Mobile Drawer (< 640px) */}
+        {/* Menu drawer below 1024px, where the full navigation would not fit */}
         <AnimatePresence initial={false}>
           {menuOpen && (
             <motion.div
@@ -431,7 +431,7 @@ export function Navbar() {
               animate={{ height: "auto", opacity: 1 }}
               exit={{ height: 0, opacity: 0 }}
               transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-              className="overflow-hidden border-b border-white/8 bg-[#060609] sm:hidden"
+              className="overflow-hidden border-b border-white/8 bg-[#060609] lg:hidden"
             >
               <nav className="flex flex-col gap-1 px-4 py-3 text-xs">
                 <Link
