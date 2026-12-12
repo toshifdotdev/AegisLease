@@ -56,6 +56,9 @@ export function buildLeasedPostgresUrl(baseUrl: string, roleName: string, passwo
 
 async function withClient<T>(connect: ClientSource, fn: (client: Client) => Promise<T>, lock = false): Promise<T> {
   const client = await connect();
+  // A dropped connection (failover, a DBA ending the session) already fails the query
+  // in flight. pg also emits it as an 'error' event, which would crash the process unheard.
+  client.on("error", () => undefined);
   await client.connect();
   try {
     if (lock) await client.query("SELECT pg_advisory_lock($1);", [DDL_ADVISORY_LOCK_KEY]);

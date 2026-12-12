@@ -111,6 +111,7 @@ async function bootstrapSandboxResources() {
     connectionString: env.SANDBOX_TARGET_DATABASE_URL,
     connectionTimeoutMillis: 5000,
   });
+  adminClient.on("error", () => undefined);
   await adminClient.connect();
   try {
     await adminClient.query(`
