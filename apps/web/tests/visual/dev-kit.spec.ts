@@ -10,7 +10,7 @@ test("dev kit · HeroUI renders and is interactive", async ({ page }) => {
 
   // HeroUI's styles are applied (primary button uses the mapped accent).
   const primary = page.getByRole("button", { name: "Request access" });
-  await expect(primary).toHaveCSS("background-color", "rgb(31, 122, 224)");
+  await expect(primary).toHaveCSS("background-color", "rgb(25, 105, 195)");
 
   // React Aria behaviour works: switch toggles, tooltip opens on focus.
   const sw = page.getByRole("switch", { name: "Auto-revoke on canary trip" });
