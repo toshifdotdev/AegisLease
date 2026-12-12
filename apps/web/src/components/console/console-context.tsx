@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@heroui/react";
@@ -70,7 +70,26 @@ export function ConsoleProvider({ children, fallback }: { children: React.ReactN
   const [orgId, setOrgIdState] = useState("");
   const [projectId, setProjectIdState] = useState("");
   const [env, setEnvState] = useState<EnvironmentName>("dev");
-  const [overlay, setOverlay] = useState<Overlay>(null);
+  const [overlay, setOverlayState] = useState<Overlay>(null);
+  // The command palette has no built-in trigger. It can open from Search
+  // or a keyboard shortcut anywhere in the console.
+  const paletteTrigger = useRef<HTMLElement | null>(null);
+  const setOverlay = useCallback((next: Overlay) => {
+    if (next === "palette") {
+      paletteTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    }
+    setOverlayState(next);
+  }, []);
+  useEffect(() => {
+    if (overlay === "palette" || !paletteTrigger.current) return;
+    const trigger = paletteTrigger.current;
+    paletteTrigger.current = null;
+    if (overlay !== null) return;
+    const frame = requestAnimationFrame(() => {
+      if (trigger.isConnected && document.activeElement === document.body) trigger.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [overlay]);
   const [requestDraft, setRequestDraft] = useState<AccessDraft>({});
   const [hasSession, setHasSession] = useState<boolean | null>(null);
 

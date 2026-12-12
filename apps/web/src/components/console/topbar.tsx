@@ -47,11 +47,11 @@ export function Topbar({ onOpenMobileNav, onToggleSidebar, collapsed }: { onOpen
 
         <div className="flex-1" />
 
-        <button type="button" onClick={() => setOverlay("palette")} aria-label="Search"
+        <button type="button" onClick={() => setOverlay("palette")} aria-keyshortcuts="Control+k Meta+k"
           className="group flex h-8 items-center gap-2 rounded-lg border border-console-line bg-white/[0.025] px-2.5 text-console-ink-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.03)] transition-colors hover:border-console-line-strong hover:bg-white/[0.04] hover:text-console-ink-2 md:w-64">
           <Search className="h-3.5 w-3.5" aria-hidden />
-          <span className="hidden md:inline">Search or jump to…</span>
-          <kbd className="ml-auto hidden rounded-[5px] border border-console-line-strong bg-black/20 px-1.5 font-console text-[11px] leading-[18px] text-console-ink-3 md:inline">⌘K</kbd>
+          <span className="sr-only md:not-sr-only">Search or jump to…</span>
+          <kbd aria-hidden className="ml-auto hidden rounded-[5px] border border-console-line-strong bg-black/20 px-1.5 font-console text-[11px] leading-[18px] text-console-ink-3 md:inline">⌘K</kbd>
         </button>
 
         <button type="button" onClick={() => setOverlay("inbox")} aria-label={`Inbox, ${items.length} item${items.length === 1 ? "" : "s"}`}
@@ -105,7 +105,8 @@ function ProjectSwitcher() {
   }
   return (
     <Dropdown>
-      <Dropdown.Trigger aria-label="Switch project" className="group flex h-8 min-w-0 items-center gap-2 rounded-lg px-1.5 outline-none transition-colors hover:bg-white/[0.04] data-[focus-visible=true]:ring-2 data-[focus-visible=true]:ring-[var(--al-accent)]">
+      <Dropdown.Trigger className="group flex h-8 min-w-0 items-center gap-2 rounded-lg px-1.5 outline-none transition-colors hover:bg-white/[0.04] data-[focus-visible=true]:ring-2 data-[focus-visible=true]:ring-[var(--al-accent)]">
+        <span className="sr-only">Switch project</span>
         <ProjectTile name={activeProject?.name ?? "?"} />
         <span className="truncate font-medium text-console-ink">{activeProject?.name}</span>
         <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-console-ink-3 transition-colors group-hover:text-console-ink-2" aria-hidden />

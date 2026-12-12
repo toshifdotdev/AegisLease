@@ -165,9 +165,9 @@
   }
   .button--ghost:hover { color: var(--al-ink); }
   .button--danger {
-    --button-bg: #c8373f;
-    --button-bg-hover: #d5444c;
-    --button-bg-pressed: #d5444c;
+    --button-bg: var(--al-danger-fill);
+    --button-bg-hover: var(--al-danger-fill-hover);
+    --button-bg-pressed: var(--al-danger-fill-hover);
     --button-fg: #fff;
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 1px 2px rgba(0, 0, 0, 0.45);
   }
@@ -222,4 +222,11 @@ body.console-resizing { cursor: col-resize; user-select: none; }
   .console-fade-in, .console-pop-in, .console-page-in, .console-badge-in, .console-rise-in, .console-grow-x { animation: none; }
   .console-root .animate-pulse { animation: none; background-image: none; }
   .console-root[data-animate], .console-root[data-animate] .console-sidebar { transition: none; }
+}
+
+/* Include portalled controls and custom triggers that reset outline utilities. */
+:is(a, button, input, textarea, select, summary, [tabindex]):focus-visible,
+[data-focus-visible="true"] {
+  outline: 2px solid var(--al-accent);
+  outline-offset: -2px;
 }

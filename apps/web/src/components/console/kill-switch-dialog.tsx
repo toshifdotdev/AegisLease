@@ -67,7 +67,7 @@ export function KillSwitchDialog() {
 
   return (
     <AlertDialog isOpen={open} onOpenChange={(o) => (o ? setOverlay("kill") : close())}>
-      <AlertDialog.Backdrop variant="blur">
+      <AlertDialog.Backdrop variant="blur" isKeyboardDismissDisabled={false}>
         <AlertDialog.Container size="md">
           <AlertDialog.Dialog aria-label="Run kill switch" className="font-console">
             <AlertDialog.Header className="flex flex-col items-start gap-3">
