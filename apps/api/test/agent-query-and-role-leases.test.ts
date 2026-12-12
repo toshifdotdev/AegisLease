@@ -118,6 +118,13 @@ describe("Agent-safe queries, kept objects on revoke, and existing-role leases",
     expect(open).toBe(0);
   });
 
+  it("stops reading a result too large to hold, and still ends the lease", async () => {
+    const res = await query({ sql: "SELECT repeat('x', 12000000) AS big" }).expect(422);
+    expect(res.body.message).toContain("RESULT_TOO_LARGE");
+    const open = await prisma.lease.count({ where: { projectId, status: { in: ["ACTIVE", "PROVISIONING", "REVOKING"] } } });
+    expect(open).toBe(0);
+  });
+
   it("keeps objects a lease created instead of dropping them on revoke", async () => {
     const issued = await request(app).post("/api/leases").set("Authorization", `Bearer ${ownerToken}`)
       .send({ projectId, environment: "dev", scope: "READ_WRITE", ttlSeconds: 120 }).expect(201);

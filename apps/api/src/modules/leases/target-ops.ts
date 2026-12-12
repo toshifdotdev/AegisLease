@@ -1,6 +1,6 @@
 import type { DatabaseTarget } from "@prisma/client";
 import {
-  buildLeasedPostgresUrl, runReadOnlyCursor, type InventoryRole, type LeaseScope, type RevokeRoleOutcome,
+  buildLeasedPostgresUrl, ResultTooLargeError, runReadOnlyCursor, type InventoryRole, type LeaseScope, type RevokeRoleOutcome,
 } from "@aegislease/connector";
 import { DatabaseError } from "pg";
 import { z } from "zod";
@@ -127,6 +127,7 @@ export async function readOnlyQuery(access: TargetAccess, lease: { connectionUrl
       return await runReadOnlyCursor(() => targetClient(lease.connectionUrl), sql, maxRows);
     } catch (err) {
       if (err instanceof DatabaseError) throw new QueryRefused(err.code ?? "PG_ERROR", err.message);
+      if (err instanceof ResultTooLargeError) throw new QueryRefused(err.code, err.message);
       throw err;
     }
   }
