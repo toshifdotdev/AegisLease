@@ -141,14 +141,22 @@ function AddConnectorDialog({ open, onClose }: { open: boolean; onClose: () => v
     }
   };
 
-  const env = `export AEGIS_API_URL=${API_BASE_URL}\nexport AEGIS_CONNECTOR_DATABASES='{"orders":"postgresql://aegis_connector:…@orders.internal.example:5432/orders?sslmode=verify-full"}'`;
-  const cli = "node packages/connector/dist/cli.js";
-  const commands = `${env}\n${cli} enroll ${token ?? "<token>"}\n${cli} run`;
+  const image = "ghcr.io/toshifdotdev/aegislease-connector:main";
+  const run = `docker run --read-only --env-file connector.env -v aegislease-connector-data:/data`;
+  const commands = [
+    "# connector.env, readable only by you (chmod 600). The password never leaves this host.",
+    `AEGIS_API_URL=${API_BASE_URL}`,
+    `AEGIS_CONNECTOR_DATABASES={"orders":"postgresql://aegis_connector:…@orders.internal.example:5432/orders?sslmode=verify-full"}`,
+    "",
+    "# Enroll once, then keep it running",
+    `${run} --rm ${image} enroll ${token ?? "<token>"}`,
+    `${run} -d --name aegislease-connector --restart unless-stopped ${image}`,
+  ].join("\n");
   return (
     <FormModal open={open} onClose={close} onSubmit={() => void submit()} busy={busy} disabled={!token && !/^[A-Za-z0-9_-]{2,64}$/.test(name.trim())} size="lg"
       title={token ? "Enroll the connector" : "Add a connector"} submitLabel={token ? "Done" : "Create enrollment token"}
       description={token
-        ? "Build the connector on a host that can reach your databases, then fill in the database URL and run these commands. The token works once and expires in 24 hours."
+        ? "On a host that can reach your databases, save the settings file, fill in the database URL and run the two commands. The token works once and expires in 24 hours."
         : "Name it after where it runs. You get a one-time token to enroll it."}>
       {!token ? (
         <label className="block">Name
@@ -165,8 +173,8 @@ function AddConnectorDialog({ open, onClose }: { open: boolean; onClose: () => v
             <pre className="overflow-x-auto whitespace-pre px-3 py-2.5 font-console-mono text-[11px] leading-relaxed text-console-ink-2">{commands}</pre>
           </div>
           <p className="text-xs text-console-ink-3">
-            See <code className="font-console-mono">docs/CONNECTOR.md</code> in the source repository for Docker, systemd and build instructions.{" "}
-            The admin connection strings stay in <code className="font-console-mono">AEGIS_CONNECTOR_DATABASES</code> on that host. Once it shows Online, register each database with “Through a connector”.
+            The image runs on amd64 and arm64. For systemd, building from source, or Amazon RDS certificates, see <code className="font-console-mono">docs/CONNECTOR.md</code>.
+            Once it shows Online, register each database with “Through a connector”.
           </p>
         </div>
       )}

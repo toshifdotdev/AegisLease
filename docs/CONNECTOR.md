@@ -48,7 +48,21 @@ Grant matching privileges for new objects as they are created, and use only read
 
 ## Enroll and run with Docker
 
-Build from the repository root. Enter the token interactively in Bash and reuse the named state volume for every restart.
+Every push to `main` publishes `ghcr.io/toshifdotdev/aegislease-connector:main` and `:sha-<commit>` for amd64 and arm64. Pin a `sha-` tag in production so an upgrade is a deliberate change. Enter the token interactively and reuse the named state volume for every restart:
+
+```sh
+IMAGE=ghcr.io/toshifdotdev/aegislease-connector:main
+docker volume create aegislease-connector-data
+read -rs -p 'Enrollment token: ' ENROLLMENT_TOKEN
+docker run --rm --read-only --env-file /etc/aegislease/connector.env \
+  --mount source=aegislease-connector-data,target=/data "$IMAGE" enroll "$ENROLLMENT_TOKEN"
+unset ENROLLMENT_TOKEN
+docker run -d --name aegislease-connector --restart unless-stopped --read-only \
+  --env-file /etc/aegislease/connector.env \
+  --mount source=aegislease-connector-data,target=/data "$IMAGE"
+```
+
+To build the image yourself instead, run this from the repository root and use `aegislease-connector:local` in place of `$IMAGE`:
 
 ```sh
 docker build -f packages/connector/Dockerfile -t aegislease-connector:local .

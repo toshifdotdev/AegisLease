@@ -7,7 +7,7 @@
 #   aegis-vault-db     PostgreSQL 16 â€” tenants, encrypted secrets, audit chain
 #   aegis-sandbox-db   PostgreSQL 16 â€” target for ephemeral dynamic lease roles
 #   aegis-redis        Redis 7       â€” rate limiting, burn links, proxy firewall, reaper
-#   aegis-api-migrate  one-shot Prisma schema push against the Vault DB
+#   aegis-api-migrate  one-shot Prisma migrate deploy against the Vault DB
 #   aegis-api          hardened Express API (:4000) with /api/health healthcheck
 #   aegis-web          Next.js dashboard (:3000) with healthcheck
 # â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -61,7 +61,8 @@ services:
       context: .
       dockerfile: apps/api/Dockerfile
       target: build
-    command: sh -c "npx --workspace=@aegislease/api prisma db push --skip-generate"
+    # Apply the tracked migrations. `db push` ignored the history and could drop data on a schema change.
+    command: sh -c "npx --workspace=@aegislease/api prisma migrate deploy"
     environment:
       DATABASE_URL: postgresql://aegis_vault:${VAULT_DB_PASSWORD:?set VAULT_DB_PASSWORD}@aegis-vault-db:5432/aegislease_vault?schema=public
     depends_on:

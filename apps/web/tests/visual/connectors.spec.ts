@@ -41,7 +41,7 @@ test("adding a connector shows its one-time enrollment commands", async ({ page 
   await dialog.getByLabel("Name").fill("vpc-west");
   await dialog.getByRole("button", { name: "Create enrollment token" }).click();
   const enroll = page.getByRole("dialog", { name: "Enroll the connector" });
-  await expect(enroll).toContainText("node packages/connector/dist/cli.js enroll agl_cn_test0000only");
+  await expect(enroll).toContainText("ghcr.io/toshifdotdev/aegislease-connector:main enroll agl_cn_test0000only");
   await expect(enroll).toContainText("docs/CONNECTOR.md");
 });
 
