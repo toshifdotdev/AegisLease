@@ -141,8 +141,8 @@ export default function CreateBurnLinkPage() {
               Share a secret <em className="font-display-serif font-normal text-[#f7f7fa]">once.</em>
             </h1>
             <p className="mt-3 max-w-xl text-sm leading-6 text-neutral-400">
-              The link expires when someone reveals the secret or the time runs out.
-              A chat app preview won’t open it.
+              The secret is encrypted, and the link stops working once someone reveals it
+              or the time runs out. Link previews in chat apps don’t open it.
             </p>
           </div>
 
