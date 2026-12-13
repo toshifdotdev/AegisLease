@@ -200,6 +200,8 @@ describe("Platform integrations — token security, audit ops, folders/search, s
       data: { createdAt: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000) },
     });
 
+    // Only one instance prunes per hour; clear its turn so this run always prunes.
+    await redis.del("aegis:audit-prune:lock");
     const pruned = await pruneAuditLogsPastRetention();
     expect(pruned).toBeGreaterThanOrEqual(1);
     const gone = await prisma.auditLog.findUnique({ where: { id: target.id } });

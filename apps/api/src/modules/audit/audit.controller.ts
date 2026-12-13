@@ -1,8 +1,8 @@
 import type { NextFunction, Request, Response } from "express";
 import { z } from "zod";
 import { parseListPagination } from "../../utils/pagination";
-import { createBullMqConnection } from "../../config/redis";
 import { assertOrgRole, getRequiredPrincipal } from "../auth/auth.middleware";
+import { addAuditStream } from "./audit-stream";
 import * as auditService from "./audit.service";
 import { AuditActionSchema, UpdateAuditRetentionPolicySchema } from "@aegislease/shared";
 
@@ -86,31 +86,14 @@ export async function handleStreamOrganizationAuditLogs(
     })}\n\n`
   );
 
-  const subscriber = createBullMqConnection();
-  await subscriber.subscribe(auditService.AUDIT_STREAM_CHANNEL);
-
-  const onMessage = async (channel: string, rawMessage: string) => {
-    if (channel !== auditService.AUDIT_STREAM_CHANNEL) return;
-    try {
-      const parsed = JSON.parse(rawMessage) as {
-        organizationId?: string | null;
-      };
-      if (parsed.organizationId === orgId) {
-        // Long-lived streams must not outlive a membership or deleted account.
-        try {
-          await assertOrgRole(principal, orgId, "READER");
-        } catch {
-          res.end();
-          return;
-        }
-        res.write(`event: audit\ndata: ${rawMessage}\n\n`);
-      }
-    } catch {
-      // Ignore malformed messages
-    }
-  };
-
-  subscriber.on("message", onMessage);
+  const removeStream = addAuditStream(res, (organizationId, rawMessage) => {
+    if (organizationId !== orgId) return;
+    // Long-lived streams must not outlive a membership or deleted account.
+    assertOrgRole(principal, orgId, "READER").then(
+      () => { res.write(`event: audit\ndata: ${rawMessage}\n\n`); },
+      () => { res.end(); },
+    );
+  });
 
   const heartbeat = setInterval(() => {
     void assertOrgRole(principal, orgId, "READER").catch(() => res.end());
@@ -123,9 +106,7 @@ export async function handleStreamOrganizationAuditLogs(
     if (closed) return;
     closed = true;
     clearInterval(heartbeat);
-    subscriber.off("message", onMessage);
-    subscriber.unsubscribe(auditService.AUDIT_STREAM_CHANNEL).catch(() => undefined);
-    subscriber.quit().catch(() => undefined);
+    removeStream();
   };
 
   req.on("close", cleanup);
@@ -156,15 +137,24 @@ export async function handleExportAuditLogs(req: Request, res: Response) {
     })
     .parse(req.query);
 
-  const result = await auditService.exportOrganizationAuditLogs(
-    getRequiredPrincipal(req),
-    orgId,
-    query
-  );
-  res.setHeader("Content-Type", result.contentType);
+  const chunks = auditService.exportOrganizationAuditLogs(getRequiredPrincipal(req), orgId, query);
+  // The first batch also runs the role check, so a refusal still answers as JSON.
+  const first = await chunks.next();
+  res.setHeader("Content-Type", auditService.auditExportContentType(query.format));
   res.setHeader(
     "Content-Disposition",
     `attachment; filename="aegis-audit-${orgId}.${query.format}"`
   );
-  res.send(result.body);
+  // Stop reading the database when the client goes away, and wait for it to keep up.
+  let gone = false;
+  res.on("close", () => { gone = true; });
+  const send = async (chunk: string) => {
+    if (!res.write(chunk)) await new Promise<void>((resolve) => { res.once("drain", resolve); res.once("close", resolve); });
+  };
+  if (!first.done) await send(first.value);
+  for await (const chunk of chunks) {
+    if (gone) return;
+    await send(chunk);
+  }
+  res.end();
 }
