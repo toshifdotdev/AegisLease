@@ -61,7 +61,7 @@ describe("Machine authority and release safeguards", () => {
     db.orgMember.findUnique.mockResolvedValue(null);
     db.$transaction.mockImplementation(async (fn) => fn(db));
     db.$queryRaw.mockResolvedValue([{ planTier: "SPARK" }]);
-    db.orgMember.count.mockResolvedValue(1);
+    db.orgMember.count.mockResolvedValue(3);
     await expect(acceptOrgInvite(principal, { token: "synthetic-invite" })).rejects.toMatchObject({ code: "PLAN_QUOTA_EXCEEDED" });
     expect(db.orgInvite.updateMany).not.toHaveBeenCalled();
     expect(db.orgMember.create).not.toHaveBeenCalled();

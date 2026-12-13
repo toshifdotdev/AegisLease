@@ -31,7 +31,7 @@ const TIERS: Array<{
     tier: "SPARK",
     name: "Spark",
     features: [
-      `${count(q.SPARK.maxProjects, "project")}, ${q.SPARK.maxSecretsPerProject} secrets each`,
+      `Up to ${count(q.SPARK.maxSeats, "seat")}, ${count(q.SPARK.maxProjects, "project")} with ${q.SPARK.maxSecretsPerProject} secrets each`,
       `${count(q.SPARK.maxDbTargets, "PostgreSQL database")}, leases up to ${leaseLength(q.SPARK.maxLeaseTtlSeconds)}`,
       "Signed revocation receipts and on-demand drills",
       "Private-network connector for databases in a VPC",
@@ -62,6 +62,7 @@ const TIERS: Array<{
       "Revocation drills on a schedule",
       "Named emergency approvers and two approvals for production",
       "Workspace key rotation without decrypting secrets",
+      "Workspace SAML sign-in",
       `${auditYears(q.SHIELD.maxAuditRetentionDays)} of audit history, ${count(q.SHIELD.maxCanaries, "canary key")}`,
     ],
   },
@@ -69,12 +70,12 @@ const TIERS: Array<{
     tier: "CITADEL",
     name: "Citadel",
     features: [
-      "Unlimited seats, projects and databases",
-      `Leases up to ${leaseLength(q.CITADEL.maxLeaseTtlSeconds)}`,
+      `Up to ${count(q.CITADEL.maxSeats, "seat")}, more on request`,
+      `Unlimited projects and databases, leases up to ${leaseLength(q.CITADEL.maxLeaseTtlSeconds)}`,
       `${auditYears(q.CITADEL.maxAuditRetentionDays)} of audit history`,
       "Unlimited canary keys",
-      "Workspace SAML sign-in (temporarily unavailable)",
-      "SCIM provisioning (temporarily unavailable)",
+      "SCIM 2.0 directory provisioning",
+      "Everything in Shield, including SAML sign-in",
     ],
   },
 ];
@@ -86,7 +87,7 @@ const everyPlan = perPlan(() => true);
 
 /** Limits come from the quotas the API enforces; features list the lowest plan that includes them. */
 const MATRIX_ROWS: Array<{ feature: string; values: Record<PlanTier, Cell> }> = [
-  { feature: "Seats", values: perPlan((t) => count(q[t].maxSeats, "seat")) },
+  { feature: "Seats", values: perPlan((t) => (t === "CITADEL" ? `${count(q[t].maxSeats, "seat")}, more on request` : count(q[t].maxSeats, "seat"))) },
   { feature: "Projects", values: perPlan((t) => count(q[t].maxProjects, "project")) },
   // Enforced on every plan, so it's a number even on Citadel.
   { feature: "Secrets per project", values: perPlan((t) => q[t].maxSecretsPerProject.toLocaleString("en-US")) },
@@ -110,18 +111,18 @@ const MATRIX_ROWS: Array<{ feature: string; values: Record<PlanTier, Cell> }> = 
   { feature: "Scheduled revocation drills", values: perPlan((t) => q[t].allowScheduledDrills) },
   { feature: "Named emergency approvers, two production approvers", values: perPlan((t) => q[t].allowApprovalPolicies) },
   { feature: "Workspace key rotation", values: perPlan((t) => q[t].allowKekRotation) },
-  { feature: "Workspace SAML sign-in", values: perPlan((t) => (q[t].allowEnterpriseSso ? "On hold" : false)) },
-  { feature: "SCIM 2.0 directory provisioning", values: perPlan((t) => (q[t].allowEnterpriseSso ? "On hold" : false)) },
+  { feature: "Workspace SAML sign-in", values: perPlan((t) => q[t].allowSaml) },
+  { feature: "SCIM 2.0 directory provisioning", values: perPlan((t) => q[t].allowScim) },
 ];
 
 const FAQS = [
   {
     q: "Why does AegisLease charge flat workspace tiers instead of per-seat pricing?",
-    a: "Per-seat pricing penalizes security adoption: teams avoid inviting contractors or junior engineers to save seat fees and fall back to sharing credentials over chat. Flat workspace allocations give your whole team RBAC, 2FA, and audit visibility at one predictable monthly number.",
+    a: "Per-seat pricing penalizes security adoption: teams avoid inviting contractors or junior engineers to save seat fees and fall back to sharing credentials over chat. Each plan includes a set number of seats at one predictable monthly price. Citadel includes 50 seats, and larger teams can ask us for more.",
   },
   {
     q: "Which sign-in methods can we use on Spark?",
-    a: "Email and password, Google, GitHub and TOTP two-factor authentication are available on Spark. Microsoft account linking requires an explicitly verified email claim. Workspace SAML sign-in and SCIM provisioning are temporarily unavailable. OIDC is configured by the deployment operator.",
+    a: "Email and password, Google, GitHub and TOTP two-factor authentication are available on Spark. Microsoft account linking requires an explicitly verified email claim. Workspace SAML sign-in is included from Shield, and SCIM provisioning on Citadel. OIDC is configured by the deployment operator.",
   },
   {
     q: "Can we deploy AegisLease inside our own AWS, GCP, or Kubernetes VPC?",
@@ -166,7 +167,7 @@ function WorkspaceEstimate({ annual }: { annual: boolean }) {
         <p className="mt-1 text-sm text-neutral-300">
           {annual ? `$${monthly * 12} billed annually` : "Billed monthly"} · up to {PLAN_QUOTAS[tier].maxSeats.toLocaleString("en-US")} seats.
         </p>
-        <p className="mt-1 text-sm text-neutral-400">Estimate based on seats. Check project, target and secret limits below.</p>
+        <p className="mt-1 text-sm text-neutral-400">{teamSize >= PLAN_QUOTAS.CITADEL.maxSeats ? "More than 50 people? Ask us about more Citadel seats." : "Estimate based on seats. Check project, target and secret limits below."}</p>
       </div>
     </div>
   );

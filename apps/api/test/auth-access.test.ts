@@ -51,7 +51,7 @@ describe("Account & access integrity — verification, reset, 2FA, sessions, mem
     orgId = ownerRes.body.organization.id;
     expect(ownerRes.body.user.emailVerified).toBe(true);
 
-    // SPARK allows only 1 seat — upgrade so member adds and invites fit.
+    // SPARK has 3 seats; upgrade so member adds and invites fit.
     await prisma.organization.update({
       where: { id: orgId },
       data: { planTier: "SHIELD" },

@@ -99,11 +99,33 @@ describe("Phase 2 — Multi-Tenant Auth, RBAC, Dynamic Postgres Leases & BullMQ 
     readerToken = readerRes.body.accessToken;
     readerPersonalOrgId = readerRes.body.organization.id;
 
-    // SPARK tier allows only 1 seat -> inviting 2nd seat must fail with 403
-    const sparkInvite = await request(app)
+    const extraRes = await request(app)
+      .post("/api/auth/register")
+      .send({
+        email: `extra-${runSuffix}@aegislease.dev`,
+        password: "StrongPassword123!",
+        name: "Noor Contractor",
+      })
+      .expect(201);
+    expect(extraRes.body.accessToken).toBeTruthy();
+
+    // SPARK includes 3 seats: the owner and two more. A fourth must fail with 403.
+    await request(app)
       .post(`/api/orgs/${orgId}/members`)
       .set("Authorization", `Bearer ${ownerToken}`)
       .send({ email: `dev-${runSuffix}@aegislease.dev`, role: "DEVELOPER" })
+      .expect(201);
+
+    await request(app)
+      .post(`/api/orgs/${orgId}/members`)
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .send({ email: `reader-${runSuffix}@aegislease.dev`, role: "READER" })
+      .expect(201);
+
+    const sparkInvite = await request(app)
+      .post(`/api/orgs/${orgId}/members`)
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .send({ email: `extra-${runSuffix}@aegislease.dev`, role: "READER" })
       .expect(403);
     expect(sparkInvite.body.error).toBe("PLAN_QUOTA_EXCEEDED");
 
@@ -116,13 +138,7 @@ describe("Phase 2 — Multi-Tenant Auth, RBAC, Dynamic Postgres Leases & BullMQ 
     await request(app)
       .post(`/api/orgs/${orgId}/members`)
       .set("Authorization", `Bearer ${ownerToken}`)
-      .send({ email: `dev-${runSuffix}@aegislease.dev`, role: "DEVELOPER" })
-      .expect(201);
-
-    await request(app)
-      .post(`/api/orgs/${orgId}/members`)
-      .set("Authorization", `Bearer ${ownerToken}`)
-      .send({ email: `reader-${runSuffix}@aegislease.dev`, role: "READER" })
+      .send({ email: `extra-${runSuffix}@aegislease.dev`, role: "READER" })
       .expect(201);
 
     // Issue CLI Personal Access Token (agl_pat_...) for Developer

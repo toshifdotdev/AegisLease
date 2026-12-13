@@ -79,7 +79,7 @@ Where AegisLease is different: revocation the database itself confirms without a
 
 ## Plans
 
-Four workspace plans: Spark (free), Ward, Shield and Citadel. Leases, the private-network connector, revocation receipts, the MCP server and the audit log come with every plan. The AI proxy and webhooks start at Ward; scheduled revocation drills, approval policies and workspace key rotation at Shield. Limits count across the whole workspace, and each person can own one free workspace. [docs/PLANS.md](docs/PLANS.md) lists every limit, where it's enforced and what happens on a downgrade.
+Four workspace plans: Spark (free), Ward, Shield and Citadel. Leases, the private-network connector, revocation receipts, the MCP server and the audit log come with every plan. The AI proxy and webhooks start at Ward; scheduled revocation drills, approval policies, workspace key rotation and SAML sign-in at Shield; SCIM provisioning at Citadel. Limits count across the whole workspace, and each person can own one free workspace. [docs/PLANS.md](docs/PLANS.md) lists every limit, where it's enforced and what happens on a downgrade.
 
 ## Architecture
 

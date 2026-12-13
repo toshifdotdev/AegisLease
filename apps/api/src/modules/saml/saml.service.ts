@@ -216,10 +216,10 @@ export async function configureSaml(
     organizationId,
     "ADMIN"
   );
-  if (!PLAN_QUOTAS[organization.planTier].allowEnterpriseSso) {
+  if (!PLAN_QUOTAS[organization.planTier].allowSaml) {
     throw new HttpError(
       403,
-      "Enterprise SAML 2.0 SSO requires the Citadel plan.",
+      "SAML sign-in needs the Shield plan or higher.",
       "PLAN_QUOTA_EXCEEDED"
     );
   }
@@ -358,10 +358,10 @@ export async function startSamlLogin(
       "SAML_NOT_CONFIGURED"
     );
   }
-  if (!PLAN_QUOTAS[org.planTier].allowEnterpriseSso) {
+  if (!PLAN_QUOTAS[org.planTier].allowSaml) {
     throw new HttpError(
       403,
-      "Enterprise SAML 2.0 SSO requires the Citadel plan",
+      "SAML sign-in needs the Shield plan or higher",
       "PLAN_QUOTA_EXCEEDED"
     );
   }

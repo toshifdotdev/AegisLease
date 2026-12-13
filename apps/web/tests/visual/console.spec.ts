@@ -734,7 +734,7 @@ test("billing shows the plan and usage, and a paying workspace manages billing i
   const calls = await openConsole(page, "/dashboard/billing");
   const current = page.getByRole("region", { name: "Current plan" });
   await expect(current).toContainText("Shield");
-  await expect(current).toContainText("$59 a month, billed yearly ($708)");
+  await expect(current).toContainText("$79 a month, billed yearly ($948)");
   await expect(current).toContainText("Renews Mar 14, 2027");
   await expect(page.getByRole("region", { name: "What you're using" })).toContainText("5 of 15");
   const plans = page.getByRole("table", { name: "Plans" });

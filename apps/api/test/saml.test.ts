@@ -236,9 +236,10 @@ describe("SAML 2.0 SP — X.509 config, SP metadata, redirect login & XML-DSig A
     ownerToken = reg.body.accessToken;
     orgId = reg.body.organization.id;
 
+    // SAML sign-in is included from Shield up.
     await prisma.organization.update({
       where: { id: orgId },
-      data: { planTier: "CITADEL" },
+      data: { planTier: "SHIELD" },
     });
   });
 

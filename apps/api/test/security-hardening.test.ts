@@ -33,7 +33,7 @@ async function person() {
   orgs.push(body.organization.id);
   users.push(body.user.id);
   await prisma.user.update({ where: { id: body.user.id }, data: { emailVerified: true } });
-  // Spark has one seat; these tests add teammates.
+  // Spark has three seats; these tests add more teammates.
   await prisma.organization.update({ where: { id: body.organization.id }, data: { planTier: "SHIELD" } });
   return {
     email, userId: body.user.id as string, organizationId: body.organization.id as string,

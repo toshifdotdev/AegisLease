@@ -17,9 +17,10 @@ The steps to take AegisLease from this repository to a live, paying service, in 
 11. **You: Dodo Payments.** Business verification, the six products and the webhook, test mode first (section 8).
 12. **You: legal and company details.** Company name, address and contact emails in the privacy policy and terms, and a support address (section 9).
 13. ✅ **Engineering: self-serve outbound destinations.** Customers add webhook receivers, AI proxy upstreams and public PostgreSQL hosts themselves (`AEGIS_EGRESS_MODE=public`, the default). Each is resolved and pinned on every connection, and private, loopback, link-local and cloud metadata addresses are refused. Operator routes remain as an override (section 7).
-14. **Engineering: staging rehearsal.** Migrations, restore, upgrade, rollback, a Dodo test checkout and the smoke test (sections 7 and 11).
-15. **Production launch** and the smoke test (section 11).
-16. **After launch:** alerts, backup restore test, and the first customer onboarding (section 12).
+14. **You and engineering: SAML and SCIM. Blocks launch, because Shield and Citadel are sold with them.** Configure test identity providers, fix SCIM finding F14, pass the isolated directory test, then lift the setup gate (section 14).
+15. **Engineering: staging rehearsal.** Migrations, restore, upgrade, rollback, a Dodo test checkout and the smoke test (sections 7 and 11).
+16. **Production launch** and the smoke test (section 11).
+17. **After launch:** alerts, backup restore test, and the first customer onboarding (section 12).
 
 ---
 
@@ -118,10 +119,10 @@ Set `NEXT_PUBLIC_API_URL=https://api.<your-domain>` on the API and at web build 
   - `DODO_PAYMENTS_ENVIRONMENT=test_mode`
   - `DODO_PAYMENTS_API_KEY=<test-api-key>`
 - [ ] **Create the 6 recurring subscription products:**
-  1. **Ward Monthly:** `$24.00 / month` -> `DODO_PRODUCT_WARD_MONTHLY=pdt_...`
-  2. **Ward Annual:** `$228.00 / year` -> `DODO_PRODUCT_WARD_ANNUAL=pdt_...`
-  3. **Shield Monthly:** `$69.00 / month` -> `DODO_PRODUCT_SHIELD_MONTHLY=pdt_...`
-  4. **Shield Annual:** `$708.00 / year` -> `DODO_PRODUCT_SHIELD_ANNUAL=pdt_...`
+  1. **Ward Monthly:** `$29.00 / month` -> `DODO_PRODUCT_WARD_MONTHLY=pdt_...`
+  2. **Ward Annual:** `$288.00 / year` -> `DODO_PRODUCT_WARD_ANNUAL=pdt_...`
+  3. **Shield Monthly:** `$99.00 / month` -> `DODO_PRODUCT_SHIELD_MONTHLY=pdt_...`
+  4. **Shield Annual:** `$948.00 / year` -> `DODO_PRODUCT_SHIELD_ANNUAL=pdt_...`
   5. **Citadel Monthly:** `$249.00 / month` -> `DODO_PRODUCT_CITADEL_MONTHLY=pdt_...`
   6. **Citadel Annual:** `$2,388.00 / year` -> `DODO_PRODUCT_CITADEL_ANNUAL=pdt_...`
 - [ ] **Register the signed webhook endpoint:**
@@ -163,3 +164,13 @@ Build all four workspaces from the checkout using `npm run build`. Run the CLI w
 
 - [ ] A manual `workflow_dispatch` job that runs `scripts/rehearse-release-rollback.mjs` against images built from the previous release, so rollback is rehearsed in CI and not only on staging.
 - [ ] Upgrade to Prisma 7, then remove the two ignored advisories (`GHSA-ggr8-5vv4-36mx`, `GHSA-7589-6fvf-x4pw`) from `scripts/audit-dependencies.mjs`.
+
+## 14. SAML and SCIM (blocks launch)
+
+The pricing page sells SAML sign-in on Shield and SCIM provisioning on Citadel, but `requireIsolatedDirectoryTest` in `apps/api/src/modules/auth/enterprise-directory.ts` still refuses SAML and SCIM setup outside the test suite. Don't take Shield or Citadel payments until this section is done.
+
+- [ ] **You:** create two separate test identity providers (for example two Okta or Entra test tenants) and a SCIM client for each.
+- [ ] **Engineering:** fix SCIM finding F14 from the December security audit.
+- [ ] **You and engineering:** on staging, run the isolated directory test: SAML sign-in, just-in-time provisioning, SCIM create, update and deactivate, and confirm neither tenant can sign in to or provision the other's workspace.
+- [ ] **Engineering:** remove the `requireIsolatedDirectoryTest` gate, update the console's Sign-in & SSO card so new setups can be saved, and update the test in `apps/api/test/commercial-readiness.test.ts` that expects the gate.
+- [ ] Citadel includes 50 seats. Larger teams can only be handled once a per-workspace seat limit (or a Dodo seat add-on) is built.

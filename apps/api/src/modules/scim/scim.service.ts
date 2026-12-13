@@ -32,10 +32,10 @@ export async function createScimToken(
     );
   }
   const { organization } = await assertOrgRole(principal, organizationId, "ADMIN");
-  if (!PLAN_QUOTAS[organization.planTier].allowEnterpriseSso) {
+  if (!PLAN_QUOTAS[organization.planTier].allowScim) {
     throw new HttpError(
       403,
-      "Automated SCIM 2.0 provisioning requires the Citadel plan.",
+      "SCIM provisioning needs the Citadel plan.",
       "PLAN_QUOTA_EXCEEDED"
     );
   }
@@ -135,7 +135,7 @@ export async function scimAuthenticate(
   if (!token || token.revokedAt !== null) {
     throw new HttpError(401, "Invalid SCIM token", "UNAUTHORIZED");
   }
-  if (!PLAN_QUOTAS[token.organization.planTier].allowEnterpriseSso) {
+  if (!PLAN_QUOTAS[token.organization.planTier].allowScim) {
     throw new HttpError(403, "SCIM provisioning requires Citadel.", "PLAN_QUOTA_EXCEEDED");
   }
   void prisma.scimToken

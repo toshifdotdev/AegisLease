@@ -69,7 +69,7 @@ const QUICK_JUMP_COMMANDS = [
   },
   {
     label: "Workspace Plans & Cost Calculator",
-    hint: "$0 / $19 / $59 / $199",
+    hint: "$0 / $24 / $79 / $199",
     href: "/pricing",
     icon: CreditCard,
   },

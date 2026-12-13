@@ -124,18 +124,18 @@ const HOME_TIER_PREVIEW: Array<{
   seats: string;
   highlight?: boolean;
 }> = [
-  { tier: "SPARK", name: "Spark", seats: "1 seat · Dynamic PG · Receipts · Connector" },
+  { tier: "SPARK", name: "Spark", seats: "3 seats · Dynamic PG · Receipts · Connector" },
   { tier: "WARD", name: "Ward", seats: "5 seats · AI proxy · Webhooks" },
   {
     tier: "SHIELD",
     name: "Shield",
-    seats: "15 seats · Scheduled drills · Approval policies",
+    seats: "15 seats · Approval policies · SAML",
     highlight: true,
   },
   {
     tier: "CITADEL",
     name: "Citadel",
-    seats: "Unlimited · 10-year audit · SAML and SCIM",
+    seats: "50 seats · 10-year audit · SCIM",
   },
 ];
 

@@ -35,8 +35,8 @@ const ROWS: Array<{ label: string; value: (q: PlanQuota, t: PlanTier) => string 
   { label: "Scheduled revocation drills", value: (q) => (q.allowScheduledDrills ? "Yes" : "—") },
   { label: "Approval policies", value: (q) => (q.allowApprovalPolicies ? "Yes" : "—") },
   { label: "Workspace key rotation", value: (q) => (q.allowKekRotation ? "Yes" : "—") },
-  // Included in Citadel, but held on the server for now (see Sign-in & SSO).
-  { label: "SAML and SCIM", value: (q) => (q.allowEnterpriseSso ? "Paused" : "—") },
+  { label: "SAML sign-in", value: (q) => (q.allowSaml ? "Yes" : "—") },
+  { label: "SCIM provisioning", value: (q) => (q.allowScim ? "Yes" : "—") },
 ];
 
 export function BillingPage() {
@@ -254,7 +254,7 @@ function PlanTable({ summary: s, interval, onInterval, suggested, subscribed, ca
               <th scope="row" className={`${cell} ${pin} font-normal text-console-ink-2`}>{r.label}</th>
               {TIERS.map((t) => {
                 const v = r.value(s.allQuotas[t], t);
-                return <td key={t} className={`${cell} tabular-nums ${v === "—" ? "text-console-ink-3" : v === "Paused" ? "text-brand-amber" : "text-console-ink"} ${suggested === t ? "bg-[var(--al-accent)]/[0.06]" : ""}`}>{v}</td>;
+                return <td key={t} className={`${cell} tabular-nums ${v === "—" ? "text-console-ink-3" : "text-console-ink"} ${suggested === t ? "bg-[var(--al-accent)]/[0.06]" : ""}`}>{v}</td>;
               })}
             </tr>
           ))}
