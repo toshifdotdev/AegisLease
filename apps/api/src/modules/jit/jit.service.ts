@@ -22,7 +22,7 @@ import { findDatabaseTargetForEnvironment } from "../leases/target-environment";
 import { issueStaticEnvBundleLease } from "../vault/vault.service";
 import { accessReviewData } from "../webhooks/access-review-payload";
 import { dispatchProjectWebhooks } from "../webhooks/webhook.service";
-import { accessApprovalProgress, accessReviewPermissions } from "./review-policy";
+import { accessApprovalProgress, accessReviewPermissions, isSoleReviewer } from "./review-policy";
 
 const JIT_CLAIM_REDIS_PREFIX = "aegis:jit:claim:";
 
@@ -112,10 +112,12 @@ export async function getAccessRequestForReview(principal: AuthenticatedPrincipa
   const { membership } = await assertOrgRole(principal, request.organizationId, "READER");
   const { project, ...record } = request;
   const progress = accessApprovalProgress(record, project.prodRequiresTwoApprovals);
+  const soleReviewer = await isSoleReviewer(prisma, request.organizationId, principal.userId);
   const permissions = accessReviewPermissions(membership.role, principal.userId, record.requestedByUserId,
-    project.emergencyApproverIds, { ...progress, firstApprovedByUserId: record.firstApprovedByUserId });
+    project.emergencyApproverIds, { ...progress, firstApprovedByUserId: record.firstApprovedByUserId, soleReviewer });
   return { ...record, projectName: project.name, ...progress, ...permissions };
 }
+
 
 export async function listProjectAccessRequests(
   principal: AuthenticatedPrincipal,
@@ -144,6 +146,7 @@ export async function listProjectAccessRequests(
     }),
     prisma.accessRequest.count({ where }),
   ]);
+  const soleReviewer = await isSoleReviewer(prisma, project.organizationId, principal.userId);
 
   return {
     requests: requests.map((request) => {
@@ -152,7 +155,7 @@ export async function listProjectAccessRequests(
         ...request,
         ...progress,
         ...accessReviewPermissions(membership.role, principal.userId, request.requestedByUserId, project.emergencyApproverIds,
-          { ...progress, firstApprovedByUserId: request.firstApprovedByUserId }),
+          { ...progress, firstApprovedByUserId: request.firstApprovedByUserId, soleReviewer }),
       };
     }),
     namedApproversRequired: project.emergencyApproverIds.length > 0,
@@ -226,11 +229,13 @@ export async function reviewAccessRequest(
       const { membership } = await assertOrgRole(principal, accessReq.organizationId, "ADMIN", tx);
       const approving = input.decision === "APPROVED";
       const progress = accessApprovalProgress({ ...current, environmentName: accessReq.environmentName }, policy.prodRequiresTwoApprovals);
+      const soleReviewer = await isSoleReviewer(tx, accessReq.organizationId, principal.userId);
       const permissions = accessReviewPermissions(membership.role, principal.userId, accessReq.requestedByUserId, policy.emergencyApproverIds,
-        { ...progress, firstApprovedByUserId: current.firstApprovedByUserId });
+        { ...progress, firstApprovedByUserId: current.firstApprovedByUserId, soleReviewer });
+      const selfApproved = approving && principal.userId === accessReq.requestedByUserId;
       if (approving && !permissions.canApprove) {
         if (principal.userId === accessReq.requestedByUserId) {
-          throw new HttpError(403, "You cannot approve your own access request", "SELF_APPROVAL_FORBIDDEN");
+          throw new HttpError(403, "Another owner or admin has to approve your request.", "SELF_APPROVAL_FORBIDDEN");
         }
         if (principal.userId === current.firstApprovedByUserId) {
           throw new HttpError(409, "A different reviewer must give the second approval", "ALREADY_APPROVED");
@@ -284,7 +289,7 @@ export async function reviewAccessRequest(
         ? Math.min(approvedTtlSeconds ?? accessReq.requestedTtlSeconds, current.firstApprovedTtlSeconds)
         : approvedTtlSeconds;
       const decided = await decideAccessRequest(tx, principal, accessReq, input, finalTtl,
-        namedApprover, progress.approvalsRequired, (id) => { issuedLeaseId = id; });
+        namedApprover, progress.approvalsRequired, (id) => { issuedLeaseId = id; }, selfApproved);
       return { ...decided, ...progress, approvalsReceived: approving ? progress.approvalsRequired : progress.approvalsReceived };
     }, { timeout: 45_000 });
     if (reviewed.status === "PENDING" && reviewed.approvalsReceived === 1) {
@@ -328,6 +333,7 @@ async function decideAccessRequest(
   namedApprover: boolean,
   approvalsRequired: number,
   onLeaseIssued: (id: string) => void,
+  selfApproved = false,
 ) {
   if (input.decision === "DENIED") {
     const denied = await tx.accessRequest.update({
@@ -454,6 +460,8 @@ async function decideAccessRequest(
       namedApprover,
       approvalsRequired,
       issuedLeaseId,
+      // Allowed only when no other owner or admin could review it.
+      ...(selfApproved && { selfApproved: true }),
     },
   }, tx);
 

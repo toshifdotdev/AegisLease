@@ -59,7 +59,7 @@ export function EmergencyApproversDialog({ projectId, onClose }: { projectId: st
   };
 
   return (
-    <FormModal open title="Emergency approvers" description="Choose who can approve break-glass requests for this project. Leave the list empty to allow any workspace admin or owner. Once people are named, nobody can approve their own request."
+    <FormModal open title="Emergency approvers" description="Choose who can approve break-glass requests for this project. Leave the list empty to allow any workspace admin or owner. Nobody approves their own request while someone else can."
       size="md" submitLabel={productionChanged ? "Save settings" : "Save approvers"} busy={busy}
       disabled={!canEdit || !settings.data || settings.isError || (!draft && !productionChanged) || invalidList || tooFewForTwo || outsidePlan}
       onClose={() => { if (!busy) onClose(); }} onSubmit={() => void save()}>

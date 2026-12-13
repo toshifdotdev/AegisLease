@@ -3,7 +3,7 @@ import { prisma } from "../../config/prisma";
 import { HttpError } from "../../utils/http-error";
 import { assertOrgRole, assertServiceTokenScope, type AuthenticatedPrincipal } from "../auth/auth.middleware";
 import { isCanaryTripOpen } from "../canary/canary.service";
-import { accessApprovalProgress, accessReviewPermissions } from "../jit/review-policy";
+import { accessApprovalProgress, accessReviewPermissions, isSoleReviewer } from "../jit/review-policy";
 import { getScopedProxyUsage } from "../proxy/proxy.service";
 import { compareProjectEnvironments } from "../vault/vault.service";
 
@@ -101,11 +101,13 @@ export async function getProjectInbox(principal: AuthenticatedPrincipal, project
       canary: { id: c.id, keyName: c.keyName, environment: c.environment.name, triggeredCount: c.triggeredCount,
         lastAttackerIp: c.lastAttackerIp, autoKillSwitch: c.autoKillSwitch } });
   }
+  const soleReviewer = pending?.some((r) => r.requestedByUserId === principal.userId)
+    ? await isSoleReviewer(prisma, project.organizationId, principal.userId) : false;
   for (const r of pending ?? []) {
     const mine = r.requestedByUserId === principal.userId;
     const progress = accessApprovalProgress(r, project.prodRequiresTwoApprovals);
     const permissions = accessReviewPermissions(membership.role, principal.userId, r.requestedByUserId, project.emergencyApproverIds,
-      { ...progress, firstApprovedByUserId: r.firstApprovedByUserId });
+      { ...progress, firstApprovedByUserId: r.firstApprovedByUserId, soleReviewer });
     items.push({ id: `request:${r.id}`, kind: "access_request", severity: "review", at: iso(r.createdAt),
       reviewable: permissions.canApprove, ...permissions, mine,
       request: { id: r.id, environment: r.environmentName, leaseType: r.leaseType, scope: r.scope,

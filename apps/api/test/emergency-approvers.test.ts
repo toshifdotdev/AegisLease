@@ -119,8 +119,10 @@ describe("Named emergency approvers", () => {
     await save(owner, []).expect(200);
     const adminSelf = await review(admin, await ask(admin)).expect(403);
     expect(adminSelf.body.error).toBe("SELF_APPROVAL_FORBIDDEN");
-    // With nobody named, an owner may still approve their own request, as before.
-    const ownerSelf = await review(owner, await ask(owner)).expect(200);
+    // With nobody named, an owner's own request still needs the admin, who is here to approve it.
+    const ownRequest = await ask(owner);
+    expect((await review(owner, ownRequest).expect(403)).body.error).toBe("SELF_APPROVAL_FORBIDDEN");
+    const ownerSelf = await review(admin, ownRequest).expect(200);
     expect(ownerSelf.body.approvedByNamedApprover).toBe(false);
     const fallback = await review(owner, await ask(developer)).expect(200);
     expect(fallback.body.approvedByNamedApprover).toBe(false);
