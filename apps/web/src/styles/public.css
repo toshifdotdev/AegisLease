@@ -67,3 +67,19 @@
 .reference-site aside li a:focus-visible { color: #ededee; }
 .reference-site aside .font-mono { color: #ededee; }
 .policies main p { overflow-wrap: anywhere; }
+
+:is(.billing-toggle, .pricing-site [aria-label="Billing interval"]) button {
+  min-height: 34px;
+}
+:is(.billing-toggle, .pricing-site [aria-label="Billing interval"]) button[aria-pressed="false"]:hover {
+  color: white;
+  background: #ffffff0a;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :is(.site-nav, .pricing-site, .auth-page, .transfer-page) :is(a.bg-white, button.bg-white:enabled) {
+    transition: transform .16s ease, background-color .16s ease;
+  }
+  :is(.site-nav, .pricing-site, .auth-page, .transfer-page) :is(a.bg-white, button.bg-white:enabled):active {
+    transform: translateY(1px);
+  }
+}

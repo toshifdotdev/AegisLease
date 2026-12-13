@@ -162,6 +162,7 @@ function HeroCommandWorkbench() {
               <button
                 key={tab.id}
                 type="button"
+                aria-pressed={isSelected}
                 onClick={() => setActiveId(tab.id)}
                 className={`relative z-10 rounded-lg px-3 py-1 font-mono text-[11px] font-medium transition-colors duration-200 ${
                   isSelected
@@ -325,7 +326,22 @@ export default function LandingPage() {
                 <Link className="hover:text-white" href="/pricing">See pricing →</Link>
               </div>
             </div>
-            <div className="lease-instrument" aria-hidden="true" />
+            <div className="lease-instrument" aria-hidden="true">
+              {/* Same origin and units as lease-dial.svg so the trace stays on its engraved track. */}
+              <svg viewBox="0 0 560 458" fill="none" className="lease-trace">
+                <g transform="translate(280 218)">
+                  <path className="lease-trace-arc" d="M0-161A161 161 0 0 1 161 0" pathLength="1" stroke="#fff4de" strokeWidth="3" />
+                  <g className="lease-hand">
+                    <path d="M0-134V-185" stroke="#fbf4e7" strokeWidth="1.5" />
+                    <circle cy="-161" r="10" fill="#ffebc8" opacity=".18" />
+                    <circle cy="-161" r="4" fill="#fffce9" />
+                  </g>
+                  <path className="lease-signal lease-issued" d="M-256-108h45l20 20h54" />
+                  <path className="lease-signal lease-revoked" d="M-116 115h-83l-19 19h-38" />
+                  <path className="lease-signal lease-recorded" d="M130 97h59l22 22h44" />
+                </g>
+              </svg>
+            </div>
           </div>
           <HeroCommandWorkbench />
           <AnimatedLeasePipeline />
@@ -513,9 +529,10 @@ export default function LandingPage() {
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
-              <div className="relative inline-flex items-center rounded-xl border border-white/12 bg-[#08080b] p-1">
+              <div className="billing-toggle relative inline-flex items-center rounded-xl border border-white/12 bg-[#08080b] p-1">
                 <button
                   type="button"
+                  aria-pressed={!homeAnnual}
                   onClick={() => setHomeAnnual(false)}
                   className={`relative z-10 rounded-lg px-3 py-1 text-xs font-semibold transition-colors ${
                     !homeAnnual
@@ -538,6 +555,7 @@ export default function LandingPage() {
                 </button>
                 <button
                   type="button"
+                  aria-pressed={homeAnnual}
                   onClick={() => setHomeAnnual(true)}
                   className={`relative z-10 rounded-lg px-3 py-1 text-xs font-semibold transition-colors ${
                     homeAnnual

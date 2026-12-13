@@ -55,16 +55,13 @@
   aspect-ratio: 560/458;
   background: center / contain no-repeat url('/brand/lease-dial.svg');
 }
-.lease-instrument::after {
-  content: "";
-  position: absolute;
-  inset: 7.8% auto auto 49.9%;
-  height: 39.8%;
-  width: 2px;
-  background: linear-gradient(#e9ded0, transparent 25%);
-  transform-origin: 50% 100%;
-  transform: rotate(90deg);
+.lease-trace { display: none; }
+.lease-start {
+  box-shadow: inset 0 1px white, inset 0 -1px #bcbcc1, 0 2px 4px #0006;
 }
+.lease-try { box-shadow: inset 0 1px #ffffff0d; }
+.lease-terminal button:not([aria-pressed="true"]):hover { background: #ffffff0a; }
+.lease-terminal button:active { box-shadow: inset 0 0 0 1px #ffffff30; }
 .lease-terminal {
   border: 1px solid #303034;
   background: #0a0a0ceb;
@@ -74,14 +71,42 @@
 .site-home h2 { text-wrap: balance; }
 .sql-bench { background: #09090b; border: 1px solid #303035; }
 @media (prefers-reduced-motion: no-preference) {
-  .lease-instrument::after { animation: trace-lease 4s cubic-bezier(.18,.6,.2,1) both; }
+  .lease-trace { display: block; width: 100%; }
+  /* Trace a single grant, expiry and receipt. Leave the dial still afterwards. */
+  .lease-hand {
+    animation: lease-sweep 2.4s .6s cubic-bezier(.45,0,.25,1) both;
+  }
+  .lease-trace-arc {
+    stroke-dasharray: 1;
+    animation: lease-arc 2.4s .6s cubic-bezier(.45,0,.25,1) both;
+  }
+  .lease-signal {
+    stroke: #efeee9;
+    stroke-width: 1.5;
+    stroke-dasharray: 38 200;
+    animation: lease-signal .7s ease-in-out both;
+  }
+  .lease-revoked { animation-delay: 3s; }
+  .lease-recorded { animation-delay: 3.4s; }
+  .lease-start, .lease-try { transition: transform .15s ease, background .18s, border-color .18s; }
+  .lease-start:active, .lease-try:active { transform: translateY(1px) scale(.985); }
   .lease-start svg, .lease-kicker svg:last-child { transition: transform .2s ease; }
   :is(.lease-start,.lease-kicker):hover svg:last-child { transform: translateX(3px); }
 }
-@keyframes trace-lease {
-  from { transform: rotate(0); }
-  35% { box-shadow: 0 -18px 24px #c2c2c559; }
-  to { transform: rotate(90deg); }
+@keyframes lease-sweep {
+  from { transform: rotate(0); opacity: 0; }
+  10%, 85% { opacity: 1; }
+  to { transform: rotate(90deg); opacity: 0; }
+}
+@keyframes lease-arc {
+  from { stroke-dashoffset: 1; }
+  80% { opacity: 1; }
+  to { stroke-dashoffset: 0; opacity: 0; }
+}
+@keyframes lease-signal {
+  from { stroke-dashoffset: 39; opacity: 0; }
+  50% { opacity: 1; }
+  to { stroke-dashoffset: -155; opacity: 0; }
 }
 @media (max-width: 760px) {
   .lease-intro { background: radial-gradient(ellipse 90% 22% at 50% 28%, #171719, transparent), #040405; }
