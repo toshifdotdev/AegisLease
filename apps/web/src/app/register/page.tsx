@@ -1,14 +1,14 @@
 "use client";
 
+import "@/styles/entry.css";
+
 import React, { useEffect, useMemo, useState } from "react";
 import { localDestination, rememberAuthDestination } from "@/lib/auth-destination";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Check, Mail, Sparkles } from "lucide-react";
+import { ArrowRight, Mail, Sparkles } from "lucide-react";
 import { ApiError, apiFetch, saveStoredSession } from "@/lib/api";
-import { AegisLogoMark } from "@/components/aegis-logos";
-import { AuthMobileHero } from "@/components/auth-mobile-hero";
-import { InteractiveHeroField } from "@/components/visual-effects";
+import { AuthPanel } from "@/components/auth-mobile-hero";
 
 function GoogleMonochromeIcon() {
   return (
@@ -133,70 +133,22 @@ export default function RegisterPage() {
   };
 
   return (
-    <div className="film-grain grid min-h-screen bg-canvas lg:grid-cols-12">
-      {/* Left Noir Specification Panel */}
-      <div className="relative hidden flex-col justify-between overflow-hidden border-r border-white/8 bg-[#040406] p-10 lg:col-span-5 lg:flex">
-        <div className="architectural-grid pointer-events-none absolute inset-0" />
-        <InteractiveHeroField />
-
-        <div className="relative z-10">
-          <Link href="/" className="inline-flex items-center gap-2.5">
-            <span className="flex h-7 w-7 items-center justify-center rounded-md border border-white/15 bg-white/4">
-              <AegisLogoMark className="h-4 w-4" />
-            </span>
-            <span className="text-sm font-semibold tracking-tight text-white">
-              AegisLease
-            </span>
-          </Link>
-        </div>
-
-        <div className="relative z-10 max-w-md space-y-6">
-          <h2 className="text-3xl font-semibold tracking-tight text-white sm:text-4xl">
-            Provision an isolated{" "}
-            <span className="font-display-serif font-normal italic">
-              zero-trust
-            </span>{" "}
-            vault in seconds.
-          </h2>
-
-          <ul className="space-y-3 text-xs text-neutral-300 sm:text-sm">
-            {[
-              "Dedicated per-organization 256-bit Tenant KEK",
-              "Dynamic PostgreSQL roles with active PID revocation",
-              "RAM-only CLI runner with [REDACTED:AEGIS] log scrubbing",
-              "k-anonymity breach screening on every password",
-            ].map((item) => (
-              <li key={item} className="flex items-start gap-2.5">
-                <Check className="mt-0.5 h-4 w-4 shrink-0 text-white" />
-                <span>{item}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-
-        <div className="relative z-10 font-mono text-[11px] text-neutral-500">
-          Free forever on Spark · No credit card required
-        </div>
-      </div>
-
-      {/* Right Registration Surface */}
+    <div className="auth-page grid min-h-screen bg-canvas lg:grid-cols-12">
+      <AuthPanel />
       <div className="flex flex-col items-center justify-start px-4 pb-10 pt-4 sm:px-8 lg:col-span-7 lg:justify-center lg:py-10">
         <div className="w-full max-w-md">
-          <AuthMobileHero title="Access that" emphasis="ends itself," rest="and proves it did." />
-
-          <div className="specular-card rounded-2xl border border-white/11 bg-[#08080b] p-7 sm:p-8">
+          <div className="specular-card rounded-2xl border border-white/11 bg-[#08080b] p-5 sm:p-8">
             {inviteToken && (
-              <div className="mb-5 flex items-center gap-2 rounded-xl border border-white/20 bg-white/5 px-3.5 py-2.5 text-xs text-neutral-200">
+              <div className="mb-5 flex items-center gap-2 rounded-lg border border-brand-teal/30 bg-brand-teal/[.065] px-3.5 py-2.5 text-xs text-neutral-200">
                 <Mail className="h-4 w-4 shrink-0 text-white" />
                 <span>
-                  Workspace invitation detected. You will join automatically
-                  upon registration.
+                  You’re invited. Create an account to join the workspace.
                 </span>
               </div>
             )}
 
             {selectedPlan && !inviteToken && (
-              <div className="mb-5 flex items-center gap-2 rounded-xl border border-white/20 bg-white/5 px-3.5 py-2.5 text-xs text-neutral-200">
+              <div className="mb-5 flex items-center gap-2 rounded-lg border border-brand-teal/30 bg-brand-teal/[.065] px-3.5 py-2.5 text-xs text-neutral-200">
                 <Sparkles className="h-4 w-4 shrink-0 text-white" />
                 <span>
                   Creating workspace for <strong>{selectedPlan}</strong> (
@@ -205,12 +157,11 @@ export default function RegisterPage() {
               </div>
             )}
 
-            <h1 className="text-xl font-semibold tracking-tight text-white sm:text-2xl">
-              Create your workspace
+            <h1 className="text-2xl font-semibold tracking-tight text-white sm:text-[27px]">
+              {inviteToken ? "Join the workspace" : "Create your workspace"}
             </h1>
             <p className="mt-1 text-xs text-neutral-400">
-              Start on the free <strong className="text-white">Spark</strong>{" "}
-              tier and upgrade anytime.
+              {inviteToken ? "Use the email address that received the invitation." : selectedPlan ? "Finish registration to continue to checkout." : "Start free on Spark. No credit card required."}
             </p>
 
             {/* Quick OAuth Signup */}

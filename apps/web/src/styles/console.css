@@ -219,21 +219,12 @@
 body.console-resizing { cursor: col-resize; user-select: none; }
 [data-resizing] .console-sidebar { transition: none !important; }
 
-/* Mobile sign-in / sign-up hero (components/auth-mobile-hero.tsx). */
-.auth-hero-glow {
-  background:
-    radial-gradient(60% 55% at 12% 0%, rgba(57, 226, 215, 0.22), transparent 70%),
-    radial-gradient(55% 60% at 88% 8%, rgba(72, 80, 212, 0.28), transparent 70%),
-    radial-gradient(45% 45% at 50% 30%, rgba(36, 140, 231, 0.16), transparent 75%);
-  mask-image: linear-gradient(to bottom, #000 55%, transparent);
-  animation: auth-drift 14s ease-in-out infinite alternate;
-}
+/* Sample lease on the sign-in and registration panels. */
 .auth-hero-bar { background: linear-gradient(90deg, #39e2d7, #248ce7 60%, #4850d4); }
 .auth-hero-pulse { box-shadow: 0 0 0 0 rgba(250, 172, 71, 0.6); animation: auth-pulse 1s ease-out infinite; }
-@keyframes auth-drift { from { transform: translate3d(-3%, 0, 0) scale(1); } to { transform: translate3d(3%, 2%, 0) scale(1.08); } }
 @keyframes auth-pulse { to { box-shadow: 0 0 0 6px rgba(250, 172, 71, 0); } }
 @media (prefers-reduced-motion: reduce) {
-  .auth-hero-glow, .auth-hero-pulse { animation: none; }
+  .auth-hero-pulse { animation: none; }
 }
 
 @keyframes console-fade { from { opacity: 0; } to { opacity: 1; } }

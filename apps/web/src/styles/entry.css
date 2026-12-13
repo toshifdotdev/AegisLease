@@ -1,0 +1,54 @@
+.auth-page, .transfer-page {
+  background: radial-gradient(ellipse at 50% -12%, #12283e, transparent 65%), #070d15;
+}
+.auth-page.grid { background: #080e17; }
+.auth-panel {
+  border-right: 1px solid #223349;
+  background: radial-gradient(ellipse at center, #123458 0%, transparent 70%), #0a1523;
+}
+.auth-art {
+  background: url('/brand/lease-dial.svg') center/contain no-repeat;
+  height: clamp(230px, 42vh, 370px);
+}
+:is(.auth-page, .transfer-page) .specular-card {
+  background: #0f1926;
+  border: 1px solid #2a3b50;
+  box-shadow: inset 0 1px #dff5ff0a, 0 18px 72px -32px #01040b;
+}
+:is(.auth-page, .transfer-page) .noir-input {
+  background: #070f19;
+  border-color: #384b60;
+  font-size: .875rem;
+  line-height: 1.4rem;
+}
+:is(.auth-page, .transfer-page) .noir-input::placeholder { color: #8595a9; }
+:is(.auth-page, .transfer-page) .noir-input:focus {
+  border-color: #67b5ff;
+  box-shadow: 0 0 0 3px #398ad635;
+}
+:is(.auth-page, .transfer-page) .text-neutral-500 { color: #94a8c0; }
+:is(.auth-page, .transfer-page) .text-neutral-400 { color: #afbed1; }
+.auth-page .specular-card label { letter-spacing: .035em; }
+.auth-page button { min-height: 36px; }
+.auth-page .grid-cols-3 button { padding-inline: .25rem; }
+:is(.auth-page, .transfer-page) button.bg-white {
+  min-height: 43px;
+  font-size: .875rem;
+  border-radius: .625rem;
+  box-shadow: none;
+  transition: background-color .18s;
+}
+:is(.auth-page, .transfer-page) button.bg-white:hover:enabled { background-color: #b4f6ef; }
+@media (max-width: 1023px) {
+  .auth-panel {
+    width: min(100%, 512px);
+    margin: auto;
+    background: none;
+    border: 0;
+  }
+  .auth-page.grid { grid-template-rows: auto auto; align-content: center; }
+}
+@media (max-width: 640px) {
+  :is(.auth-page, .transfer-page) .noir-input { font-size: 16px; }
+  .auth-page .grid-cols-3 button { gap: .25rem; font-size: 11px; }
+}

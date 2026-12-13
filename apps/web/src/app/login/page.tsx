@@ -1,5 +1,7 @@
 "use client";
 
+import "@/styles/entry.css";
+
 import React, { useEffect, useState } from "react";
 import { localDestination, rememberAuthDestination } from "@/lib/auth-destination";
 import Link from "next/link";
@@ -10,14 +12,11 @@ import {
   ShieldCheck,
   KeyRound,
   Building2,
-  Lock,
   ChevronDown,
   ChevronUp,
 } from "lucide-react";
 import { ApiError, apiFetch, saveStoredSession } from "@/lib/api";
-import { AegisLogoMark } from "@/components/aegis-logos";
-import { AuthMobileHero } from "@/components/auth-mobile-hero";
-import { InteractiveHeroField } from "@/components/visual-effects";
+import { AuthPanel } from "@/components/auth-mobile-hero";
 
 function GoogleMonochromeIcon() {
   return (
@@ -172,77 +171,18 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="film-grain grid min-h-screen bg-canvas lg:grid-cols-12">
-      {/* Left Architectural Noir Showcase */}
-      <div className="relative hidden flex-col justify-between overflow-hidden border-r border-white/8 bg-[#040406] p-10 lg:col-span-5 lg:flex">
-        <div className="architectural-grid pointer-events-none absolute inset-0" />
-        <InteractiveHeroField />
-
-        <div className="relative z-10">
-          <Link href="/" className="inline-flex items-center gap-2.5">
-            <span className="flex h-7 w-7 items-center justify-center rounded-md border border-white/15 bg-white/4">
-              <AegisLogoMark className="h-4 w-4" />
-            </span>
-            <span className="text-sm font-semibold tracking-tight text-white">
-              AegisLease
-            </span>
-          </Link>
-        </div>
-
-        <div className="relative z-10 max-w-md space-y-6">
-          <div className="inline-flex items-center gap-2 rounded-md border border-white/15 bg-white/4 px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider text-neutral-300">
-            <Lock className="h-3 w-3 text-white" />
-            Zero Standing Privileges
-          </div>
-          <h2 className="text-3xl font-semibold tracking-tight text-white sm:text-4xl">
-            Every credential has a{" "}
-            <span className="font-display-serif font-normal italic">
-              heartbeat
-            </span>{" "}
-            and an expiration date.
-          </h2>
-          <p className="text-xs leading-relaxed text-neutral-400 sm:text-sm sm:leading-5">
-            Sign in with Google, GitHub, Microsoft, or password + RFC 6238 TOTP.
-            Refresh sessions are rotation-tracked and automatically
-            family-revoked upon replay detection.
-          </p>
-
-          <div className="grid grid-cols-2 gap-3 pt-2 font-mono text-[11px]">
-            <div className="rounded-xl border border-white/8 bg-white/2 p-3.5">
-              <div className="text-neutral-500">SESSION INTEGRITY</div>
-              <div className="mt-1 font-semibold text-white">
-                Reuse Family Lock
-              </div>
-            </div>
-            <div className="rounded-xl border border-white/8 bg-white/2 p-3.5">
-              <div className="text-neutral-500">VAULT ENCRYPTION</div>
-              <div className="mt-1 font-semibold text-white">
-                Per-Org AES-256-GCM
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div className="relative z-10 flex items-center justify-between font-mono text-[11px] text-neutral-500">
-          <span>SHA-256 Audit Ledger</span>
-          <span>TLS 1.3 · HSTS</span>
-        </div>
-      </div>
-
-      {/* Right Authentication Surface */}
+    <div className="auth-page grid min-h-screen bg-canvas lg:grid-cols-12">
+      <AuthPanel />
       <div className="flex flex-col items-center justify-start px-4 pb-12 pt-4 sm:px-8 lg:col-span-7 lg:justify-center lg:py-12">
         <div className="w-full max-w-md">
-          <AuthMobileHero title="Every credential has a" emphasis="heartbeat" rest="and an expiration date." />
-
-          <div className="specular-card rounded-2xl border border-white/11 bg-[#08080b] p-7 sm:p-8">
+          <div className="specular-card rounded-2xl border border-white/11 bg-[#08080b] p-5 sm:p-8">
             {step === "credentials" ? (
               <>
-                <h1 className="text-xl font-semibold tracking-tight text-white sm:text-2xl">
+                <h1 className="text-2xl font-semibold tracking-tight text-white sm:text-[27px]">
                   Sign in to AegisLease
                 </h1>
                 <p className="mt-1 text-xs text-neutral-400">
-                  Manage encrypted secrets, dynamic PostgreSQL roles, and AI
-                  proxy budgets.
+                  Access your workspaces, secrets and database leases.
                 </p>
 
                 {/* Primary OAuth Providers (All Tiers) */}
