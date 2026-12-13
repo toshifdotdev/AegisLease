@@ -1,21 +1,11 @@
 "use client";
 
-import { useEffect } from "react";
-import { ErrorScreen } from "@/components/error-screen";
+import { Recovery, type ErrorProps } from "@/components/error-pages/recovery";
 
-export default function RouteError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
-  // The message can carry internals, so only the digest is shown; the console keeps the detail.
-  useEffect(() => { console.error(error); }, [error]);
+export default function RouteError({ error, retry }: ErrorProps) {
   return (
-    <ErrorScreen
-      code="Error"
-      title="This page couldn't load"
-      message="Something went wrong while showing this page. Trying again usually works. If it keeps happening, send us the reference below."
-      reference={error.digest}
-      actions={[
-        { label: "Try again", onClick: reset, primary: true },
-        { label: "Home", href: "/" },
-      ]}
-    />
+    <Recovery kind="page" title="This page couldn’t load" error={error} retry={retry}>
+      Try again to reload this page. If the problem persists, open the console or return home.
+    </Recovery>
   );
 }
