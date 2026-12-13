@@ -196,7 +196,12 @@ export function DrillDialog({ target, onClose }: { target: DatabaseTargetSummary
                         </label>
                         <div className={`flex flex-wrap items-center gap-3 pl-[26px] transition-opacity ${enabled ? "" : "pointer-events-none opacity-40"}`} aria-disabled={!enabled}>
                           <Segmented label="How often" size="sm" value={interval} onChange={setInterval} options={INTERVALS} />
-                          {s.enabled && s.nextRunAt && <span className="text-xs text-console-ink-3">Next run {untilText(Date.parse(s.nextRunAt) - now)}</span>}
+                          {/* From the interval picked here, so the label follows the choice before it's saved. */}
+                          {enabled && (() => {
+                            const next = s.lastRunAt ? Date.parse(s.lastRunAt) + Number(interval) * 3_600_000 : now;
+                            const unsaved = !s.enabled || String(s.intervalHours) !== interval;
+                            return <span className="text-xs text-console-ink-3">Next run {untilText(next - now)}{unsaved ? " once saved" : ""}</span>;
+                          })()}
                         </div>
                         <label className={`flex cursor-pointer items-start gap-2.5 pl-[26px] transition-opacity ${enabled ? "" : "pointer-events-none opacity-40"}`}>
                           <input type="checkbox" checked={blocks} disabled={!enabled} onChange={(e) => setBlocks(e.target.checked)} className="mt-0.5 h-4 w-4 accent-[var(--al-accent)]" />
