@@ -14,6 +14,7 @@ import { HttpError } from "../../utils/http-error";
 
 const HIBP_RANGE_URL = "https://api.pwnedpasswords.com/range/";
 const CACHE_TTL_MS = 60 * 60 * 1000;
+const PREFIX_CACHE_MAX = 500;
 const prefixCache = new Map<
   string,
   { suffixes: Map<string, number>; at: number }
@@ -45,7 +46,13 @@ async function fetchPrefixCounts(
     }
   }
 
+  // Each prefix holds about a thousand suffixes, and anyone can submit passwords at
+  // registration, so the cache keeps only the newest prefixes (Maps iterate oldest first).
+  prefixCache.delete(prefix);
   prefixCache.set(prefix, { suffixes, at: Date.now() });
+  while (prefixCache.size > PREFIX_CACHE_MAX) {
+    prefixCache.delete(prefixCache.keys().next().value!);
+  }
   return suffixes;
 }
 
