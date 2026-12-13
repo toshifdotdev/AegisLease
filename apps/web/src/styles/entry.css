@@ -78,7 +78,45 @@
     background: none;
     border: 0;
   }
-  .auth-page.grid { grid-template-rows: auto auto; align-content: center; }
+  .auth-page.grid {
+    grid-template-rows: auto auto;
+    align-content: center;
+    isolation: isolate;
+    position: relative;
+    overflow-x: clip;
+    background: radial-gradient(ellipse 85% 24% at 95% 102%, #15152e, transparent), #030305;
+  }
+  /* Keep the old mobile header light behind the brand and clear of the form. */
+  .auth-page.grid::before, .auth-page.grid::after {
+    content: "";
+    pointer-events: none;
+    position: absolute;
+    z-index: -1;
+    inset: 0 0 auto;
+    height: min(62svh, 540px);
+  }
+  .auth-page.grid::before {
+    inset-inline: -12%;
+    background:
+      radial-gradient(ellipse 53% 60% at 14% 6%, #39e2d737, transparent 76%),
+      radial-gradient(ellipse 51% 67% at 85% 10%, #4850d44d, transparent 74%),
+      radial-gradient(ellipse 49% 55% at 50% 28%, #248ce724, transparent 80%);
+  }
+  .auth-page.grid::after {
+    background-image:
+      linear-gradient(to right, #ffffff08 1px, transparent 1px),
+      linear-gradient(to bottom, #ffffff08 1px, transparent 1px);
+    background-size: 56px 56px;
+    background-position: center top;
+    mask-image: linear-gradient(black, transparent 90%);
+  }
+}
+@media (max-width: 1023px) and (prefers-reduced-motion: no-preference) {
+  .auth-page.grid::before { animation: auth-drift 14s ease-in-out infinite alternate; }
+}
+@keyframes auth-drift {
+  from { transform: translateX(-4%); }
+  to { transform: translateX(4%) scale(1.08); }
 }
 @media (max-width: 640px) {
   :is(.auth-page, .transfer-page) .noir-input { font-size: 16px; }

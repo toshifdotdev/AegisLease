@@ -72,6 +72,8 @@ Visible Google Chrome on the production build at `9e47953`. The local walkthroug
 
 The approved homepage is **Light & Vapor**. “Secrets that evaporate when the clock hits zero.” remains real, selectable text. The browser samples the italic word once to place the rising flecks. A single six-second pass ends on a still frame. When reduced motion is enabled the sky is drawn once, with no text sampling or animation loop. The sign-in illustration keeps its solid finish.
 
+Sign-in and registration use a [cursor light](screenshots/design/auth-cursor-light.webm) over the desktop illustration. Below 1024 px, the [original mobile glow and grid](screenshots/design/auth-mobile-glow.webm) sit behind the brand row. The forms keep their position and the small key stays removed. The background uses CSS alone and stays still with reduced motion. I checked 320, 390, 820 and 1440 px in visible Chrome. The background update changes only the mobile login baseline, `public-login-mobile.png`.
+
 | Visible Chrome | Before | Light & Vapor | In motion | Recording |
 | --- | --- | --- | --- | --- |
 | 1440 px | [Original](screenshots/design/before/home-1440.png) | [Homepage](screenshots/design/after/home-1440.png) | [Frame](screenshots/design/after/motion-1440.png) | [WebM](screenshots/design/lease-motion.webm) |
