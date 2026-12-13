@@ -1,5 +1,7 @@
 "use client";
 
+import { EmptyMark } from "../empty-mark";
+
 import { Fragment, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Dropdown } from "@heroui/react";
@@ -78,7 +80,8 @@ export function WebhooksPage() {
             Webhooks could not be loaded. <button type="button" className="text-[var(--al-accent)] underline" onClick={() => void webhooks.refetch()}>Try again</button>
           </p>
         ) : !list.length ? (
-          <div className="mx-auto max-w-lg px-6 py-12 text-center">
+          <div className="mx-auto max-w-lg px-6 py-9 text-center">
+            <EmptyMark kind="webhook" />
             <p className="text-console-ink-2">No webhooks in {activeProject.name} yet.</p>
             <p className="mt-1 text-console-ink-3">Send canary trips, kill switch runs and secret changes to your own alerting or chat, signed so the receiver can check they came from AegisLease.</p>
             {canManage && included && <Button size="sm" variant="primary" className="mx-auto mt-4" onPress={() => setDialog({ kind: "add" })}><Plus className="h-3.5 w-3.5" />Add webhook</Button>}

@@ -1,5 +1,7 @@
 "use client";
 
+import { EmptyMark } from "../empty-mark";
+
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -91,7 +93,8 @@ export function DriftPage() {
             Environments could not be compared. <button type="button" className="text-[var(--al-accent)] underline" onClick={() => void report.refetch()}>Try again</button>
           </p>
         ) : !data?.totalUniqueKeys ? (
-          <div className="px-6 py-12 text-center">
+          <div className="px-6 py-9 text-center">
+            <EmptyMark kind="drift" />
             <p className="text-console-ink-2">No secrets in {activeProject.name} yet.</p>
             <p className="mt-1 text-console-ink-3">Add some under <Link href={sectionHref("vault")} className="text-[var(--al-accent)] hover:underline">Secrets</Link> and this page shows where each key is missing.</p>
           </div>

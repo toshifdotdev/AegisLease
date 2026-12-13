@@ -1,5 +1,7 @@
 "use client";
 
+import { EmptyMark } from "../empty-mark";
+
 import { useState } from "react";
 import { Button, Tooltip } from "@heroui/react";
 import { CircleCheck, Clock3, FileCheck2, HeartPulse, Plus, RotateCw } from "lucide-react";
@@ -46,7 +48,7 @@ export function LeaseTable({ leases, now, mode, showDatabase = true, horizon, em
   const actions = useLeaseActions();
   const [receiptFor, setReceiptFor] = useState<string | null>(null);
   if (!leases.length) {
-    return <div className="px-4 py-12 text-center text-console-ink-3">{emptyText}</div>;
+    return <div className="px-4 py-9 text-center text-console-ink-3"><EmptyMark kind="leases" />{emptyText}</div>;
   }
   return (
     // `relative` keeps absolutely positioned descendants (the sr-only header) inside the scroll area.

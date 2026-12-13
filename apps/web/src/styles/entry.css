@@ -1,0 +1,106 @@
+.auth-page, .transfer-page {
+  background: radial-gradient(ellipse at 50% -12%, #1a1a1d, transparent 65%), #030304;
+}
+.auth-page.grid { position: relative; isolation: isolate; overflow: clip; background: #030305; }
+.auth-panel {
+  border-right: 1px solid #242426;
+  background:
+    radial-gradient(ellipse 67% 41% at 52% 43%, #212123, transparent 88%),
+    radial-gradient(ellipse 80% 55% at 14% -10%, #19191a, transparent 90%),
+    #070708;
+}
+.auth-art {
+  pointer-events: none;
+  background: url('/brand/lease-dial.svg') center/contain no-repeat;
+  height: clamp(230px, 42vh, 370px);
+}
+@media (min-width: 1024px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  /* Keep the sweep wider than the cutout in the key. */
+  .auth-art .reflection rect { x: -9px; width: 39px; }
+  .auth-art .reflection {
+    transform: translateX(var(--glint-x, -52px));
+    transition: opacity .3s ease, transform .14s ease-out;
+    opacity: 0;
+  }
+  .auth-panel[data-lit] .reflection { opacity: 1; }
+}
+:is(.auth-page, .transfer-page) .specular-card {
+  background: linear-gradient(160deg, #141416, #0a0a0c);
+  border: 1px solid #2b2b30;
+  box-shadow: inset 0 1px #f0f0f30a, 0 18px 72px -32px #040407;
+}
+:is(.auth-page, .transfer-page) .noir-input {
+  background: #070708;
+  border-color: #363639;
+  font-size: .875rem;
+  line-height: 1.4rem;
+}
+:is(.auth-page, .transfer-page) .noir-input::placeholder { color: #949497; }
+:is(.auth-page, .transfer-page) .noir-input:focus {
+  border-color: #a3a3ae;
+  box-shadow: 0 0 0 3px #7f7f8235;
+}
+:is(.auth-page, .transfer-page) .text-neutral-500 { color: #a6a6a9; }
+:is(.auth-page, .transfer-page) .text-neutral-400 { color: #bdbdc0; }
+.auth-page .specular-card label { letter-spacing: .035em; }
+.auth-page button { min-height: 36px; }
+.auth-page .grid-cols-3 button { padding-inline: .25rem; }
+:is(.auth-page, .transfer-page) button.bg-white {
+  min-height: 43px;
+  font-size: .875rem;
+  border-radius: .625rem;
+  box-shadow: none;
+  transition: background-color .18s;
+}
+:is(.auth-page, .transfer-page) button.bg-white:hover:enabled { background-color: #e6e6e8; }
+@media (max-width: 1023px) {
+  .auth-panel {
+    width: min(100%, 512px);
+    margin: auto;
+    background: none;
+    border: 0;
+  }
+  .auth-page.grid {
+    grid-template-rows: auto auto;
+    align-content: center;
+    isolation: isolate;
+    position: relative;
+    overflow-x: clip;
+    background: radial-gradient(ellipse 85% 24% at 95% 102%, #15152e, transparent), #030305;
+  }
+  /* Keep the old mobile header light behind the brand and clear of the form. */
+  .auth-page.grid::before, .auth-page.grid::after {
+    content: "";
+    pointer-events: none;
+    position: absolute;
+    z-index: -1;
+    inset: 0 0 auto;
+    height: min(62svh, 540px);
+  }
+  .auth-page.grid::before {
+    inset-inline: -12%;
+    background:
+      radial-gradient(ellipse 53% 60% at 14% 6%, #39e2d737, transparent 76%),
+      radial-gradient(ellipse 51% 67% at 85% 10%, #4850d44d, transparent 74%),
+      radial-gradient(ellipse 49% 55% at 50% 28%, #248ce724, transparent 80%);
+  }
+  .auth-page.grid::after {
+    background-image:
+      linear-gradient(to right, #ffffff08 1px, transparent 1px),
+      linear-gradient(to bottom, #ffffff08 1px, transparent 1px);
+    background-size: 56px 56px;
+    background-position: center top;
+    mask-image: linear-gradient(black, transparent 90%);
+  }
+}
+@media (max-width: 1023px) and (prefers-reduced-motion: no-preference) {
+  .auth-page.grid::before { animation: auth-drift 14s ease-in-out infinite alternate; }
+}
+@keyframes auth-drift {
+  from { transform: translateX(-4%); }
+  to { transform: translateX(4%) scale(1.08); }
+}
+@media (max-width: 640px) {
+  :is(.auth-page, .transfer-page) .noir-input { font-size: 16px; }
+  .auth-page .grid-cols-3 button { gap: .25rem; font-size: 11px; }
+}

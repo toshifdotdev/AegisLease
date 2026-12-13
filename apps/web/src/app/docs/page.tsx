@@ -14,47 +14,47 @@ export const metadata: Metadata = {
 
 export default function DocsPage() {
   return (
-    <div className="film-grain min-h-screen bg-canvas">
+    <div className="public-site reference-site min-h-screen bg-canvas">
       <Navbar />
 
-      <main className="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-20">
+      <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-14">
         {/* grid-cols-1 (minmax(0, 1fr)) and min-w-0: a long code line scrolls in its box
             instead of widening the column past a phone's screen. */}
         <div className="grid grid-cols-1 gap-10 lg:grid-cols-12">
           {/* Left Sticky Table of Contents */}
           <aside className="min-w-0 lg:col-span-3">
-            <div className="sticky top-24 space-y-5 rounded-2xl border border-white/8 bg-[#07070a] p-5">
+            <div className="sticky top-24 space-y-4 rounded-xl border border-line bg-[#0b0b0c] p-4">
               <div className="font-mono text-[11px] uppercase tracking-wider text-neutral-400">
                 Documentation
               </div>
-              <ul className="space-y-2.5 text-xs text-neutral-400">
+              <ul className="grid grid-cols-2 gap-1 text-xs text-neutral-400 lg:grid-cols-1 lg:text-[13px]">
                 <li>
-                  <a href="#quickstart" className="hover:text-white">
+                  <a href="#quickstart" className="block rounded-md py-1.5 hover:text-white">
                     1. 60-Second Quickstart
                   </a>
                 </li>
                 <li>
-                  <a href="#cli" className="hover:text-white">
+                  <a href="#cli" className="block rounded-md py-1.5 hover:text-white">
                     2. RAM-Only CLI Runner
                   </a>
                 </li>
                 <li>
-                  <a href="#sdk" className="hover:text-white">
+                  <a href="#sdk" className="block rounded-md py-1.5 hover:text-white">
                     3. TypeScript / Node SDK
                   </a>
                 </li>
                 <li>
-                  <a href="#mcp" className="hover:text-white">
+                  <a href="#mcp" className="block rounded-md py-1.5 hover:text-white">
                     4. MCP Server for AI Agents
                   </a>
                 </li>
                 <li>
-                  <a href="#cicd" className="hover:text-white">
+                  <a href="#cicd" className="block rounded-md py-1.5 hover:text-white">
                     5. CI/CD Service Tokens
                   </a>
                 </li>
                 <li>
-                  <a href="#openapi" className="hover:text-white">
+                  <a href="#openapi" className="block rounded-md py-1.5 hover:text-white">
                     6. OpenAPI 3.1 Contract
                   </a>
                 </li>
@@ -63,29 +63,23 @@ export default function DocsPage() {
           </aside>
 
           {/* Main Documentation Content */}
-          <div className="min-w-0 space-y-12 lg:col-span-9">
+          <div className="min-w-0 space-y-8 lg:col-span-9">
             <div>
               <div className="font-mono text-xs text-neutral-500">
                 DEVELOPER REFERENCE
               </div>
               <h1 className="mt-2 text-3xl font-semibold tracking-tight text-white sm:text-5xl">
-                Zero-disk secret injection &amp;{" "}
-                <span className="font-display-serif font-normal italic">
-                  agentic
-                </span>{" "}
-                leasing.
+                Connect your first project
               </h1>
               <p className="mt-3 text-sm leading-relaxed text-neutral-400">
-                Integrate AegisLease into local development, CI/CD pipelines,
-                Node.js microservices, and MCP-compatible autonomous agents in
-                minutes.
+                Start with the CLI, then connect your Node.js app, CI pipeline or MCP client.
               </p>
             </div>
 
             {/* 1. Quickstart */}
             <section
               id="quickstart"
-              className="specular-card space-y-4 rounded-2xl border border-white/10 bg-[#07070a] p-6 sm:p-8"
+              className="specular-card space-y-4 rounded-2xl border border-white/10 bg-[#07070a] p-4 sm:p-7"
             >
               <div className="flex items-center gap-2.5 text-white">
                 <Terminal className="h-4 w-4" />
@@ -112,7 +106,7 @@ npx aegislease run --project core-platform --env dev --db -- npm run dev`}
             {/* 2. CLI Reference */}
             <section
               id="cli"
-              className="specular-card space-y-4 rounded-2xl border border-white/10 bg-[#07070a] p-6 sm:p-8"
+              className="specular-card space-y-4 rounded-2xl border border-white/10 bg-[#07070a] p-4 sm:p-7"
             >
               <div className="flex items-center gap-2.5 text-white">
                 <Shield className="h-4 w-4" />
@@ -143,7 +137,7 @@ npx aegislease export --project core-platform --env staging --format dotenv`}
             {/* 3. SDK */}
             <section
               id="sdk"
-              className="specular-card space-y-4 rounded-2xl border border-white/10 bg-[#07070a] p-6 sm:p-8"
+              className="specular-card space-y-4 rounded-2xl border border-white/10 bg-[#07070a] p-4 sm:p-7"
             >
               <div className="flex items-center gap-2.5 text-white">
                 <Code2 className="h-4 w-4" />
@@ -176,7 +170,7 @@ await aegis.revokeLease(lease.lease.id);`}
             {/* 4. MCP */}
             <section
               id="mcp"
-              className="specular-card space-y-4 rounded-2xl border border-white/10 bg-[#07070a] p-6 sm:p-8"
+              className="specular-card space-y-4 rounded-2xl border border-white/10 bg-[#07070a] p-4 sm:p-7"
             >
               <div className="flex items-center gap-2.5 text-white">
                 <Cpu className="h-4 w-4" />
@@ -212,7 +206,7 @@ await aegis.revokeLease(lease.lease.id);`}
             {/* 5. CI/CD */}
             <section
               id="cicd"
-              className="specular-card space-y-4 rounded-2xl border border-white/10 bg-[#07070a] p-6 sm:p-8"
+              className="specular-card space-y-4 rounded-2xl border border-white/10 bg-[#07070a] p-4 sm:p-7"
             >
               <h2 className="text-lg font-semibold text-white">
                 5. Environment-Locked CI/CD Service Tokens
@@ -229,7 +223,7 @@ await aegis.revokeLease(lease.lease.id);`}
             {/* 6. OpenAPI */}
             <section
               id="openapi"
-              className="specular-card flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/10 bg-[#07070a] p-6 sm:p-8"
+              className="specular-card flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/10 bg-[#07070a] p-4 sm:p-7"
             >
               <div className="space-y-1">
                 <div className="flex items-center gap-2 text-white">

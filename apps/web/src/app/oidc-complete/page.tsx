@@ -1,5 +1,7 @@
 "use client";
 
+import "@/styles/entry.css";
+
 import React, { useEffect, useRef, useState } from "react";
 import { takeAuthDestination } from "@/lib/auth-destination";
 import Link from "next/link";
@@ -48,7 +50,7 @@ export default function OidcCompletePage() {
       saveStoredSession({ accessToken, refreshToken });
       router.replace(takeAuthDestination());
     } else {
-      setError("No SSO session tokens were found in the callback fragment.");
+      setError("This sign-in link is incomplete. Sign in again to continue.");
     }
   }, [router]);
 
@@ -76,7 +78,7 @@ export default function OidcCompletePage() {
   };
 
   return (
-    <div className="film-grain flex min-h-screen flex-col items-center justify-center bg-canvas px-4">
+    <div className="auth-page flex min-h-screen flex-col items-center justify-center bg-canvas px-4">
       <div className="specular-card w-full max-w-md rounded-2xl border border-white/11 bg-[#08080b] p-8 text-center">
         <div className="mx-auto mb-5 flex h-10 w-10 items-center justify-center rounded-xl border border-white/15 bg-white/4">
           <AegisLogoMark className="h-5 w-5" />
@@ -85,7 +87,7 @@ export default function OidcCompletePage() {
         {error ? (
           <div className="space-y-4">
             <AlertTriangle className="mx-auto h-7 w-7 text-rose-400" />
-            <h1 className="text-lg font-semibold text-white">
+            <h1 className="text-xl font-semibold tracking-tight text-white">
               Single Sign-On failed
             </h1>
             <p className="font-mono text-xs text-rose-300">{error}</p>
@@ -99,7 +101,7 @@ export default function OidcCompletePage() {
         ) : ticket ? (
           <form onSubmit={submit} className="space-y-4 text-left">
             <div className="text-center">
-              <h1 className="text-lg font-semibold text-white">Two-factor authentication</h1>
+              <h1 className="text-xl font-semibold tracking-tight text-white">Two-factor authentication</h1>
               <p className="mt-1 text-xs text-neutral-400">
                 {useRecovery ? "Enter one of your recovery codes." : "Enter the 6-digit code from your authenticator app."}
               </p>

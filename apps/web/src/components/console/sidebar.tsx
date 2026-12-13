@@ -141,13 +141,13 @@ function WorkspaceSwitcher({ collapsed }: { collapsed: boolean }) {
           <>
             <span className="min-w-0 flex-1 leading-tight">
               <span className="block truncate text-[13.5px] font-semibold tracking-[-0.01em] text-console-ink">{activeOrg?.name ?? "No workspace"}</span>
-              {activeOrg && <span className="mt-0.5 block truncate text-[11.5px] text-console-ink-3">{tierLabel(activeOrg.planTier)} · {roleLabel(activeOrg.role)}</span>}
+              {activeOrg && <span className="mt-0.5 block truncate text-[11.5px] tabular-nums text-console-ink-3">{tierLabel(activeOrg.planTier)} · {roleLabel(activeOrg.role)}</span>}
             </span>
             <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-console-ink-3 transition-colors group-hover:text-console-ink-2" aria-hidden />
           </>
         )}
       </Dropdown.Trigger>
-      <Dropdown.Popover placement="bottom start" className="min-w-64 font-console">
+      <Dropdown.Popover placement="bottom start" className="min-w-64 border border-console-line-strong font-console">
         <Dropdown.Menu aria-label="Workspaces" onAction={(key) => (key === "__new" ? setOverlay("newOrg") : key === "__settings" ? router.push(sectionHref("workspace")) : setOrgId(String(key)))}>
           <Dropdown.Section>
             {profile.organizations.map((o) => (

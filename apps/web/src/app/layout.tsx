@@ -46,6 +46,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(process.env.APP_BASE_URL || "http://localhost:3000"),
   title: "AegisLease | Ephemeral Database & Secret Lease Broker",
   description:
     "Per-tenant AES-256-GCM secret vault, dynamic short-lived PostgreSQL roles, quota-limited AI API proxy, and RAM-only CLI injection.",

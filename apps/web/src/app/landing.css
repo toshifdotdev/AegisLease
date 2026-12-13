@@ -1,0 +1,245 @@
+.lease-intro {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding-bottom: clamp(3rem, 7vw, 6rem);
+  border-bottom: 1px solid var(--border-subtle);
+  background: radial-gradient(ellipse 48% 56% at 68% 22%, #19191b, #0b0b0d 52%, transparent),
+    linear-gradient(164deg, #080809, #040405 75%);
+}
+.lease-intro::before {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(#ffffff08 1px, transparent 1px), linear-gradient(90deg, #ffffff08 1px, transparent 1px);
+  background-size: 56px 56px;
+  mask-image: radial-gradient(ellipse 53% 48% at 74% 21%, #000c, transparent);
+}
+.lease-hero {
+  display: grid;
+  position: relative;
+  grid-template-columns: minmax(0, 1.04fr) minmax(0, 1fr);
+  padding-block: clamp(42px, 4.4vw, 78px) clamp(38px, 3.65vw, 62px);
+}
+.lease-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font: 500 11px var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: .11em;
+  color: #d4d2cf;
+}
+.lease-kicker svg:first-child { color: #e7d1b1; }
+.lease-kicker:hover { color: white; }
+.lease-hero h1 {
+  font-size: min(4.9vw, 65px);
+  letter-spacing: -.047em;
+  font-weight: 600;
+  line-height: 1.095;
+  color: #fcfcfd;
+  margin: 1.25rem 0 1.55rem;
+}
+.lease-hero em {
+  font: italic 400 1.21em/.8 var(--font-display), serif;
+  letter-spacing: -.022em;
+  margin-right: .07em;
+  color: #fff7ed;
+}
+.lease-hero p {
+  max-width: 29rem;
+  width: 95%;
+  font-size: clamp(14px, 1.64vw, 16px);
+  line-height: 1.63;
+  color: #bfc0c6;
+}
+.lease-actions { margin-top: 28px; }
+.lease-start, .lease-try {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 0 1.25rem;
+  min-height: 46px;
+  font-size: 14px;
+  font-weight: 600;
+  border-radius: 9px;
+  transition: background .18s, border-color .18s;
+}
+.lease-start {
+  color: #141417;
+  background: linear-gradient(#fff, #e2e1df);
+  box-shadow: 0 1px 2px #000a, inset 0 1px white, 0 0 28px #ffeed41c;
+}
+.lease-start:hover { background: #e0e0e3; }
+.lease-try {
+  border: 1px solid #37373b;
+  color: #ececef;
+  background: linear-gradient(#19191a, #111112);
+  box-shadow: inset 0 1px #ffffff0d;
+}
+.lease-try:hover { border-color: #b8b8bb; background: #2e2e31; }
+
+/* Align the illustration independently of text wrapping and web font loading. */
+.lease-instrument {
+  position: relative;
+  grid-area: 1 / 2;
+  align-self: start;
+  width: 102%;
+  aspect-ratio: 560 / 458;
+  margin: clamp(10px, 142px - 10vw, 65px) 0 0 -.6%;
+  background: url('/brand/lease-dial.svg') center / contain no-repeat;
+}
+.lease-instrument > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.lease-instrument .minute-bit { filter: drop-shadow(0 0 2px #f8d6947a); }
+.lease-hero .clock-face, .lease-hero .dial-lights { display: none; }
+
+.lease-terminal {
+  position: relative;
+  border: 1px solid #343438;
+  background: linear-gradient(162deg, #151517, #09090b 44%);
+  box-shadow: inset 0 1px #ffffff0d, 0 16px 40px -18px #000a;
+}
+.lease-terminal::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 10%;
+  width: 80%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, #e4d9ca66, transparent);
+}
+.lease-terminal button:not([aria-pressed="true"]):hover { background: #ffffff0a; }
+.lease-terminal button:active { box-shadow: inset 0 0 0 1px #ffffff30; }
+.site-home :is(#sandbox, #architecture) { scroll-margin-top: 58px; }
+.site-home h2 { text-wrap: balance; }
+.sql-bench { background: #09090b; border: 1px solid #303035; }
+
+@media (max-width: 760px) {
+  .lease-intro {
+    background: radial-gradient(ellipse 72% 56% at 50% 4%, #1d1d1e, #0a0a0c 57%, #040405);
+  }
+  .lease-intro::before {
+    background: repeating-conic-gradient(at 46% -50%, #f3e8d914 0deg, transparent 5deg 7deg, #f3e8d90c 9deg, transparent 16deg);
+    filter: blur(14px);
+    mask-image: linear-gradient(#000, transparent 62%);
+  }
+  .lease-hero {
+    display: block;
+    text-align: center;
+    padding-block: clamp(68px, 20vw, 100px) 44px;
+  }
+  .lease-hero .clock-face {
+    display: block;
+    position: absolute;
+    pointer-events: none;
+    top: 0;
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(164vw, 800px);
+    opacity: .44;
+    mask-image: linear-gradient(#000, #0008 56%, transparent 95%);
+  }
+  .lease-instrument {
+    position: absolute;
+    pointer-events: none;
+    top: clamp(186px, 53vw, 246px);
+    left: 50%;
+    width: min(218vw, 977px);
+    margin: 0;
+    background: none;
+    transform: translate(-50%, -50%) rotate(-12deg);
+    opacity: .29;
+    mask-image: linear-gradient(160deg, #fff 29%, #fff7 43%, #fff4 55%, #fff8 71%);
+  }
+  .lease-instrument .key-face { fill-opacity: .39; stroke: white; stroke-width: .24; }
+  .lease-instrument .key-edge { opacity: .43; }
+  .lease-instrument .key-shadow { opacity: .3; }
+  .lease-instrument .key-hatch { opacity: .48; }
+  .lease-kicker { font-size: 10.5px; letter-spacing: .14em; }
+  .lease-kicker svg { display: none; }
+  .lease-kicker::before, .lease-kicker::after {
+    content: "";
+    height: 1px;
+    width: 28px;
+    background: linear-gradient(90deg, transparent, #e4d6bb);
+  }
+  .lease-kicker::after { transform: scaleX(-1); }
+  .lease-hero h1 {
+    font-size: clamp(31px, 9.8vw, 50px);
+    line-height: 1.13;
+    letter-spacing: -.051em;
+    margin: 20px auto 22px;
+  }
+  .lease-hero em { letter-spacing: -.016em; margin-inline: .065em .04em; }
+  .lease-hero p { width: auto; margin: auto; font-size: 14px; max-width: 350px; text-wrap: balance; color: #c4c4c8; }
+  .lease-actions, .lease-links { justify-content: center; }
+  .lease-actions { margin-top: 23px; }
+  .lease-links { font-size: 12px; }
+  .lease-start, .lease-try { padding: 0 1rem; }
+  .lease-terminal button { font-size: 10.5px; padding: 7px 4px; }
+}
+@media (max-width: 365px) {
+  .lease-start, .lease-try { padding-inline: 12px; gap: 6px; font-size: 13px; }
+  .lease-kicker { font-size: 10px; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .lease-instrument .reflection { animation: polish 2.1s .45s ease-in-out backwards; }
+  .lease-hero .elapsed { stroke-dasharray: 1; animation: track-time 2.8s .12s ease-out both; }
+  .lease-hero .moving-light { animation: arc-fire 2.8s .12s ease-out both; }
+  .lease-start, .lease-try { transition: transform .15s ease, background .18s, border-color .18s; }
+  .lease-start:active, .lease-try:active { transform: translateY(1px) scale(.985); }
+  .lease-start svg { transition: transform .2s ease; }
+  .lease-start:hover svg { transform: translateX(3px); }
+}
+
+@media (min-width: 761px) and (prefers-reduced-motion: no-preference) {
+  .lease-hero .dial-lights { display: block; }
+  .dial-lights .outer-light { animation: orbit-once 5.25s .3s cubic-bezier(.23,.4,.39,.97) both; }
+  .dial-lights .dial-hand { animation: dial-sweep 2.72s .6s ease-in-out both; }
+  .dial-lights .elapsed { animation: dial-arc 2.72s .6s ease-in-out both; }
+  .dial-lights .signal {
+    stroke: #efeee9;
+    stroke-width: 1.5;
+    stroke-dasharray: 38 200;
+    animation: lease-signal .7s ease-in-out both;
+  }
+  .dial-lights .revoked { animation-delay: 3.4s; }
+  .dial-lights .recorded { animation-delay: 3.95s; }
+}
+@keyframes orbit-once {
+  from { opacity: 0; transform: rotate(-120deg); }
+  23%, 72% { opacity: .86; }
+  to { opacity: 0; transform: rotate(121deg); }
+}
+@keyframes dial-sweep {
+  from { transform: rotate(0); opacity: 0; }
+  10%, 85% { opacity: 1; }
+  to { transform: rotate(90deg); opacity: 0; }
+}
+@keyframes dial-arc {
+  from { stroke-dashoffset: 1; }
+  80% { opacity: 1; }
+  to { stroke-dashoffset: 0; opacity: 0; }
+}
+@keyframes lease-signal {
+  from { stroke-dashoffset: 39; opacity: 0; }
+  50% { opacity: 1; }
+  to { stroke-dashoffset: -155; opacity: 0; }
+}
+@keyframes track-time {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
+}
+@keyframes arc-fire {
+  from { opacity: 0; transform: rotate(-60deg); }
+  10%, 84% { opacity: 1; }
+  to { opacity: 0; transform: rotate(50deg); }
+}
+@keyframes polish {
+  from { transform: translateX(-52px); }
+  to { transform: translateX(94px); }
+}

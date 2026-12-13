@@ -96,11 +96,11 @@ function AttentionBanner() {
   return (
     <div role="status" className={`mb-6 flex items-center gap-3 rounded-lg border px-4 py-2.5 ${critical ? "border-[var(--al-red)]/30 bg-[var(--al-red)]/[0.06]" : "border-brand-amber/25 bg-brand-amber/[0.05]"}`}>
       <Icon className={`h-4 w-4 shrink-0 ${critical ? "text-[var(--al-red)]" : "text-brand-amber"}`} aria-hidden />
-      <p className="min-w-0 flex-1 truncate">
+      <p className="min-w-0 flex-1 [overflow-wrap:anywhere]">
         <span className="font-medium">{top.title}</span>
-        <span className="text-console-ink-2"> · {top.detail}</span>
+        <span className="mt-0.5 block text-xs text-console-ink-2">{top.detail}</span>
       </p>
-      <button type="button" onClick={() => setOverlay("inbox")} className="shrink-0 font-medium text-console-ink hover:underline">
+      <button type="button" onClick={() => setOverlay("inbox")} className="shrink-0 rounded-md border border-current/25 px-2.5 py-1 font-medium text-console-ink hover:bg-white/5">
         {more > 0 ? `Review · ${more} more` : "Review"}
       </button>
     </div>
@@ -149,11 +149,11 @@ function SelectedDatabase({ target, leases, now, loading, onIssue }: {
   return (
     <div role="tabpanel" aria-label={target.name}>
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-        <p className="text-console-ink-3">
-          PostgreSQL · schema {target.defaultSchema} · leases up to {formatLength(target.maxLeaseTtlSeconds)}
+        <p className="text-console-ink-2 [overflow-wrap:anywhere]">
+          PostgreSQL · schema <span className="font-console-mono text-xs">{target.defaultSchema}</span> · leases up to {formatLength(target.maxLeaseTtlSeconds)}
           {roles > 0 && <> · {roles} approved role{roles === 1 ? "" : "s"}</>}
         </p>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Link href={`${sectionHref("leases")}?target=${encodeURIComponent(target.id)}`} className="text-console-ink-2 hover:text-console-ink">History</Link>
           {/* Admins issue directly; everyone else can also ask for more than their role allows. */}
           {!canManage && (
@@ -161,7 +161,7 @@ function SelectedDatabase({ target, leases, now, loading, onIssue }: {
               Request access
             </Button>
           )}
-          <Button size="sm" variant="secondary" onPress={onIssue}><KeyRound className="h-3.5 w-3.5" />Issue lease</Button>
+          <Button size="sm" variant="primary" onPress={onIssue}><KeyRound className="h-3.5 w-3.5" />Issue lease</Button>
         </div>
       </div>
       <div className="border-t border-console-line">

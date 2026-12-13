@@ -1,5 +1,7 @@
 "use client";
 
+import "@/styles/entry.css";
+
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { CheckCircle2, AlertTriangle, ArrowRight } from "lucide-react";
@@ -37,7 +39,7 @@ export default function VerifyEmailPage() {
   }, []);
 
   return (
-    <div className="film-grain flex min-h-screen flex-col items-center justify-center bg-canvas px-4">
+    <div className="auth-page flex min-h-screen flex-col items-center justify-center bg-canvas px-4">
       <div className="w-full max-w-md">
         <Link href="/" className="mb-8 inline-flex items-center gap-2.5">
           <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-white/4">
@@ -46,7 +48,7 @@ export default function VerifyEmailPage() {
           <span className="text-sm font-semibold text-white">AegisLease</span>
         </Link>
 
-        <div className="specular-card rounded-2xl border border-white/11 bg-[#08080b] p-7 text-center sm:p-8">
+        <div className="specular-card rounded-2xl border border-white/11 bg-[#08080b] p-5 text-center sm:p-8">
           {status === "verifying" && (
             <div className="space-y-3 py-4">
               <div className="mx-auto h-6 w-6 animate-spin rounded-full border-2 border-white/20 border-t-white" />

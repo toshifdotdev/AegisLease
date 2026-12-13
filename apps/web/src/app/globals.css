@@ -4,6 +4,7 @@
 @import '../styles/heroui.css';
 @import '../styles/console-theme.css';
 @import '../styles/console.css';
+@import '../styles/public.css';
 
 /* Marketing-site tokens. accent/surface are left to HeroUI, which owns those
    names; the marketing pages never used them as utilities. */

@@ -1,5 +1,7 @@
 "use client";
 
+import "@/styles/entry.css";
+
 import React, { useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, ArrowRight, CheckCircle2 } from "lucide-react";
@@ -31,7 +33,7 @@ export default function ForgotPasswordPage() {
   };
 
   return (
-    <div className="film-grain flex min-h-screen flex-col items-center justify-center bg-canvas px-4">
+    <div className="auth-page flex min-h-screen flex-col items-center justify-center bg-canvas px-4">
       <div className="w-full max-w-md">
         <Link href="/" className="mb-8 inline-flex items-center gap-2.5">
           <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-white/4">
@@ -40,7 +42,7 @@ export default function ForgotPasswordPage() {
           <span className="text-sm font-semibold text-white">AegisLease</span>
         </Link>
 
-        <div className="specular-card rounded-2xl border border-white/11 bg-[#08080b] p-7 sm:p-8">
+        <div className="specular-card rounded-2xl border border-white/11 bg-[#08080b] p-5 sm:p-8">
           {submitted ? (
             <div className="space-y-4">
               <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/15 bg-white/5">

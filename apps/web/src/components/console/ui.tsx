@@ -124,7 +124,7 @@ export function Segmented<T extends string>({ label, value, onChange, options, s
             aria-checked={on}
             disabled={o.disabled}
             onClick={() => onChange(o.id)}
-            className={`${SEGMENT_ITEM} ${size === "sm" ? "h-[22px] px-2.5 text-xs" : "h-7 px-3 text-[13px]"} ${on ? "text-console-ink" : "text-console-ink-3 hover:bg-white/[0.03] hover:text-console-ink-2"}`}
+            className={`${SEGMENT_ITEM} ${size === "sm" ? "h-6 px-2.5 text-xs" : "h-7 px-3 text-[13px]"} ${on ? "text-console-ink" : "text-console-ink-3 hover:bg-white/[0.03] hover:text-console-ink-2"}`}
           >
             {on && <motion.span layoutId={pill} transition={SEGMENT_SPRING} aria-hidden className={SEGMENT_PILL} />}
             {/* One flex row, so a leading dot or icon lines up with the text. */}
@@ -141,10 +141,10 @@ export function Segmented<T extends string>({ label, value, onChange, options, s
 
 /** Shared by Segmented and the top bar's environment switch. */
 /** Without a display class, so callers can hide or stretch it. */
-export const SEGMENT_TRACK_BASE = "items-center gap-0.5 rounded-[10px] border border-console-line bg-[#08090b] p-[3px] shadow-[inset_0_1px_2px_rgba(0,0,0,0.5)]";
-export const SEGMENT_TRACK = `inline-flex ${SEGMENT_TRACK_BASE}`;
+export const SEGMENT_TRACK_BASE = "items-center gap-0.5 rounded-[10px] border border-console-line bg-console-field p-[3px] shadow-[inset_0_1px_2px_rgba(0,0,0,0.5)]";
+export const SEGMENT_TRACK = `inline-flex max-w-full flex-wrap ${SEGMENT_TRACK_BASE}`;
 export const SEGMENT_ITEM = "relative flex items-center justify-center gap-1.5 rounded-[7px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[var(--al-accent)] disabled:opacity-40";
-export const SEGMENT_PILL = "absolute inset-0 rounded-[7px] bg-[linear-gradient(180deg,#25272e,#1b1d22)] shadow-[0_1px_2px_rgba(0,0,0,0.55),inset_0_0_0_1px_rgba(255,255,255,0.08),inset_0_1px_0_rgba(255,255,255,0.07)]";
+export const SEGMENT_PILL = "absolute inset-0 rounded-[7px] bg-[linear-gradient(180deg,#2a2c32,#202127)] shadow-[0_1px_2px_rgba(0,0,0,0.55),inset_0_0_0_1px_rgba(255,255,255,0.08),inset_0_1px_0_rgba(255,255,255,0.07)]";
 export const SEGMENT_SPRING = { type: "spring", stiffness: 520, damping: 40, mass: 0.8 } as const;
 
 export type TagTone = "neutral" | "ok" | "warn" | "danger" | "accent";

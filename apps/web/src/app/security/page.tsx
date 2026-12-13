@@ -68,36 +68,31 @@ const BENCHMARKS = [
 
 export default function SecurityArchitecturePage() {
   return (
-    <div className="film-grain min-h-screen bg-canvas">
+    <div className="public-site reference-site min-h-screen bg-canvas">
       <Navbar />
 
-      <main className="mx-auto max-w-5xl px-4 py-16 sm:px-6 sm:py-24">
+      <main className="mx-auto max-w-5xl px-4 py-10 sm:px-6 sm:py-16">
         <div className="max-w-3xl">
-          <div className="inline-flex items-center gap-2 rounded-md border border-white/[0.14] bg-white/3 px-3 py-1.5 font-mono text-[11px] text-neutral-300">
-            <Lock className="h-3.5 w-3.5 text-white" />
-            <span>ZERO-TRUST ARCHITECTURE SPECIFICATION</span>
+          <div className="inline-flex items-center gap-2 font-mono text-xs uppercase tracking-widest text-white">
+            <Lock className="h-4 w-4" aria-hidden /> Security architecture
           </div>
-          <h1 className="mt-4 text-3xl font-semibold tracking-tight text-white sm:text-5xl">
-            Engineered from cryptographic{" "}
-            <span className="font-display-serif font-normal italic">
-              first principles.
-            </span>
+          <h1 className="mt-4 text-4xl font-semibold tracking-tight text-white sm:text-5xl">
+            How AegisLease protects access
           </h1>
-          <p className="mt-4 text-sm leading-relaxed text-neutral-400 sm:text-base sm:leading-6">
-            AegisLease assumes networks are hostile, developer laptops get
-            compromised, and AI agents hallucinate. Every subsystem enforces
-            least privilege, bounded lifetime, and mathematical tamper evidence.
+          <p className="mt-4 text-[15px] leading-6 text-neutral-400">
+            Follow a credential from encrypted storage to a time-limited role.
+            See how revocation works and how to verify the audit trail.
           </p>
         </div>
 
-        <div className="mt-14 space-y-6">
+        <div className="mt-9 space-y-6">
           {PILLARS.map((p) => (
             <div
               key={p.title}
               className="specular-card rounded-2xl border border-white/10 bg-[#07070a] p-6 sm:p-8"
             >
               <div className="flex items-center gap-3">
-                <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/15 bg-white/4">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/25 bg-white/10">
                   <p.icon className="h-4 w-4 text-white" />
                 </span>
                 <h2 className="text-lg font-semibold text-white sm:text-xl">

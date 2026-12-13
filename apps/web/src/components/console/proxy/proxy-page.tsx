@@ -1,5 +1,7 @@
 "use client";
 
+import { EmptyMark } from "../empty-mark";
+
 import Link from "next/link";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -109,7 +111,8 @@ export function ProxyPage() {
               <Button size="sm" variant="secondary" onPress={() => void leases.refetch()}>Try again</Button>
             </div>
           ) : tokens.length === 0 ? (
-            <div className="px-6 py-12 text-center text-console-ink-3">
+            <div className="px-6 py-9 text-center text-console-ink-3">
+              <EmptyMark kind="proxy" />
               No live proxy tokens. Create one, or let an agent create its own through <code className="font-console-mono text-xs">aegis_proxy_call</code>.
             </div>
           ) : matchingTokens.length === 0 ? (

@@ -11,20 +11,20 @@ export const metadata: Metadata = {
 
 export default function TermsPage() {
   return (
-    <div className="film-grain min-h-screen bg-canvas">
+    <div className="public-site policies min-h-screen bg-canvas">
       <Navbar />
 
-      <main className="mx-auto max-w-3xl px-4 py-16 sm:px-6 sm:py-24">
-        <div className="font-mono text-xs text-neutral-500">
+      <main className="mx-auto max-w-3xl px-4 py-10 sm:px-6 sm:py-16">
+        <div className="font-mono text-[11px] tracking-wider text-neutral-400">
           EFFECTIVE DECEMBER 1, 2026
         </div>
-        <h1 className="mt-2 text-3xl font-semibold tracking-tight text-white sm:text-4xl">
+        <h1 className="mt-2 text-3xl font-semibold tracking-tight text-white sm:text-5xl">
           Terms of Service
         </h1>
 
-        <div className="specular-card mt-8 space-y-6 rounded-2xl border border-white/10 bg-[#07070a] p-6 text-xs leading-relaxed text-neutral-300 sm:p-8 sm:text-sm sm:leading-5">
-          <section className="space-y-2">
-            <h2 className="text-base font-semibold text-white">
+        <div className="mt-9 border-t border-line">
+          <section className="space-y-3 border-b border-line py-7 text-[15px] leading-7">
+            <h2 className="text-lg font-semibold tracking-tight text-white">
               1. Scope of Service
             </h2>
             <p className="text-neutral-400">
@@ -36,8 +36,8 @@ export default function TermsPage() {
             </p>
           </section>
 
-          <section className="space-y-2">
-            <h2 className="text-base font-semibold text-white">
+          <section className="space-y-3 border-b border-line py-7 text-[15px] leading-7">
+            <h2 className="text-lg font-semibold tracking-tight text-white">
               2. Account Security &amp; Key Custody
             </h2>
             <p className="text-neutral-400">
@@ -49,8 +49,8 @@ export default function TermsPage() {
             </p>
           </section>
 
-          <section className="space-y-2">
-            <h2 className="text-base font-semibold text-white">
+          <section className="space-y-3 border-b border-line py-7 text-[15px] leading-7">
+            <h2 className="text-lg font-semibold tracking-tight text-white">
               3. Acceptable Use
             </h2>
             <p className="text-neutral-400">
@@ -61,8 +61,8 @@ export default function TermsPage() {
             </p>
           </section>
 
-          <section className="space-y-2">
-            <h2 className="text-base font-semibold text-white">
+          <section className="space-y-3 border-b border-line py-7 text-[15px] leading-7">
+            <h2 className="text-lg font-semibold tracking-tight text-white">
               4. Subscriptions, Merchant of Record &amp; Cancellation
             </h2>
             <p className="text-neutral-400">
@@ -75,8 +75,8 @@ export default function TermsPage() {
             </p>
           </section>
 
-          <section className="space-y-2">
-            <h2 className="text-base font-semibold text-white">
+          <section className="space-y-3 border-b border-line py-7 text-[15px] leading-7">
+            <h2 className="text-lg font-semibold tracking-tight text-white">
               5. Availability &amp; Limitation of Liability
             </h2>
             <p className="text-neutral-400">

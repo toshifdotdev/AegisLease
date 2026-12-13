@@ -1,5 +1,7 @@
 "use client";
 
+import { EmptyMark } from "../empty-mark";
+
 import { Fragment, useState } from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -80,7 +82,8 @@ export function CanariesPage() {
             Canaries could not be loaded. <button type="button" className="text-[var(--al-accent)] underline" onClick={() => void canaries.refetch()}>Try again</button>
           </p>
         ) : !list.length ? (
-          <div className="mx-auto max-w-lg px-6 py-12 text-center">
+          <div className="mx-auto max-w-lg px-6 py-9 text-center">
+            <EmptyMark kind="canary" />
             <Flame className="mx-auto h-5 w-5 text-console-ink-3" aria-hidden />
             <p className="mt-3 text-console-ink-2">No canaries in {activeProject.name} yet.</p>
             <p className="mt-1 text-console-ink-3">

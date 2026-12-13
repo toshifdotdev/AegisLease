@@ -12,7 +12,7 @@ import { NAV, SECTIONS, sectionHref } from "./sections";
 
 const ENVS: Array<[EnvironmentName, string]> = [["prod", "Production"], ["staging", "Staging"], ["dev", "Development"]];
 
-const item = "flex h-9 cursor-pointer items-center gap-3 rounded-lg px-3 text-console-ink-2 data-[selected=true]:bg-white/[0.06] data-[selected=true]:text-console-ink";
+const item = "flex h-9 cursor-pointer items-center gap-3 rounded-lg px-3 text-console-ink-2 data-[selected=true]:bg-[#24262c] data-[selected=true]:text-console-ink";
 const group = "px-1.5 pb-1 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:pt-3 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:text-console-ink-3";
 
 /** ⌘K: jump to any page, switch project or environment, and run common actions. */
@@ -32,10 +32,10 @@ export function CommandMenu({ onToggleSidebar }: { onToggleSidebar: () => void }
       label="Command menu"
       loop
       overlayClassName="fixed inset-0 z-[100000] bg-black/55 backdrop-blur-[2px] console-fade-in"
-      contentClassName="fixed left-1/2 top-[14vh] z-[100001] w-[min(560px,calc(100vw-2rem))] -translate-x-1/2 overflow-hidden rounded-xl border border-console-line-strong bg-[#14161b] font-console text-[13px] text-console-ink shadow-[0_30px_80px_-20px_rgba(0,0,0,.8)] console-pop-in"
+      contentClassName="fixed left-1/2 top-[14vh] z-[100001] w-[min(560px,calc(100vw-2rem))] -translate-x-1/2 overflow-hidden rounded-xl border border-console-line-strong bg-console-panel font-console text-sm text-console-ink shadow-[0_30px_80px_-20px_rgba(0,0,0,.8)] console-pop-in"
     >
-      <div className="flex h-12 items-center gap-3 border-b border-console-line px-4">
-        <Search className="h-4 w-4 text-console-ink-3" aria-hidden />
+      <div className="flex h-14 items-center gap-3 border-b border-console-line px-4">
+        <Search className="h-4 w-4 text-[var(--al-accent)]" aria-hidden />
         <Command.Input value={search} onValueChange={setSearch} placeholder="Search, or type a request like “read-only prod replica 30m”" className="flex-1 bg-transparent text-sm outline-none placeholder:text-console-ink-3" />
         <kbd className="rounded border border-console-line-strong px-1.5 text-[11px] text-console-ink-3">esc</kbd>
       </div>

@@ -1,5 +1,7 @@
 "use client";
 
+import { EmptyMark } from "../empty-mark";
+
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Dropdown, Tooltip } from "@heroui/react";
 import { ChevronDown, Copy, Download, Ellipsis, Eye, EyeOff, History, Plus, RotateCw, Search, Upload } from "lucide-react";
@@ -163,7 +165,8 @@ export function SecretsPage() {
           secrets.isLoading ? <Loading label="Loading secrets" />
             : secrets.isError ? <LoadError what="Secrets" retry={() => void secrets.refetch()} />
               : !all.length ? (
-                <div className="px-6 py-12 text-center">
+                <div className="px-6 py-9 text-center">
+                  <EmptyMark kind="tokens" />
                   <p className="text-console-ink-2">No secrets in {ENV_LABEL[env]} yet.</p>
                   {canUse && (
                     <div className="mt-4 flex justify-center gap-2">

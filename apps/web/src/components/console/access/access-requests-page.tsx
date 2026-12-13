@@ -1,5 +1,7 @@
 "use client";
 
+import { EmptyMark } from "../empty-mark";
+
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@heroui/react";
@@ -85,7 +87,8 @@ export function AccessRequestsPage() {
         ) : requests.isError ? (
           <p role="alert" className="px-4 py-10 text-center text-console-ink-2">Requests could not be loaded. <button type="button" className="text-[var(--al-accent)] underline" onClick={() => void requests.refetch()}>Try again</button></p>
         ) : shown.length === 0 ? (
-          <div className="px-6 py-12 text-center text-console-ink-3">
+          <div className="px-6 py-9 text-center text-console-ink-3">
+            <EmptyMark kind="reviews" />
             {filter === "PENDING" ? "Nothing is waiting for review." : "No requests match these filters."}
           </div>
         ) : (

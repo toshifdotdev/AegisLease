@@ -4,29 +4,28 @@ import { AegisLogoMark } from "@/components/aegis-logos";
 
 export function SiteFooter() {
   return (
-    <footer className="border-t border-white/8 bg-black py-14">
+    <footer className="border-t border-white/8 bg-[#030304] py-12">
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
-        <div className="grid gap-10 pb-10 sm:grid-cols-2 lg:grid-cols-5">
-          <div className="lg:col-span-2">
+        <div className="grid grid-cols-2 gap-x-5 gap-y-8 pb-10 sm:gap-10 lg:grid-cols-5">
+          <div className="col-span-2">
             <Link href="/" className="inline-flex items-center gap-2.5">
-              <span className="flex h-7 w-7 items-center justify-center rounded-md border border-white/15 bg-white/4">
-                <AegisLogoMark className="h-4 w-4" />
+              <span className="flex h-8 w-8 items-center justify-center">
+                <AegisLogoMark className="h-8 w-8" />
               </span>
-              <span className="text-sm font-semibold tracking-tight text-white">
+              <span className="text-base font-semibold tracking-tight text-white">
                 AegisLease
               </span>
             </Link>
             <p className="mt-3 max-w-sm text-xs leading-relaxed text-neutral-400">
-              Zero-trust secret vault, dynamic PostgreSQL role broker, and
-              quota-limited AI API proxy built around short-lived credentials.
+              Short-lived database access, encrypted secrets and scoped API tokens for your team and its agents.
             </p>
           </div>
 
           <div>
-            <div className="font-mono text-[11px] uppercase tracking-wider text-neutral-500">
+            <div className="font-mono text-[11px] uppercase tracking-wider text-[#ababae]">
               Platform
             </div>
-            <ul className="mt-3 space-y-2 text-xs text-neutral-400">
+            <ul className="mt-3 space-y-3 text-[13px] text-[#c8c8cb]">
               <li>
                 <Link href="/#sandbox" className="transition hover:text-white">
                   Live SQL Sandbox
@@ -51,10 +50,10 @@ export function SiteFooter() {
           </div>
 
           <div>
-            <div className="font-mono text-[11px] uppercase tracking-wider text-neutral-500">
+            <div className="font-mono text-[11px] uppercase tracking-wider text-[#ababae]">
               Developers
             </div>
-            <ul className="mt-3 space-y-2 text-xs text-neutral-400">
+            <ul className="mt-3 space-y-3 text-[13px] text-[#c8c8cb]">
               <li>
                 <Link href="/docs" className="transition hover:text-white">
                   CLI &amp; SDK Quickstart
@@ -74,10 +73,10 @@ export function SiteFooter() {
           </div>
 
           <div>
-            <div className="font-mono text-[11px] uppercase tracking-wider text-neutral-500">
+            <div className="font-mono text-[11px] uppercase tracking-wider text-[#ababae]">
               Legal &amp; Trust
             </div>
-            <ul className="mt-3 space-y-2 text-xs text-neutral-400">
+            <ul className="mt-3 space-y-3 text-[13px] text-[#c8c8cb]">
               <li>
                 <Link href="/terms" className="transition hover:text-white">
                   Terms of Service
@@ -100,7 +99,7 @@ export function SiteFooter() {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-4 border-t border-white/[0.07] pt-6 font-mono text-[11px] text-neutral-500">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-t border-white/[0.07] pt-6 font-mono text-[11px] text-[#ababae]">
           <span>© {new Date().getFullYear()} AegisLease. All rights reserved.</span>
           <div className="flex items-center gap-4">
             <Link href="/docs#openapi" className="transition hover:text-neutral-300">
