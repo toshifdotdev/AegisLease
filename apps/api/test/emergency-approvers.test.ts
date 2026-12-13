@@ -229,7 +229,10 @@ describe("Named emergency approvers", () => {
     await requireTwo(owner, false).expect(200);
     await review(admin, waiting).expect(409);
     expect((await review(owner, waiting).expect(200)).body.approvalsRequired).toBe(2);
-    expect((await review(owner, await ask(owner, projectId, "prod")).expect(200)).body.approvalsRequired).toBe(1);
+    // The owner's own request needs another reviewer while one exists; it needs only one.
+    const ownProd = await ask(owner, projectId, "prod");
+    expect((await review(owner, ownProd).expect(403)).body.error).toBe("SELF_APPROVAL_FORBIDDEN");
+    expect((await review(admin, ownProd).expect(200)).body.approvalsRequired).toBe(1);
   });
 
   it("drops a first approval whose reviewer can no longer approve", async () => {
