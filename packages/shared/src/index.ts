@@ -43,7 +43,10 @@ export interface PlanQuota {
   /** Named emergency approvers and two approvals for production. */
   allowApprovalPolicies: boolean;
   allowKekRotation: boolean;
-  allowEnterpriseSso: boolean;
+  /** Workspace SAML sign-in. */
+  allowSaml: boolean;
+  /** SCIM directory provisioning. */
+  allowScim: boolean;
 }
 
 export const PLAN_QUOTAS: Record<PlanTier, PlanQuota> = {
@@ -52,7 +55,7 @@ export const PLAN_QUOTAS: Record<PlanTier, PlanQuota> = {
     maxSecretsPerProject: 25,
     maxDbTargets: 1,
     maxLeaseTtlSeconds: 3600,
-    maxSeats: 1,
+    maxSeats: 3,
     maxCanaries: 1,
     maxAuditRetentionDays: 365,
     allowScopedProxy: false,
@@ -60,7 +63,8 @@ export const PLAN_QUOTAS: Record<PlanTier, PlanQuota> = {
     allowScheduledDrills: false,
     allowApprovalPolicies: false,
     allowKekRotation: false,
-    allowEnterpriseSso: false,
+    allowSaml: false,
+    allowScim: false,
   },
   WARD: {
     maxProjects: 5,
@@ -75,7 +79,8 @@ export const PLAN_QUOTAS: Record<PlanTier, PlanQuota> = {
     allowScheduledDrills: false,
     allowApprovalPolicies: false,
     allowKekRotation: false,
-    allowEnterpriseSso: false,
+    allowSaml: false,
+    allowScim: false,
   },
   SHIELD: {
     maxProjects: 20,
@@ -90,14 +95,15 @@ export const PLAN_QUOTAS: Record<PlanTier, PlanQuota> = {
     allowScheduledDrills: true,
     allowApprovalPolicies: true,
     allowKekRotation: true,
-    allowEnterpriseSso: false,
+    allowSaml: true,
+    allowScim: false,
   },
   CITADEL: {
     maxProjects: 10000,
     maxSecretsPerProject: 100000,
     maxDbTargets: 1000,
     maxLeaseTtlSeconds: 604800,
-    maxSeats: 10000,
+    maxSeats: 50,
     maxCanaries: 10000,
     maxAuditRetentionDays: 3650,
     allowScopedProxy: true,
@@ -105,7 +111,8 @@ export const PLAN_QUOTAS: Record<PlanTier, PlanQuota> = {
     allowScheduledDrills: true,
     allowApprovalPolicies: true,
     allowKekRotation: true,
-    allowEnterpriseSso: true,
+    allowSaml: true,
+    allowScim: true,
   },
 };
 
@@ -138,25 +145,25 @@ export const PLAN_PRICING: Record<PlanTier, PlanPricing> = {
     monthlyUsd: 0,
     annualMonthlyEquivalentUsd: 0,
     annualTotalUsd: 0,
-    tagline: "Solo developers and local sandboxes",
+    tagline: "Small teams and side projects up to 3 people",
   },
   WARD: {
-    monthlyUsd: 24,
-    annualMonthlyEquivalentUsd: 19,
-    annualTotalUsd: 228,
+    monthlyUsd: 29,
+    annualMonthlyEquivalentUsd: 24,
+    annualTotalUsd: 288,
     tagline: "Early teams and startups up to 5 engineers",
   },
   SHIELD: {
-    monthlyUsd: 69,
-    annualMonthlyEquivalentUsd: 59,
-    annualTotalUsd: 708,
-    tagline: "Production teams: scheduled drills, approval policies and key rotation",
+    monthlyUsd: 99,
+    annualMonthlyEquivalentUsd: 79,
+    annualTotalUsd: 948,
+    tagline: "Production teams: approval policies, scheduled drills, key rotation and SAML",
   },
   CITADEL: {
     monthlyUsd: 249,
     annualMonthlyEquivalentUsd: 199,
     annualTotalUsd: 2388,
-    tagline: "Enterprise scale and 10-year audit history",
+    tagline: "Larger teams: SCIM provisioning, 50 seats and 10-year audit history",
   },
 };
 

@@ -4,7 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 
 /**
- * Slot-reel vertical spring animation for plan prices ($0, $19, $59, $199).
+ * Slot-reel vertical spring animation for plan prices ($0, $24, $79, $199).
  * Each character rolls smoothly when toggling Annual <-> Monthly.
  */
 export function AnimatedPrice({

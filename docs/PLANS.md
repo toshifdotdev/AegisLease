@@ -6,14 +6,14 @@ Each workspace has its own plan. Every limit below counts across the whole works
 
 | | Spark | Ward | Shield | Citadel |
 |---|---:|---:|---:|---:|
-| Monthly, USD | 0 | 24 | 69 | 249 |
-| Yearly, USD (per month) | 0 | 228 (19) | 708 (59) | 2,388 (199) |
+| Monthly, USD | 0 | 29 | 99 | 249 |
+| Yearly, USD (per month) | 0 | 288 (24) | 948 (79) | 2,388 (199) |
 
 ## Limits
 
 | Limit | Spark | Ward | Shield | Citadel | Checked when |
 |---|---:|---:|---:|---:|---|
-| Seats | 1 | 5 | 15 | Unlimited | Adding a member, sending or accepting an invite, SAML and SCIM provisioning |
+| Seats | 3 | 5 | 15 | 50 | Adding a member, sending or accepting an invite, SAML and SCIM provisioning |
 | Projects | 2 | 5 | 20 | Unlimited | Creating a project |
 | Secrets per project | 25 | 150 | 1,000 | 100,000 | Creating a secret, bulk import, planting a canary |
 | PostgreSQL databases | 1 | 3 | 10 | Unlimited | Registering a database, direct or behind a connector. The sandbox doesn't count |
@@ -21,7 +21,7 @@ Each workspace has its own plan. Every limit below counts across the whole works
 | Canary keys | 1 | 10 | 50 | Unlimited | Planting a canary |
 | Audit history | 1 year | 1 year | 3 years | 10 years | Choosing a retention period |
 
-"Unlimited" is a ceiling of 1,000 or more in `PLAN_QUOTAS`.
+"Unlimited" is a ceiling of 1,000 or more in `PLAN_QUOTAS`. Citadel teams that need more than 50 seats can ask; a per-workspace seat limit above the plan's isn't built yet.
 
 ## Features
 
@@ -51,10 +51,11 @@ Each workspace has its own plan. Every limit below counts across the whole works
 - Revocation drills on a schedule
 - Approval policies: named emergency approvers and two approvals for production
 - Workspace key rotation
+- Workspace SAML sign-in
 
 ### Citadel
 
-- Workspace SAML sign-in and SCIM provisioning. Both are on hold for every plan until they pass an isolated directory test.
+- SCIM 2.0 directory provisioning
 
 ## Free workspaces
 
@@ -81,5 +82,6 @@ Nothing is deleted when a workspace moves down.
 | Webhook sending | `dispatchProjectWebhooks` only selects webhooks of workspaces whose plan includes them |
 | Scheduled drills | `runDueRevocationDrills` only selects databases in workspaces whose plan includes them |
 | Free workspaces | `createOrganization` in `apps/api/src/modules/auth/auth.service.ts`, under a lock on the user row |
+| SAML and SCIM | `allowSaml` and `allowScim` checks in the SAML and SCIM services. Setup also passes `requireIsolatedDirectoryTest` in `apps/api/src/modules/auth/enterprise-directory.ts`, which refuses it outside the test suite until the directory test in the launch checklist passes |
 
 The integration tests in `apps/api/test/plan-entitlements.test.ts` and `apps/api/test/billing.test.ts` cover the feature checks, the downgrade behaviour, the workspace-wide canary count and the free-workspace rule.

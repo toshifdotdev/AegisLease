@@ -371,7 +371,7 @@ export function NoirArchitectureBento() {
                 {subTab === "sso" && (
                   <div className="mt-5">
                     <h3 className="text-xl font-semibold tracking-tight text-white">
-                      Citadel Enterprise W3C SAML 2.0, OIDC PKCE &amp; SCIM 2.0.
+                      SAML 2.0 sign-in on Shield, SCIM 2.0 provisioning on Citadel.
                     </h3>
                     <p className="mt-2 text-xs leading-relaxed text-neutral-400 sm:text-sm sm:leading-5">
                       Connect any corporate SAML 2.0 or OIDC identity provider

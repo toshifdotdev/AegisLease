@@ -91,11 +91,11 @@ describe("Dodo Payments SaaS Billing & Signed Webhook Reconciliation", () => {
 
     expect(res.body.planTier).toBe("SPARK");
     expect(res.body.subscriptionStatus).toBe("free");
-    expect(res.body.quotas.maxSeats).toBe(1);
+    expect(res.body.quotas.maxSeats).toBe(3);
     expect(res.body.allQuotas.WARD.maxSeats).toBe(5);
-    expect(res.body.pricing.WARD.annualMonthlyEquivalentUsd).toBe(19);
-    expect(res.body.pricing.SHIELD.monthlyUsd).toBe(69);
-    expect(res.body.pricing.SHIELD.annualMonthlyEquivalentUsd).toBe(59);
+    expect(res.body.pricing.WARD.annualMonthlyEquivalentUsd).toBe(24);
+    expect(res.body.pricing.SHIELD.monthlyUsd).toBe(99);
+    expect(res.body.pricing.SHIELD.annualMonthlyEquivalentUsd).toBe(79);
     expect(res.body.usage.seatsUsed).toBe(1);
     expect(res.body.hasCustomerPortal).toBe(false);
   });
@@ -323,7 +323,7 @@ describe("Dodo Payments SaaS Billing & Signed Webhook Reconciliation", () => {
       await deliver("subscription.active", 6, activation).expect(200);
       await deliver("dunning.recovered", 7, recovered).expect(200);
       expect(await getSummary()).toMatchObject({ planTier: "SPARK", subscriptionStatus: "cancelled", billingInterval: null,
-        quotas: { maxSeats: 1, allowScopedProxy: false } });
+        quotas: { maxSeats: 3, allowScopedProxy: false } });
     } finally {
       vi.unstubAllEnvs();
       await prisma.organization.delete({ where: { id: org.id } });

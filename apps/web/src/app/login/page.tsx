@@ -341,12 +341,6 @@ export default function LoginPage() {
               {error && (
                 <div className="rounded-xl border border-rose-500/35 bg-rose-500/10 p-3.5 text-xs text-rose-300">
                   <div className="font-medium">{error.message}</div>
-                  {error.code === "PLAN_QUOTA_EXCEEDED" && (
-                    <div className="mt-1 font-mono text-[11px] text-neutral-300">
-                      SAML 2.0 &amp; SCIM 2.0 are exclusive to Citadel
-                      enterprise workspaces.
-                    </div>
-                  )}
                 </div>
               )}
 
@@ -394,7 +388,7 @@ export default function LoginPage() {
                     <Building2 className="h-3.5 w-3.5 text-neutral-500" />
                     <span>Enterprise SSO</span>
                     <span className="rounded-sm border border-white/10 bg-white/3 px-1.5 py-0.5 font-mono text-[9px] uppercase text-neutral-400">
-                      Citadel Plan
+                      Shield and Citadel
                     </span>
                   </span>
                   {showEnterpriseSso ? (
