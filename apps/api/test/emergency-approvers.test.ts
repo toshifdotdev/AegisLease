@@ -119,8 +119,10 @@ describe("Named emergency approvers", () => {
     await save(owner, []).expect(200);
     const adminSelf = await review(admin, await ask(admin)).expect(403);
     expect(adminSelf.body.error).toBe("SELF_APPROVAL_FORBIDDEN");
-    // With nobody named, an owner may still approve their own request, as before.
-    const ownerSelf = await review(owner, await ask(owner)).expect(200);
+    // With nobody named, an owner's own request still needs the admin, who is here to approve it.
+    const ownRequest = await ask(owner);
+    expect((await review(owner, ownRequest).expect(403)).body.error).toBe("SELF_APPROVAL_FORBIDDEN");
+    const ownerSelf = await review(admin, ownRequest).expect(200);
     expect(ownerSelf.body.approvedByNamedApprover).toBe(false);
     const fallback = await review(owner, await ask(developer)).expect(200);
     expect(fallback.body.approvedByNamedApprover).toBe(false);
@@ -227,7 +229,10 @@ describe("Named emergency approvers", () => {
     await requireTwo(owner, false).expect(200);
     await review(admin, waiting).expect(409);
     expect((await review(owner, waiting).expect(200)).body.approvalsRequired).toBe(2);
-    expect((await review(owner, await ask(owner, projectId, "prod")).expect(200)).body.approvalsRequired).toBe(1);
+    // The owner's own request needs another reviewer while one exists; it needs only one.
+    const ownProd = await ask(owner, projectId, "prod");
+    expect((await review(owner, ownProd).expect(403)).body.error).toBe("SELF_APPROVAL_FORBIDDEN");
+    expect((await review(admin, ownProd).expect(200)).body.approvalsRequired).toBe(1);
   });
 
   it("drops a first approval whose reviewer can no longer approve", async () => {

@@ -8,7 +8,7 @@ import { createProjectWebhook, performWebhookDelivery } from "../src/modules/web
 const db = vi.hoisted(() => ({
   $transaction: vi.fn(),
   $queryRaw: vi.fn(),
-  orgMember: { findUnique: vi.fn() },
+  orgMember: { findUnique: vi.fn(), count: vi.fn() },
   project: { findUnique: vi.fn() },
   personalSecretOverride: { findUnique: vi.fn(), delete: vi.fn() },
   accessRequest: { findUnique: vi.fn() },

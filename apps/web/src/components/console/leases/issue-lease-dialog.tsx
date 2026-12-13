@@ -53,7 +53,8 @@ export function IssueLeaseDialog({ open, onClose, initialTargetId }: { open: boo
   const role = activeOrg?.role;
   const access: LeaseScope = choice.kind === "scope" ? choice.scope : choice.access;
   const blocked =
-    access === "READ_WRITE" && role === "READER" ? "Readers can only get read-only access."
+    kind === "db" && role === "READER" && env === "prod" ? "Production databases need an approved access request for readers."
+    : access === "READ_WRITE" && role === "READER" ? "Readers can only get read-only access."
       : access === "READ_WRITE" && role === "DEVELOPER" && env === "prod" ? "Write access to production needs an approved access request."
         : null;
 

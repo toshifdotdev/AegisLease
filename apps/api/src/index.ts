@@ -3,6 +3,21 @@ import { log } from "./utils/logger";
 
 const FORCED_EXIT_TIMEOUT_MS = 10_000;
 
+// A promise nobody awaited failed, after its request already answered or failed. Node
+// would exit and drop every open connection and live stream, so log it and keep serving.
+process.on("unhandledRejection", (reason) => {
+  log("error", "unhandled promise rejection", {
+    error: reason instanceof Error ? reason.message : String(reason),
+    stack: reason instanceof Error ? reason.stack ?? null : null,
+  });
+});
+// An exception that unwound the stack leaves state nobody can vouch for: log it and exit,
+// and the orchestrator starts a fresh task.
+process.on("uncaughtException", (err) => {
+  log("error", "uncaught exception, exiting", { error: err.message, stack: err.stack ?? null });
+  process.exit(1);
+});
+
 async function bootstrap() {
   // Resolve the deployment Master KEK FIRST: in KMS-envelope mode this calls
   // the external key provider (AWS KMS / Vault Transit) and injects the
