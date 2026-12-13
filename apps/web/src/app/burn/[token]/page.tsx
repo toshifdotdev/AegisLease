@@ -14,7 +14,7 @@ import {
   Download,
 } from "lucide-react";
 import { Navbar } from "@/components/navbar";
-import { NoirBeamCanvas } from "@/components/visual-effects";
+import "@/styles/entry.css";
 import { apiFetch } from "@/lib/api";
 
 interface BurnMeta {
@@ -113,12 +113,11 @@ export default function ConsumeBurnLinkPage() {
   };
 
   return (
-    <div className="film-grain relative min-h-screen overflow-hidden bg-canvas">
-      <NoirBeamCanvas />
+    <div className="transfer-page relative min-h-screen bg-canvas">
       <Navbar />
 
       <main className="relative z-10 mx-auto max-w-2xl px-4 py-16 sm:px-6 sm:py-24">
-        <div className="specular-card rounded-2xl border border-white/12 bg-[#08080b] p-6 sm:p-8">
+        <div className="specular-card rounded-2xl border border-white/12 bg-[#08080b] p-5 sm:p-8">
           {loadingMeta ? (
             <div className="space-y-3 py-8 text-center">
               <div className="mx-auto h-6 w-6 animate-spin rounded-full border-2 border-white/20 border-t-white" />
@@ -195,11 +194,11 @@ export default function ConsumeBurnLinkPage() {
             </div>
           ) : goneError ? (
             <div className="space-y-4 py-4 text-center">
-              <AlertTriangle className="mx-auto h-8 w-8 text-neutral-300" />
-              <h2 className="text-xl font-semibold text-white">
-                410 Gone · Ciphertext Shredded
-              </h2>
-              <p className="mx-auto max-w-md text-xs leading-relaxed text-neutral-400">
+              <AlertTriangle className="mx-auto h-9 w-9 text-brand-amber" />
+              <h1 className="text-2xl font-semibold tracking-tight text-white">
+                This link is unavailable
+              </h1>
+              <p className="mx-auto max-w-md text-sm leading-relaxed text-neutral-400">
                 {goneError}
               </p>
               <div className="pt-2">
@@ -207,7 +206,7 @@ export default function ConsumeBurnLinkPage() {
                   href="/burn"
                   className="inline-block rounded-xl bg-white px-5 py-2.5 text-xs font-semibold text-neutral-950 transition hover:bg-neutral-200"
                 >
-                  Mint a New Burn Link →
+                  Create a new burn link →
                 </Link>
               </div>
             </div>

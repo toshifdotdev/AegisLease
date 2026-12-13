@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import { Navbar } from "@/components/navbar";
 import { SiteFooter } from "@/components/site-footer";
-import { NoirBeamCanvas } from "@/components/visual-effects";
+import "@/styles/entry.css";
 import { NoirSelect } from "@/components/noir-select";
 import { apiFetch, getStoredSession } from "@/lib/api";
 
@@ -128,36 +128,28 @@ export default function CreateBurnLinkPage() {
   };
 
   return (
-    <div className="film-grain relative flex min-h-screen flex-col justify-between overflow-hidden bg-canvas">
-      <NoirBeamCanvas />
+    <div className="transfer-page relative flex min-h-screen flex-col justify-between bg-canvas">
       <div>
         <Navbar />
 
-        <main className="relative z-10 mx-auto max-w-3xl px-4 py-14 sm:px-6 sm:py-20">
+        <main className="relative z-10 mx-auto max-w-3xl px-4 py-10 sm:px-6 sm:py-14">
           <div className="mb-8">
-            <div className="inline-flex items-center gap-2 rounded-md border border-white/[0.14] bg-white/3 px-3 py-1.5 font-mono text-[11px] text-neutral-300">
-              <Flame className="h-3.5 w-3.5 text-white" />
-              <span>Atomic Redis GETDEL · Unfurl-Bot Safe</span>
+            <div className="flex items-center gap-2 font-mono text-xs uppercase tracking-widest text-brand-amber">
+              <Flame className="h-4 w-4" aria-hidden /> Burn links
             </div>
-            <h1 className="mt-4 text-3xl font-semibold tracking-tight text-white sm:text-4xl">
-              Send a secret{" "}
-              <span className="font-display-serif font-normal italic">once</span>
-              , never in chat logs.
+            <h1 className="mt-4 text-4xl font-semibold tracking-tight text-white sm:text-5xl">
+              Share a secret <em className="font-display-serif font-normal text-[#ffca82]">once.</em>
             </h1>
-            <p className="mt-2 max-w-2xl text-xs leading-relaxed text-neutral-400 sm:text-sm sm:leading-5">
-              Payloads are envelope-encrypted in Redis RAM with{" "}
-              <code className="font-mono text-neutral-200">AES-256-GCM</code>.
-              Automated link-preview crawlers hit non-destructive{" "}
-              <code className="font-mono text-neutral-200">GET /meta</code>,
-              while human reveal executes single-instruction{" "}
-              <code className="font-mono text-white">GETDEL</code>.
+            <p className="mt-3 max-w-xl text-sm leading-6 text-neutral-400">
+              The link expires when someone reveals the secret or the time runs out.
+              A chat app preview won’t open it.
             </p>
           </div>
 
           {!created ? (
             <form
               onSubmit={handleCreate}
-              className="specular-card space-y-5 rounded-2xl border border-white/11 bg-[#08080b] p-6 sm:p-8"
+              className="specular-card space-y-5 rounded-2xl border border-white/11 bg-[#08080b] p-5 sm:p-8"
             >
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
@@ -175,7 +167,7 @@ export default function CreateBurnLinkPage() {
 
                 <div>
                   <label className="block font-mono text-[11px] uppercase tracking-wider text-neutral-400">
-                    Unopened Self-Destruct TTL
+                    Expires if unopened after
                   </label>
                   <div className="mt-1.5 grid grid-cols-5 gap-1.5">
                     {TTL_PRESETS.map((preset) => {
@@ -183,11 +175,12 @@ export default function CreateBurnLinkPage() {
                       return (
                         <button
                           key={preset.value}
+                          aria-pressed={active}
                           type="button"
                           onClick={() => setTtlSeconds(preset.value)}
                           className={`rounded-lg py-2 font-mono text-xs font-medium transition ${
                             active
-                              ? "bg-white text-neutral-950"
+                              ? "bg-[#ffca82] text-[#1c1509]"
                               : "border border-white/10 bg-white/3 text-neutral-400 hover:text-white"
                           }`}
                         >
@@ -292,12 +285,12 @@ export default function CreateBurnLinkPage() {
                     ? "Encrypting Envelope in RAM..."
                     : honeyEnabled
                       ? "Mint Armed Honey-Burn Link"
-                      : "Generate One-Time Self-Destructing Link"}
+                      : "Create one-time link"}
                 </span>
               </button>
             </form>
           ) : (
-            <div className="specular-card space-y-5 rounded-2xl border border-white/25 bg-[#08080b] p-6 sm:p-8">
+            <div className="specular-card space-y-5 rounded-2xl border border-white/25 bg-[#08080b] p-5 sm:p-8">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2 text-sm font-semibold text-white">
                   <ShieldCheck className="h-5 w-5 text-emerald-400" />
