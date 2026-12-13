@@ -57,3 +57,43 @@ Visible Google Chrome on the production build at `9e47953`. The local walkthroug
 - Preserve routes, requests, form fields, accessible names, permission checks and one-time disclosure. No policy changes. Reuse local fonts and the existing icon set. Prefer CSS and local SVG for illustration and motion, with a static reduced-motion treatment.
 - Inspect the shared dialog, menu, drawer, skeleton and toast styles as well as individual dialogs. Keep confirmation requirements and the existing error screens.
 - Build and check bundles before running Playwright. Review changed screenshots, refresh only intentional baselines and record them below.
+
+## Design decisions and review evidence
+
+- The final palette follows the original black and graphite theme. A silver drawing of the Minute Key shows a 15-minute lease. Its one-pass sequence follows grant, expiry and receipt. The dial stays still for reduced motion. The production build includes no WebGL background or continuous cursor-rendering loop.
+- The command examples, SQL engine, integrations, pricing and copy actions remain. A local sandbox run returned four synthetic rows from the preset read-only query. I checked the launcher, mobile menu, footer, monthly and annual switch, invite and plan registration states, password recovery, OIDC challenge and recovery code entry. I used a synthetic callback fragment and mocked burn payloads for the one-time screens.
+- The 820 px console trades the search caption for room in the breadcrumb. The 390 px canary alert wraps the key. Proxy token header choices wrap, and a notification that intercepted Done on a phone now clears the credential footer. I repeated the Done click successfully at all three sizes. Table layouts, env colours, buttons by role and one-time copy warnings remain.
+- The local [comparison gallery](screenshots/design/index.html) includes 327 matched captures. Use the area and viewport menus, then open either image for the native resolution. Additional screenshots document transitions, loading, one-time states and dialogs. The large review captures are separate from the versioned visual regression fixtures.
+- Dialog review included the shared modal primitives and individual flows across leases, connectors, approval settings, tokens, agents, secrets, canaries, webhooks, retention, workspace and account lifecycle, image cropping and sign-in security. The console capture set includes 48 named dialog examples at phone width. The review link is a state of the existing access-requests route. Its copy and decision controls still use the caller's permissions.
+- The existing Minute Key favicon reads clearly from 16 to 64 px and stays unchanged. The new 1200 × 630 [social image](apps/web/src/app/opengraph-image.png) was rendered locally. Pass the existing `APP_BASE_URL` to the web build for the deployed site's absolute preview URL. Its development default is `http://localhost:3000`.
+- No library was added or removed. SVG and CSS cover the new illustration and timing. Existing Framer Motion, Lucide and HeroUI primitives cover transitions and controls. No budget, API, CSP, dependency manifest or form field changed. No proposed design requires a new backend field.
+
+## Final verification
+
+The headline is “Secrets that evaporate when the clock hits zero.” The [Chrome recording](screenshots/design/lease-motion.webm) shows the key turn, the wedge seating and a single sweep across the dial. The same artwork is static on sign-in. The first version of the external SVG animated in Chrome's reduced-motion emulation. Moving the key into the document fixed it. Frame comparisons of the key found movement at all three widths in normal mode and zero changed pixels with reduced motion.
+
+| Check | Result |
+| --- | --- |
+| Production build | Passed. All 35 static outputs generated. |
+| Bundle check | All routes passed without budget changes. Home uses 789,253 of 855,192 bytes. |
+| Typecheck | Passed |
+| Contrast | All 72 WCAG AA text pairs passed |
+| Playwright | All 81 tests passed. After the final key-layer correction, the five affected visual and accessibility checks passed again. |
+| Chrome review | 327 before/after pairs and 95 additional after captures. The gallery was opened and tested at desktop, tablet and phone sizes. |
+
+I ran `npx playwright test` in `apps/web` with one worker. I used `--update-snapshots` for the redesigned page tests only. I refreshed the home baseline again after restoring the original line. The changed baselines under `apps/web/tests/visual/__screenshots__` are
+
+- `public-home.png`
+- `public-login.png`
+- `public-login-mobile.png`
+- `public-register.png`
+- `public-pricing.png`
+- `public-docs.png`
+- `public-security.png`
+- `public-privacy.png`
+- `public-terms.png`
+- `public-burn.png`
+- `console-overview.png`
+- `console-leases.png`
+
+The 404, forgot-password and component kit baselines stayed within the configured tolerance. No behaviour tests, test names or tolerances changed. The actual UI walkthrough used visible Google Chrome. The automated suite used the project's Playwright configuration with mocked responses. Sign-in callbacks, review decisions, one-time credentials and overlays were tested with local or synthetic data. No live identity provider, payment or email delivery was needed.
