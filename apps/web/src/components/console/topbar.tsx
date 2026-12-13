@@ -22,8 +22,8 @@ export function Topbar({ onOpenMobileNav, onToggleSidebar, collapsed }: { onOpen
   const showEnv = section.usesEnvironment && !!activeProject;
 
   return (
-    <div className="sticky top-0 z-30 border-b border-console-line bg-console-surface/80 backdrop-blur-xl backdrop-saturate-150">
-      <header className="flex h-[52px] shrink-0 items-center gap-1.5 px-3 sm:px-4">
+    <div className="sticky top-0 z-30 border-b border-console-line bg-console-surface/95 backdrop-blur-xl backdrop-saturate-150">
+      <header className="flex h-[54px] shrink-0 items-center gap-1.5 px-3 sm:px-4">
         <button type="button" onClick={onOpenMobileNav} aria-label="Open navigation" aria-controls="console-navigation"
           className="grid h-8 w-8 place-items-center rounded-lg text-console-ink-3 transition-colors hover:bg-white/5 hover:text-console-ink lg:hidden">
           <PanelLeft className="h-4 w-4" strokeWidth={1.8} />
@@ -48,10 +48,10 @@ export function Topbar({ onOpenMobileNav, onToggleSidebar, collapsed }: { onOpen
         <div className="flex-1" />
 
         <button type="button" onClick={() => setOverlay("palette")} aria-keyshortcuts="Control+k Meta+k"
-          className="group flex h-8 items-center gap-2 rounded-lg border border-console-line bg-white/[0.025] px-2.5 text-console-ink-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.03)] transition-colors hover:border-console-line-strong hover:bg-white/[0.04] hover:text-console-ink-2 md:w-64">
+          className="group flex h-8 items-center gap-2 rounded-lg border border-console-line bg-white/[0.025] px-2.5 text-console-ink-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.03)] transition-colors hover:border-console-line-strong hover:bg-white/[0.04] hover:text-console-ink-2 lg:w-56 xl:w-64">
           <Search className="h-3.5 w-3.5" aria-hidden />
-          <span className="sr-only md:not-sr-only">Search or jump to…</span>
-          <kbd aria-hidden className="ml-auto hidden rounded-[5px] border border-console-line-strong bg-black/20 px-1.5 font-console text-[11px] leading-[18px] text-console-ink-3 md:inline">⌘K</kbd>
+          <span className="sr-only lg:not-sr-only">Search or jump to…</span>
+          <kbd aria-hidden className="ml-auto hidden rounded-[5px] border border-console-line-strong bg-black/20 px-1.5 font-console text-[11px] leading-[18px] text-console-ink-3 lg:inline">⌘K</kbd>
         </button>
 
         <button type="button" onClick={() => setOverlay("inbox")} aria-label={`Inbox, ${items.length} item${items.length === 1 ? "" : "s"}`}
