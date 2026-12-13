@@ -56,9 +56,9 @@ makes every encrypted secret unrecoverable.
 
 ## 4. Upgrades
 
-`helm upgrade` runs the migration Job (pre-upgrade hook) before the new API
-replicas roll out. Prisma `db push` changes here are additive, so the old and
-new API versions coexist safely during the rolling update.
+`helm upgrade` runs the migration Job (`prisma migrate deploy`, a pre-upgrade
+hook) before the new API replicas roll out. Keep migrations additive, so the old
+and new API versions coexist safely during the rolling update.
 
 ## Values
 

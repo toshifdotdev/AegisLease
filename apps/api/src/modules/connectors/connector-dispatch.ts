@@ -4,7 +4,7 @@ import {
 } from "@aegislease/connector";
 import { env } from "../../config/env";
 import { prisma } from "../../config/prisma";
-import { redis } from "../../config/redis";
+import { blockingConnection, redis } from "../../config/redis";
 import { HttpError } from "../../utils/http-error";
 
 /** A connector that polled within this window is online. Polls last up to 20 s. */
@@ -71,7 +71,7 @@ export async function runConnectorJob<T>(route: ConnectorRoute, op: JobOp, timeo
     .exec();
 
   // BLPOP blocks its connection, so it never runs on the shared client.
-  const waiter = redis.duplicate();
+  const waiter = blockingConnection();
   try {
     const popped = await waiter.blpop(resultKey(job.id), Math.max(1, Math.ceil(timeoutMs / 1000)));
     if (!popped) throw new HttpError(504, `Connector ${connector.name} didn't answer in time`, "CONNECTOR_TIMEOUT");

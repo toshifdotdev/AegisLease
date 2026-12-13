@@ -1,4 +1,4 @@
-import type { Lease, Prisma } from "@prisma/client";
+import { Prisma, type Lease } from "@prisma/client";
 import { inspectLeaseTarget } from "./target-inventory";
 import { databaseTargetUrl } from "./target-credential";
 import { issueTrackedPostgresLease } from "./tracked-postgres";
@@ -25,6 +25,7 @@ import {
   registerActiveLeaseInRedis,
 } from "../../config/redis";
 import { HttpError } from "../../utils/http-error";
+import { log } from "../../utils/logger";
 import { parseListPagination, buildPagination, type ListPagination } from "../../utils/pagination";
 import { recordAuditEvent } from "../audit/audit.service";
 import {
@@ -41,7 +42,7 @@ import {
   scheduleDynamicExpiry,
 } from "../reaper/reaper.queue";
 import { dispatchProjectWebhooks } from "../webhooks/webhook.service";
-import { getScopedProxyUsage } from "../proxy/proxy.service";
+import { extendScopedProxyExpiry, getScopedProxyUsage } from "../proxy/proxy.service";
 import {
   publicKeys,
   RECEIPT_SCOPE_NOTE,
@@ -602,12 +603,21 @@ export async function renewActiveLease(
     if (lease.type === "POSTGRES_DYNAMIC") {
       const access = lease.databaseTarget ? await targetAccess(lease.databaseTarget, identity.organizationId) : null;
       if (!access || !lease.pgRoleName) throw new Error("Dynamic lease target is missing");
-      await scheduleDynamicExpiry(lease.id, finalExpiresAt);
+      // Without the job (Redis unreachable), the reconcile sweep ends the lease at its new deadline.
+      await scheduleDynamicExpiry(lease.id, finalExpiresAt).catch((err) =>
+        log("warn", "renewed lease's expiry job not scheduled; the reconcile sweep will end it", {
+          leaseId: lease.id, error: err instanceof Error ? err.message : String(err),
+        }));
       await extend(access, {
         roleName: lease.pgRoleName,
         newExpiresAt: finalExpiresAt,
         ownershipMarker: lease.pgOwnershipMarker,
       });
+    }
+    if (lease.type === "SCOPED_PROXY") {
+      // The proxy enforces the deadline stored with its policy; move it before committing,
+      // or the token would stop at the old time while the lease said it was extended.
+      await extendScopedProxyExpiry(lease.id, finalExpiresAt);
     }
 
     const updated = await tx.lease.update({
@@ -639,8 +649,9 @@ export async function renewActiveLease(
     };
   }, { timeout: 25000 });
   if (result.lease.type !== "POSTGRES_DYNAMIC") {
-    await registerActiveLeaseInRedis(leaseId, result.remainingSeconds);
-    await scheduleLeaseExpiryJob(leaseId, result.remainingSeconds * 1000);
+    // Timing only: the reconcile sweep ends the lease at its new deadline without the job.
+    await registerActiveLeaseInRedis(leaseId, result.remainingSeconds).catch(() => undefined);
+    await scheduleLeaseExpiryJob(leaseId, result.remainingSeconds * 1000).catch(() => undefined);
   }
   return result;
 }
@@ -761,7 +772,8 @@ async function finishPostgresLease(
       ...receiptDocument({ body: receiptBody, ...signed }),
     }).catch(() => undefined);
   }
-  if (redis.status === "ready") await markLeaseRevokedInRedis(lease.id);
+  // The revocation is committed; the marker is only the shared fast path.
+  if (redis.status === "ready") await markLeaseRevokedInRedis(lease.id).catch(() => undefined);
   return { id: lease.id, status, ...outcome, receiptId: changed ? receiptBody.receiptId : undefined };
 }
 
@@ -787,14 +799,10 @@ export async function reapOrRevokeLease(
     return { id: leaseId, stillActive: true };
   }
 
-  await markLeaseRevokedInRedis(lease.id);
-
   const pgRevokeResult = { dropped: false, terminatedSessions: 0 };
 
-  if (finalStatus === "REVOKED") {
-    await cancelScheduledLeaseExpiryJob(lease.id);
-  }
-
+  // The database is the authority: the proxy checks this status on every call, so the
+  // revoke holds even if Redis can't be told right now. The marker only stops calls sooner.
   const updateRes = await prisma.lease.updateMany({
     where: { id: lease.id, status: "ACTIVE" },
     data: {
@@ -803,6 +811,13 @@ export async function reapOrRevokeLease(
       revocationReason: reason,
     },
   });
+  await markLeaseRevokedInRedis(lease.id).catch((err) =>
+    log("warn", "revoked lease not marked in Redis; the proxy's database check still refuses it", {
+      leaseId: lease.id, error: err instanceof Error ? err.message : String(err),
+    }));
+  if (finalStatus === "REVOKED") {
+    await cancelScheduledLeaseExpiryJob(lease.id).catch(() => undefined);
+  }
 
   if (updateRes.count > 0) {
     const auditAction =
@@ -867,6 +882,25 @@ export async function revokeSingleLeaseByUser(
  */
 /** Every lease the kill switch acts on: live, or ending but not yet confirmed. */
 const KILL_SWITCH_STATUSES: Lease["status"][] = ["ACTIVE", "PROVISIONING", "REVOKING", "EXPIRING"];
+const KILL_SWITCH_CONCURRENCY = 8;
+
+/** Runs `fn` over `items`, at most `limit` at once, and reports every outcome. */
+async function mapWithConcurrency<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<PromiseSettledResult<R>[]> {
+  const outcomes: PromiseSettledResult<R>[] = new Array(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      try {
+        outcomes[i] = { status: "fulfilled", value: await fn(items[i]!) };
+      } catch (reason) {
+        outcomes[i] = { status: "rejected", reason };
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return outcomes;
+}
 
 /**
  * Dry run of the kill switch: exactly what it would revoke, by environment,
@@ -915,11 +949,27 @@ export async function executeProjectKillSwitchInternal(
     where: { projectId, status: { in: KILL_SWITCH_STATUSES } },
     select: { id: true, type: true },
   });
+  const databaseIds = activeLeases.filter((lease) => lease.type === "POSTGRES_DYNAMIC").map((lease) => lease.id);
   const redisIds = activeLeases.filter((lease) => lease.type !== "POSTGRES_DYNAMIC").map((lease) => lease.id);
-  const [results] = await Promise.all([
-    Promise.all(activeLeases.map(({ id }) => reapOrRevokeLease(id, "REVOKED", actor, reason))),
-    markLeasesRevokedInRedisBulk(redisIds),
-  ]);
+
+  // Decide every database revocation in one statement before touching any database.
+  // If cleanup can't finish now (a database is down, the pool is busy), the leases are
+  // already being revoked: the reaper retries them and the stalled-revocation alert fires.
+  if (databaseIds.length) {
+    await prisma.$executeRaw`
+      UPDATE "Lease" SET status = 'REVOKING', "cleanupActor" = ${actor}, "revocationReason" = ${reason},
+        "cleanupRequestedAt" = (now() AT TIME ZONE 'UTC'), "cleanupTargetId" = "databaseTargetId"
+      WHERE id IN (${Prisma.join(databaseIds)}) AND status IN ('ACTIVE', 'PROVISIONING')`;
+  }
+  await markLeasesRevokedInRedisBulk(redisIds).catch(() => undefined);
+
+  // A few at a time: hundreds of parallel cleanups would exhaust the database pool.
+  const outcomes = await mapWithConcurrency(activeLeases, KILL_SWITCH_CONCURRENCY, ({ id }) =>
+    reapOrRevokeLease(id, "REVOKED", actor, reason));
+  const results = outcomes.map((outcome, i) =>
+    outcome.status === "fulfilled" ? outcome.value : { id: activeLeases[i]!.id, status: "REVOKING", pending: true });
+  const pending = outcomes.filter((outcome) => outcome.status === "rejected").length;
+  if (pending) log("warn", "kill switch: some cleanups will finish on retry", { projectId, pending });
 
   await recordAuditEvent({
     organizationId,
@@ -929,6 +979,7 @@ export async function executeProjectKillSwitchInternal(
     targetId: projectId,
     metadata: {
       revokedLeaseCount: results.length,
+      ...(pending > 0 && { pendingCleanupCount: pending }),
       reason,
     },
   });

@@ -12,7 +12,7 @@ const db = vi.hoisted(() => ({
   project: { findUnique: vi.fn() },
   personalSecretOverride: { findUnique: vi.fn(), delete: vi.fn() },
   accessRequest: { findUnique: vi.fn() },
-  lease: { findFirst: vi.fn(), create: vi.fn() },
+  lease: { findFirst: vi.fn(), create: vi.fn(), findUnique: vi.fn() },
   secret: { findUnique: vi.fn() },
   secretVersion: { findUnique: vi.fn() },
   projectWebhook: { create: vi.fn(), update: vi.fn() },
@@ -131,9 +131,28 @@ it("checks route approval at proxy issuance and before reading any backing crede
   expect(db.lease.create).not.toHaveBeenCalled();
 
   redis.eval.mockResolvedValue([0, "OK", secret.id, destination, "Authorization", "Bearer ", request.issuedLeaseId]);
+  db.lease.findUnique.mockResolvedValue({ status: "ACTIVE", expiresAt: new Date(Date.now() + 60_000) });
   await expect(consumeAndForwardScopedProxy({
     rawProxyToken: "synthetic", method: "GET", subPath: "/", queryString: "", incomingHeaders: {},
   })).rejects.toMatchObject({ code: "HTTP_DESTINATION_DENIED" });
+  expect(db.secretVersion.findUnique).not.toHaveBeenCalled();
+});
+
+it("refuses a proxy token the database revoked even when Redis still allows it", async () => {
+  const secret = { id: "secret-a", key: "FIXTURE", environment: { ...dev, project } };
+  db.secret.findUnique.mockResolvedValue(secret);
+  // Redis lost its revocation marker (eviction, failover, or the revoke ran while it was down).
+  redis.eval.mockResolvedValue([0, "OK", secret.id, destination, "Authorization", "Bearer ", request.issuedLeaseId]);
+  for (const row of [{ status: "REVOKED", expiresAt: new Date(Date.now() + 60_000) }, null]) {
+    db.lease.findUnique.mockResolvedValueOnce(row);
+    await expect(consumeAndForwardScopedProxy({
+      rawProxyToken: "synthetic", method: "GET", subPath: "/", queryString: "", incomingHeaders: {},
+    })).rejects.toMatchObject({ code: "LEASE_REVOKED" });
+  }
+  db.lease.findUnique.mockResolvedValueOnce({ status: "ACTIVE", expiresAt: new Date(Date.now() - 1000) });
+  await expect(consumeAndForwardScopedProxy({
+    rawProxyToken: "synthetic", method: "GET", subPath: "/", queryString: "", incomingHeaders: {},
+  })).rejects.toMatchObject({ code: "LEASE_EXPIRED" });
   expect(db.secretVersion.findUnique).not.toHaveBeenCalled();
 });
 

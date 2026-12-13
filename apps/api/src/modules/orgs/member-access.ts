@@ -5,6 +5,13 @@ import { log } from "../../utils/logger";
 type Tx = Prisma.TransactionClient;
 type Reason = "member_removed" | "member_left" | "account_deleted";
 
+/** What the membership change ended, for the follow-up after it commits. */
+export interface EndedAccess {
+  leaseIds: string[];
+  tokenHashes: string[];
+  proxyLeaseIds: string[];
+}
+
 /**
  * Revokes the machine credentials a person holds in a workspace (every workspace
  * when `organizationId` is omitted): CLI tokens, the service tokens they created,
@@ -20,20 +27,20 @@ export async function revokeMemberCredentials(tx: Tx, userId: string, organizati
   await tx.serviceToken.updateMany({ where: { id: { in: service.map((t) => t.id) } }, data: { revokedAt } });
   const proxies = await tx.lease.findMany({
     where: { ...scope, createdByUserId: userId, type: "SCOPED_PROXY", status: "ACTIVE" },
-    select: { id: true, expiresAt: true },
+    select: { id: true },
   });
+  // The proxy checks this status on every call. Redis is told after the commit, so a
+  // rolled-back removal never leaves a working token marked revoked.
   if (proxies.length) {
-    const ids = proxies.map((p) => p.id);
-    const ttl = proxies.reduce((max, p) => Math.max(max, Math.ceil((p.expiresAt.getTime() - Date.now()) / 1000)), 86400);
-    await markLeasesRevokedInRedisBulk(ids, ttl);
     await tx.lease.updateMany({
-      where: { id: { in: ids }, status: "ACTIVE" },
+      where: { id: { in: proxies.map((p) => p.id) }, status: "ACTIVE" },
       data: { status: "REVOKED", revokedAt, revocationReason: reason },
     });
   }
   return {
     counts: { personal: personal.length, service: service.length, proxies: proxies.length },
     tokenHashes: [...personal, ...service].map((t) => t.tokenHash),
+    proxyLeaseIds: proxies.map((p) => p.id),
   };
 }
 
@@ -50,15 +57,17 @@ export async function liveDatabaseLeaseIds(tx: Tx, userId: string, organizationI
  * After the membership change commits: tells every API instance at once that the
  * tokens are revoked, and ends the person's database logins. A database that
  * can't be reached keeps the lease in cleanup, where the reaper retries it and
- * the stalled-revocation alert fires.
+ * the stalled-revocation alert fires. Redis is only a faster path here: the
+ * database already refuses each credential.
  */
-export async function endMemberAccess(leaseIds: string[], tokenHashes: string[], actor: string, reason: Reason) {
-  for (const hash of tokenHashes) await markApiTokenRevokedInRedis(hash).catch(() => undefined);
-  if (!leaseIds.length) return;
+export async function endMemberAccess(ended: EndedAccess, actor: string, reason: Reason) {
+  for (const hash of ended.tokenHashes) await markApiTokenRevokedInRedis(hash).catch(() => undefined);
+  await markLeasesRevokedInRedisBulk(ended.proxyLeaseIds).catch(() => undefined);
+  if (!ended.leaseIds.length) return;
   // Loaded on demand: the lease service pulls in the queue and database drivers,
   // which the auth module (and its unit tests) shouldn't need to load.
   const { reapOrRevokeLease } = await import("../leases/lease.service");
-  for (const id of leaseIds) {
+  for (const id of ended.leaseIds) {
     await reapOrRevokeLease(id, "REVOKED", actor, reason).catch((err) =>
       log("warn", "lease of a departed member could not be revoked now; cleanup will retry", { leaseId: id, error: err instanceof Error ? err.message : String(err) }));
   }

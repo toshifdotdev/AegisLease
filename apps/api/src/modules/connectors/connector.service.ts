@@ -8,7 +8,7 @@ import type { CreateDatabaseConnectorInput } from "@aegislease/shared";
 import type { Request } from "express";
 import { z } from "zod";
 import { prisma } from "../../config/prisma";
-import { redis } from "../../config/redis";
+import { blockingConnection, redis } from "../../config/redis";
 import { HttpError } from "../../utils/http-error";
 import { log } from "../../utils/logger";
 import { recordAuditEvent } from "../audit/audit.service";
@@ -202,7 +202,7 @@ export async function pollConnectorJobs(connector: DatabaseConnector, body: unkn
 
   // Redis gives a job to the longest-waiting BLPOP. A poll whose connector already
   // hung up must stop waiting, or it takes the next job and the job is lost.
-  const blocker = redis.duplicate();
+  const blocker = blockingConnection();
   const stop = () => blocker.disconnect();
   signal?.addEventListener("abort", stop, { once: true });
   let raw: string[] = [];

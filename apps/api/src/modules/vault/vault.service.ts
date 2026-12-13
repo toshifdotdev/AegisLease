@@ -30,7 +30,7 @@ import {
   type SecretEnvelope,
 } from "../crypto/envelope";
 import { keyring } from "../crypto/keyring";
-import { getOrgKek, resolveEnvelopeKek } from "../crypto/org-kek";
+import { envelopeKekResolver, getOrgKek, resolveEnvelopeKek } from "../crypto/org-kek";
 import { scheduleLeaseExpiryJob } from "../reaper/reaper.queue";
 import { dispatchProjectWebhooks } from "../webhooks/webhook.service";
 import {
@@ -495,6 +495,33 @@ export async function bulkImportSecrets(
 }
 
 /**
+ * Every secret's current value in an environment. Reads only the current version of
+ * each (not its whole history) and unwraps the workspace key once.
+ */
+async function decryptCurrentSecrets(environmentId: string, organizationId: string): Promise<Record<string, string>> {
+  const rows = await prisma.$queryRaw<Array<{
+    key: string; ciphertext: string; iv: string; authTag: string; encryptedDek: string;
+    dekIv: string; dekAuthTag: string; kekVersion: number; keyType: string | null;
+  }>>`
+    SELECT s.key, v.ciphertext, v.iv, v."authTag", v."encryptedDek", v."dekIv", v."dekAuthTag", v."kekVersion", v."keyType"
+    FROM "Secret" s JOIN "SecretVersion" v ON v."secretId" = s.id AND v.version = s."currentVersion"
+    WHERE s."environmentId" = ${environmentId}
+    ORDER BY s.key`;
+  const kekFor = envelopeKekResolver(organizationId);
+  const bundle: Record<string, string> = {};
+  for (const row of rows) {
+    bundle[row.key] = decryptSecret(
+      {
+        ciphertext: row.ciphertext, iv: row.iv, authTag: row.authTag,
+        encryptedDek: row.encryptedDek, dekIv: row.dekIv, dekAuthTag: row.dekAuthTag, kekVersion: row.kekVersion,
+      },
+      await kekFor(row)
+    );
+  }
+  return bundle;
+}
+
+/**
  * Exports all secrets in an environment as a resolved `.env` file or JSON map.
  */
 export async function exportEnvironmentSecrets(
@@ -523,29 +550,7 @@ export async function exportEnvironmentSecrets(
     throw new HttpError(404, "Environment not found", "NOT_FOUND");
   }
 
-  const secrets = await prisma.secret.findMany({
-    where: { environmentId: environment.id },
-    include: { versions: true },
-    orderBy: { key: "asc" },
-  });
-
-  const rawBundle: Record<string, string> = {};
-  for (const s of secrets) {
-    const activeVer = s.versions.find((v) => v.version === s.currentVersion);
-    if (!activeVer) continue;
-    rawBundle[s.key] = decryptSecret(
-      {
-        ciphertext: activeVer.ciphertext,
-        iv: activeVer.iv,
-        authTag: activeVer.authTag,
-        encryptedDek: activeVer.encryptedDek,
-        dekIv: activeVer.dekIv,
-        dekAuthTag: activeVer.dekAuthTag,
-        kekVersion: activeVer.kekVersion,
-      },
-      await resolveEnvelopeKek(activeVer, project.organizationId)
-    );
-  }
+  const rawBundle = await decryptCurrentSecrets(environment.id, project.organizationId);
 
   const resolved = resolveSecretInterpolations(rawBundle);
 
@@ -1079,28 +1084,7 @@ export async function issueStaticEnvBundleLease(
   const cappedByPolicy = effectiveTtlSeconds < input.ttlSeconds;
   const expiresAt = new Date(Date.now() + effectiveTtlSeconds * 1000);
 
-  const secrets = await prisma.secret.findMany({
-    where: { environmentId: environment.id },
-    include: { versions: true },
-  });
-
-  const rawBundle: Record<string, string> = {};
-  for (const s of secrets) {
-    const activeVer = s.versions.find((v) => v.version === s.currentVersion);
-    if (!activeVer) continue;
-    rawBundle[s.key] = decryptSecret(
-      {
-        ciphertext: activeVer.ciphertext,
-        iv: activeVer.iv,
-        authTag: activeVer.authTag,
-        encryptedDek: activeVer.encryptedDek,
-        dekIv: activeVer.dekIv,
-        dekAuthTag: activeVer.dekAuthTag,
-        kekVersion: activeVer.kekVersion,
-      },
-      await resolveEnvelopeKek(activeVer, project.organizationId)
-    );
-  }
+  const rawBundle = await decryptCurrentSecrets(environment.id, project.organizationId);
 
   // Merge Personal Developer Overrides when applicable
   let appliedOverridesCount = 0;
@@ -1151,8 +1135,9 @@ export async function issueStaticEnvBundleLease(
     },
   });
 
-  await registerActiveLeaseInRedis(lease.id, effectiveTtlSeconds);
-  await scheduleLeaseExpiryJob(lease.id, effectiveTtlSeconds * 1000);
+  // Timing only: without the job (Redis unreachable), the reconcile sweep ends the bundle on time.
+  await registerActiveLeaseInRedis(lease.id, effectiveTtlSeconds).catch(() => undefined);
+  await scheduleLeaseExpiryJob(lease.id, effectiveTtlSeconds * 1000).catch(() => undefined);
 
   await recordAuditEvent({
     organizationId: organization.id,

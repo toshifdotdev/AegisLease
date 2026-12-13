@@ -60,6 +60,27 @@ export async function getOrgKek(
   return { version: org.dataKekVersion, hex };
 }
 
+/**
+ * For decrypting many envelopes of one organization (an export, an environment bundle):
+ * reads and unwraps its tenant KEK once, instead of once per secret.
+ */
+export function envelopeKekResolver(organizationId: string) {
+  let orgKek: Promise<{ version: number; hex: string }> | undefined;
+  return async (row: { kekVersion: number; keyType?: string | null }): Promise<string> => {
+    if (row.keyType !== "org") return keyring.getKekForVersion(row.kekVersion);
+    orgKek ??= getOrgKek(organizationId);
+    const kek = await orgKek;
+    if (kek.version !== row.kekVersion) {
+      throw new HttpError(
+        500,
+        `Tenant KEK version ${row.kekVersion} is not the active version ${kek.version} — rotation incomplete`,
+        "ORG_KEK_VERSION_MISSING"
+      );
+    }
+    return kek.hex;
+  };
+}
+
 export async function resolveEnvelopeKek(
   row: { kekVersion: number; keyType?: string | null },
   organizationId: string | null | undefined

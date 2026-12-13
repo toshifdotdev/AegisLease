@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Lease } from "@prisma/client";
 import { prisma } from "../../config/prisma";
 import { HttpError } from "../../utils/http-error";
+import { log } from "../../utils/logger";
 import { recordAuditEvent } from "../audit/audit.service";
 import { scheduleDynamicExpiry } from "../reaper/reaper.queue";
 import { generatePostgresLeaseCredentials } from "./pg-provisioner";
@@ -42,7 +43,13 @@ export async function issueTrackedPostgresLease(
       if (!pending) throw new HttpError(409, "Lease provisioning has ended", "LEASE_INACTIVE");
     });
 
-    await scheduleDynamicExpiry(intent.id, data.expiresAt);
+    // The job ends the lease on time. Without it (Redis unreachable) the reconcile sweep,
+    // which reads the database every 30 s, still ends it; the role's VALID UNTIL stops
+    // new logins on time either way. So issuing doesn't depend on Redis.
+    await scheduleDynamicExpiry(intent.id, data.expiresAt).catch((err) =>
+      log("warn", "lease expiry job not scheduled; the reconcile sweep will end the lease", {
+        leaseId: intent.id, error: err instanceof Error ? err.message : String(err),
+      }));
     const lease = await prisma.$transaction(async (tx) => {
       const activated = await tx.lease.updateMany({
         where: { id: intent.id, status: "PROVISIONING", expiresAt: { gt: new Date() } },

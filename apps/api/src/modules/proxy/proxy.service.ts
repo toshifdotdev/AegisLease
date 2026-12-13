@@ -530,6 +530,21 @@ export async function flushProxyDenialAudit(d: {
   }
 }
 
+/** Moves a proxy token's deadline in its Redis policy, which the proxy enforces on every call. */
+export async function extendScopedProxyExpiry(leaseId: string, expiresAt: Date): Promise<void> {
+  const indexKey = `aegis:proxy:lease-index:${leaseId}`;
+  const proxyKey = await redis.get(indexKey);
+  if (!proxyKey || !(await redis.exists(proxyKey))) {
+    throw new HttpError(409, "This proxy token's policy is no longer available, so it can't be extended. Issue a new token.", "PROXY_POLICY_MISSING");
+  }
+  const ttl = Math.max(1, Math.ceil((expiresAt.getTime() - Date.now()) / 1000)) + DENIAL_WINDOW_SECONDS;
+  await redis.multi()
+    .hset(proxyKey, "expiresAtMs", String(expiresAt.getTime()))
+    .expire(proxyKey, ttl)
+    .expire(indexKey, ttl)
+    .exec();
+}
+
 export async function getScopedProxyUsage(leaseId: string): Promise<ScopedProxyUsage | null> {
   const indexKey = `aegis:proxy:lease-index:${leaseId}`;
   const proxyKey = await redis.get(indexKey);
@@ -723,10 +738,22 @@ export async function consumeAndForwardScopedProxy(params: {
 
   let sent = false;
   try {
-    const secret = await prisma.secret.findUnique({
-      where: { id: secretId },
-      include: { environment: { include: { project: true } } },
-    });
+    const [lease, secret] = await Promise.all([
+      prisma.lease.findUnique({ where: { id: leaseId }, select: { status: true, expiresAt: true } }),
+      prisma.secret.findUnique({
+        where: { id: secretId },
+        include: { environment: { include: { project: true } } },
+      }),
+    ]);
+    // Redis holds the policy and a fast revocation marker, but the database decides.
+    // A revoke made while Redis was unreachable, or a marker lost to eviction or a
+    // failover, still stops the token.
+    if (!lease || lease.status !== "ACTIVE") {
+      throw new HttpError(403, "This scoped proxy lease has been revoked", "LEASE_REVOKED");
+    }
+    if (lease.expiresAt.getTime() <= Date.now()) {
+      throw new HttpError(403, "This scoped proxy lease has expired", "LEASE_EXPIRED");
+    }
     if (!secret) {
       throw new HttpError(404, "Backing secret no longer exists", "SECRET_NOT_FOUND");
     }

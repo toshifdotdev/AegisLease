@@ -33,6 +33,7 @@ async function bootstrap() {
     { runDueRevocationDrills },
     { performWebhookDelivery },
     { leaseReaperQueue, startLeaseReaperRuntime, startWebhookDeliveryRuntime },
+    { closeAuditStreams },
   ] = await Promise.all([
     import("./app"),
     import("./config/env"),
@@ -42,6 +43,7 @@ async function bootstrap() {
     import("./modules/leases/revocation-drill"),
     import("./modules/webhooks/webhook.service"),
     import("./modules/reaper/reaper.queue"),
+    import("./modules/audit/audit-stream"),
   ]);
 
   const app = createApp();
@@ -86,7 +88,14 @@ async function bootstrap() {
       if (typeof server.closeIdleConnections === "function") {
         server.closeIdleConnections();
       }
+      // Live audit streams and connector long-polls never finish on their own. End the
+      // streams now, so consoles reconnect to another instance, and give other requests
+      // a few seconds before their connections are closed (connectors poll again).
+      await closeAuditStreams();
+      const cutoff = setTimeout(() => server.closeAllConnections(), 5_000);
+      cutoff.unref();
       await httpClosed;
+      clearTimeout(cutoff);
 
       // 2. Stop the BullMQ lease reaper worker and its dedicated connection.
       await reaper.stop();

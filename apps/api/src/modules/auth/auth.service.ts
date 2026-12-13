@@ -1457,7 +1457,7 @@ export async function removeOrgMember(
     }
     // Everything the person could still use here ends with the membership:
     // CLI and service tokens, AI proxy tokens and database logins.
-    const { counts, tokenHashes } = await revokeMemberCredentials(tx, target.userId, organizationId, "member_removed");
+    const { counts, tokenHashes, proxyLeaseIds } = await revokeMemberCredentials(tx, target.userId, organizationId, "member_removed");
     const leaseIds = await liveDatabaseLeaseIds(tx, target.userId, organizationId);
     await tx.orgMember.delete({ where: { id: target.id } });
     await recordAuditEvent(
@@ -1475,10 +1475,10 @@ export async function removeOrgMember(
       },
       tx
     );
-    return { leaseIds, tokenHashes };
+    return { leaseIds, tokenHashes, proxyLeaseIds };
   });
 
-  await endMemberAccess(ended.leaseIds, ended.tokenHashes, principal.email, "member_removed");
+  await endMemberAccess(ended, principal.email, "member_removed");
   return { removed: true };
 }
 
