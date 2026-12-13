@@ -1,5 +1,6 @@
+import type { Prisma } from "@prisma/client";
 import { Queue, Worker, type Job } from "bullmq";
-import { createBullMqConnection } from "../../config/redis";
+import { createBullMqConnection, createBullMqQueueConnection } from "../../config/redis";
 import { prisma } from "../../config/prisma";
 import { pruneAuditLogsPastRetention } from "../audit/audit.service";
 
@@ -9,7 +10,8 @@ export interface LeaseExpiryJobData {
   leaseId: string;
 }
 
-const queueConnection = createBullMqConnection();
+// Requests add jobs through this connection, so it fails fast while Redis is down.
+const queueConnection = createBullMqQueueConnection();
 
 export const leaseReaperQueue = new Queue<LeaseExpiryJobData>(
   LEASE_REAPER_QUEUE_NAME,
@@ -121,33 +123,41 @@ export async function reconcileExpiredLeases(
 ): Promise<number> {
   const now = new Date();
   const abandonedBefore = new Date(now.getTime() - 60000);
-  let afterId: string | undefined;
+  // Leases that should have ended go first, then retries of cleanups already underway.
+  const passes: Prisma.LeaseWhereInput[] = [
+    { OR: [
+      { status: { in: ["ACTIVE", "PROVISIONING"] }, expiresAt: { lte: now } },
+      { status: "PROVISIONING", createdAt: { lte: abandonedBefore } },
+    ] },
+    { status: { in: ["REVOKING", "EXPIRING"] } },
+  ];
+  // A database that fails a cleanup is skipped for the rest of this sweep (and retried in
+  // the next), so one unreachable customer database, at 5 s per connection attempt, can't
+  // hold up revocations on everyone else's.
+  const failedTargets = new Set<string>();
   let processed = 0;
-  for (;;) {
-    const batch = await prisma.lease.findMany({
-      where: {
-        id: afterId ? { gt: afterId } : undefined,
-        OR: [
-          { status: { in: ["ACTIVE", "PROVISIONING"] }, expiresAt: { lte: now } },
-          { status: "PROVISIONING", createdAt: { lte: abandonedBefore } },
-          { status: { in: ["REVOKING", "EXPIRING"] } },
-        ],
-      },
-      orderBy: { id: "asc" }, select: { id: true, status: true, expiresAt: true }, take: 100,
-    });
-    if (!batch.length) break;
-    for (const lease of batch) {
-      const expire = lease.status === "EXPIRING" || lease.expiresAt <= now;
-      const reason = lease.status === "PROVISIONING" ? "provisioning_abandoned" : "ttl_expired_reconciled";
-      try {
-        await reapFn(lease.id, expire ? "EXPIRED" : "REVOKED", "system:drift-reconciler", reason);
-        processed++;
-      } catch {
-        console.error("Lease cleanup pending; will retry", lease.id);
+  for (const where of passes) {
+    let afterId: string | undefined;
+    for (;;) {
+      const batch = await prisma.lease.findMany({
+        where: { ...where, ...(afterId && { id: { gt: afterId } }) },
+        orderBy: { id: "asc" }, select: { id: true, status: true, expiresAt: true, databaseTargetId: true }, take: 100,
+      });
+      for (const lease of batch) {
+        if (lease.databaseTargetId && failedTargets.has(lease.databaseTargetId)) continue;
+        const expire = lease.status === "EXPIRING" || lease.expiresAt <= now;
+        const reason = lease.status === "PROVISIONING" ? "provisioning_abandoned" : "ttl_expired_reconciled";
+        try {
+          await reapFn(lease.id, expire ? "EXPIRED" : "REVOKED", "system:drift-reconciler", reason);
+          processed++;
+        } catch {
+          if (lease.databaseTargetId) failedTargets.add(lease.databaseTargetId);
+          console.error("Lease cleanup pending; will retry", lease.id);
+        }
       }
+      if (batch.length < 100) break;
+      afterId = batch[batch.length - 1]!.id;
     }
-    afterId = batch[batch.length - 1]!.id;
-    if (batch.length < 100) break;
   }
   return processed + await reapMissedHeartbeatLeases(reapFn);
 }
