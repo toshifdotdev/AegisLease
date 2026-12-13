@@ -327,7 +327,9 @@ export interface CanaryTrip {
 
 export interface WebhookRecord {
   id: string;
+  /** For members below admin, only the origin; `urlPathHidden` is then true. */
   url: string;
+  urlPathHidden?: boolean;
   description: string | null;
   events: string[];
   isActive: boolean;

@@ -1,5 +1,7 @@
 import { lockWorkspacePlan } from "../billing/plan-lock";
 import crypto from "node:crypto";
+import { Prisma } from "@prisma/client";
+import { withTransactionRetry } from "../../utils/transaction-retry";
 import {
   PLAN_QUOTAS,
   type BulkImportSecretsInput,
@@ -170,7 +172,8 @@ export async function upsertSecret(
   const orgKek = await getOrgKek(organization.id);
   const envelope = encryptSecret(input.value, orgKek.hex, orgKek.version, "org");
 
-  const result = await prisma.$transaction(async (tx) => {
+  // The plan lock also serializes saves of one key, so two can't pick the same version number.
+  const result = await withTransactionRetry(() => prisma.$transaction(async (tx) => {
     const { tier, quota } = await lockWorkspacePlan(tx, organization.id);
     const existingSecret = await tx.secret.findUnique({
       where: {
@@ -299,7 +302,7 @@ export async function upsertSecret(
     );
 
     return u;
-  });
+  }));
 
   dispatchProjectWebhooks(project.id, result.currentVersion === 1 ? "SECRET_CREATED" : "SECRET_ROTATED", {
     key: result.key,
@@ -398,26 +401,33 @@ export async function bulkImportSecrets(
   }
 
   const orgKek = await getOrgKek(organization.id);
+  // Encrypt before the transaction: it holds the workspace lock, so it should only write.
+  const envelopes = new Map(keys.map((key) => [key, encryptSecret(parsedPairs[key]!, orgKek.hex, orgKek.version, "org")]));
   let createdCount = 0;
   let updatedCount = 0;
   let skippedCount = 0;
 
-  await prisma.$transaction(async (tx) => {
+  // A few bulk statements instead of two or three per key: a large .env no longer
+  // runs hundreds of round trips while every other write in the workspace waits.
+  await withTransactionRetry(() => prisma.$transaction(async (tx) => {
+    createdCount = 0;
+    updatedCount = 0;
+    skippedCount = 0;
     const { tier, quota } = await lockWorkspacePlan(tx, organization.id);
     const existingSecrets = await tx.secret.findMany({
       where: { environmentId: environment.id, key: { in: keys } },
       include: {
-        versions: { orderBy: { version: "desc" }, take: 1 },
+        versions: { orderBy: { version: "desc" }, take: 1, select: { version: true } },
       },
     });
     const existingByKey = new Map(existingSecrets.map((s) => [s.key, s]));
 
-    const newKeyCount = keys.filter((k) => !existingByKey.has(k)).length;
+    const newKeys = keys.filter((k) => !existingByKey.has(k));
     const currentTotalCount = await tx.secret.count({
       where: { environment: { projectId: project.id } },
     });
 
-    if (newKeyCount > 0 && currentTotalCount + newKeyCount > quota.maxSecretsPerProject) {
+    if (newKeys.length > 0 && currentTotalCount + newKeys.length > quota.maxSecretsPerProject) {
       throw new HttpError(
         403,
         `Bulk import exceeds secret limit for ${tier} tier (${quota.maxSecretsPerProject} max)`,
@@ -425,48 +435,30 @@ export async function bulkImportSecrets(
       );
     }
 
-    for (const key of keys) {
-      const val = parsedPairs[key]!;
-      const existing = existingByKey.get(key);
+    const created = newKeys.map((key) => ({ id: crypto.randomUUID(), key }));
+    const updates = input.overwrite
+      ? existingSecrets.map((s) => ({ id: s.id, key: s.key, version: (s.versions[0]?.version ?? s.currentVersion) + 1 }))
+      : [];
+    skippedCount = existingSecrets.length - updates.length;
 
-      if (!existing) {
-        const envPayload = encryptSecret(val, orgKek.hex, orgKek.version, "org");
-        await tx.secret.create({
-          data: {
-            environmentId: environment.id,
-            key,
-            currentVersion: 1,
-            versions: {
-              create: {
-                version: 1,
-                ...envPayload,
-                createdBy: principal.email,
-              },
-            },
-          },
-        });
-        createdCount++;
-      } else if (input.overwrite) {
-        const envPayload = encryptSecret(val, orgKek.hex, orgKek.version, "org");
-        const nextVer =
-          (existing.versions[0]?.version ?? existing.currentVersion) + 1;
-        await tx.secretVersion.create({
-          data: {
-            secretId: existing.id,
-            version: nextVer,
-            ...envPayload,
-            createdBy: principal.email,
-          },
-        });
-        await tx.secret.update({
-          where: { id: existing.id },
-          data: { currentVersion: nextVer },
-        });
-        updatedCount++;
-      } else {
-        skippedCount++;
-      }
+    if (created.length) {
+      await tx.secret.createMany({
+        data: created.map(({ id, key }) => ({ id, environmentId: environment.id, key, currentVersion: 1 })),
+      });
     }
+    const versions = [
+      ...created.map(({ id, key }) => ({ secretId: id, version: 1, ...envelopes.get(key)!, createdBy: principal.email })),
+      ...updates.map(({ id, key, version }) => ({ secretId: id, version, ...envelopes.get(key)!, createdBy: principal.email })),
+    ];
+    if (versions.length) await tx.secretVersion.createMany({ data: versions });
+    if (updates.length) {
+      const rows = Prisma.join(updates.map((u) => Prisma.sql`(${u.id}, ${u.version}::int)`));
+      await tx.$executeRaw`
+        UPDATE "Secret" AS s SET "currentVersion" = v.version, "updatedAt" = now()
+        FROM (VALUES ${rows}) AS v(id, version) WHERE s.id = v.id`;
+    }
+    createdCount = created.length;
+    updatedCount = updates.length;
 
     await recordAuditEvent(
       {
@@ -484,7 +476,7 @@ export async function bulkImportSecrets(
       },
       tx
     );
-  });
+  }));
 
   if (updatedCount > 0) {
     dispatchProjectWebhooks(project.id, "SECRET_ROTATED", {

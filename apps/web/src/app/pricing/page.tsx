@@ -88,7 +88,8 @@ const everyPlan = perPlan(() => true);
 const MATRIX_ROWS: Array<{ feature: string; values: Record<PlanTier, Cell> }> = [
   { feature: "Seats", values: perPlan((t) => count(q[t].maxSeats, "seat")) },
   { feature: "Projects", values: perPlan((t) => count(q[t].maxProjects, "project")) },
-  { feature: "Secrets per project", values: perPlan((t) => q[t].maxSecretsPerProject >= UNLIMITED * 10 ? "Unlimited" : q[t].maxSecretsPerProject.toLocaleString("en-US")) },
+  // Enforced on every plan, so it's a number even on Citadel.
+  { feature: "Secrets per project", values: perPlan((t) => q[t].maxSecretsPerProject.toLocaleString("en-US")) },
   { feature: "PostgreSQL databases", values: perPlan((t) => count(q[t].maxDbTargets, "database")) },
   { feature: "Longest lease", values: perPlan((t) => leaseLength(q[t].maxLeaseTtlSeconds)) },
   { feature: "Canary keys", values: perPlan((t) => count(q[t].maxCanaries, "key")) },

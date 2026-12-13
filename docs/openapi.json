@@ -4449,7 +4449,7 @@
             "$ref": "#/components/responses/Forbidden"
           }
         },
-        "description": "READER. Admins see each full URL. Others see only its origin (`https://host/…`), because Slack and Teams URLs carry a secret in the path."
+        "description": "READER. Admins see each full URL. Others get only its origin in `url`, with `urlPathHidden: true`, because Slack and Teams URLs carry a secret in the path."
       }
     },
     "/api/projects/{projectId}/webhooks/{webhookId}": {

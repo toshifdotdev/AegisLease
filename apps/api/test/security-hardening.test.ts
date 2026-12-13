@@ -171,7 +171,7 @@ describe("approvals, history and visibility", () => {
       organizationId, projectId, url: "https://hooks.slack.example/services/T000/B000/secretpart", events: ["SECRET_CREATED"], ...envelope,
     } });
     const seen = await request(app).get(`/api/projects/${projectId}/webhooks`).set(reader.auth).expect(200);
-    expect(seen.body.webhooks[0].url).toBe("https://hooks.slack.example/…");
+    expect(seen.body.webhooks[0]).toMatchObject({ url: "https://hooks.slack.example", urlPathHidden: true });
     await request(app).get(`/api/projects/${projectId}/webhooks/${hook.id}/deliveries`).set(reader.auth).expect(403);
     const full = await request(app).get(`/api/projects/${projectId}/webhooks`).set(owner.auth).expect(200);
     expect(full.body.webhooks[0].url).toContain("secretpart");
@@ -255,5 +255,28 @@ describe("review and production access rules", () => {
     const withAdmin = (await ask(owner.auth, projectId, "dev").expect(201)).body.id as string;
     expect((await review(withAdmin).expect(403)).body.error).toBe("SELF_APPROVAL_FORBIDDEN");
     await request(app).post(`/api/access-requests/${withAdmin}/review`).set(admin.auth).send({ decision: "APPROVED" }).expect(200);
+  });
+});
+
+describe("bulk import", () => {
+  it("imports and then updates 150 keys in one request", async () => {
+    const { organizationId, auth } = await person();
+    const projectId = (await request(app).post("/api/projects").set(auth).send({ organizationId, name: "Bulk" }).expect(201)).body.id;
+    const dotenv = (suffix: string) => Array.from({ length: 150 }, (_, i) => `BULK_KEY_${i}=value-${i}-${suffix}`).join("\n");
+
+    const first = await request(app).post("/api/secrets/bulk-import").set(auth)
+      .send({ projectId, environment: "dev", dotenvContent: dotenv("a") }).expect(201);
+    expect(first.body).toMatchObject({ createdCount: 150, updatedCount: 0, skippedCount: 0 });
+
+    const second = await request(app).post("/api/secrets/bulk-import").set(auth)
+      .send({ projectId, environment: "dev", dotenvContent: dotenv("b") }).expect(201);
+    expect(second.body).toMatchObject({ createdCount: 0, updatedCount: 150 });
+    const secret = await prisma.secret.findFirstOrThrow({ where: { key: "BULK_KEY_7", environment: { projectId } }, include: { versions: true } });
+    expect(secret.currentVersion).toBe(2);
+    expect(secret.versions).toHaveLength(2);
+
+    const kept = await request(app).post("/api/secrets/bulk-import").set(auth)
+      .send({ projectId, environment: "dev", dotenvContent: dotenv("c"), overwrite: false }).expect(201);
+    expect(kept.body).toMatchObject({ createdCount: 0, updatedCount: 0, skippedCount: 150 });
   });
 });

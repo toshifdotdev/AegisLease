@@ -28,6 +28,35 @@ AegisLease replaces both with **leased, least-privilege, provably dying credenti
 - Every secret is encrypted with **two-layer AES-256-GCM envelope encryption** — a unique 256-bit DEK per secret version, wrapped by a versioned Master KEK. KEK rotation re-wraps DEKs only and **never decrypts a single secret value**.
 - If anything is suspicious, one call to the **Emergency Kill Switch** (or one hit on a **Canary Tripwire**) terminates every active Postgres backend and proxy token for the project in milliseconds.
 
+## The console
+
+![Database leases: a live read-only login with its time left, Extend and Revoke](docs/screenshots/console-leases.png)
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/console-overview.png" alt="Overview with a failed revocation drill flagged" /><br /><sub>Overview: who has access now, and what needs attention</sub></td>
+    <td width="50%"><img src="docs/screenshots/console-receipt.png" alt="Signed revocation receipt" /><br /><sub>A signed receipt proving a login and its sessions are gone</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/console-drill.png" alt="A passed revocation drill" /><br /><sub>Revocation drills test that revoking works on each database</sub></td>
+    <td><img src="docs/screenshots/console-access-requests.png" alt="Access requests with two approvals" /><br /><sub>Break-glass access requests, with two approvals for production</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/console-ai-proxy.png" alt="AI proxy tokens" /><br /><sub>AI proxy tokens with request quotas and spend caps</sub></td>
+    <td><img src="docs/screenshots/console-secrets.png" alt="Secrets in an environment" /><br /><sub>Secrets with versions, tags and personal overrides</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/console-drift.png" alt="Drift between environments" /><br /><sub>Drift: keys missing or different between environments</sub></td>
+    <td><img src="docs/screenshots/console-canaries.png" alt="Canary keys" /><br /><sub>Canary keys that alert, and can run the kill switch, when used</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/console-webhooks.png" alt="Signed webhooks" /><br /><sub>Signed webhooks with delivery history and retries</sub></td>
+    <td><img src="docs/screenshots/console-audit.png" alt="Hash-chained audit log" /><br /><sub>A hash-chained audit log, live and verifiable</sub></td>
+  </tr>
+</table>
+
+Screens show synthetic data.
+
 ## How it compares
 
 Checked against public documentation in December 2026. Every cell, with its source, is in [docs/MARKET_RESEARCH.md §2](docs/MARKET_RESEARCH.md#2-capability-matrix). ✅ documented · partial = documented with a real limit · ❌ not offered · — outside the product's category · ? not established in the sources we reviewed.

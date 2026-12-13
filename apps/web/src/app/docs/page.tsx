@@ -18,9 +18,11 @@ export default function DocsPage() {
       <Navbar />
 
       <main className="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-20">
-        <div className="grid gap-10 lg:grid-cols-12">
+        {/* grid-cols-1 (minmax(0, 1fr)) and min-w-0: a long code line scrolls in its box
+            instead of widening the column past a phone's screen. */}
+        <div className="grid grid-cols-1 gap-10 lg:grid-cols-12">
           {/* Left Sticky Table of Contents */}
-          <aside className="lg:col-span-3">
+          <aside className="min-w-0 lg:col-span-3">
             <div className="sticky top-24 space-y-5 rounded-2xl border border-white/8 bg-[#07070a] p-5">
               <div className="font-mono text-[11px] uppercase tracking-wider text-neutral-400">
                 Documentation
@@ -61,7 +63,7 @@ export default function DocsPage() {
           </aside>
 
           {/* Main Documentation Content */}
-          <div className="space-y-12 lg:col-span-9">
+          <div className="min-w-0 space-y-12 lg:col-span-9">
             <div>
               <div className="font-mono text-xs text-neutral-500">
                 DEVELOPER REFERENCE

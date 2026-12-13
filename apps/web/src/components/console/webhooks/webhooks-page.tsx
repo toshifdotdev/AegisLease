@@ -127,7 +127,9 @@ function WebhookRow({ webhook: w, now, canManage, expanded, onToggle, onAction }
   const { activeProject, notify } = useConsole();
   const refresh = useWebhookRefresh();
   const [busy, setBusy] = useState<"test" | "pause" | null>(null);
-  const { host, path } = split(w.url);
+  const { host, path: fullPath } = split(w.url);
+  // Readers get only the origin: the path of a Slack or Teams URL is its secret.
+  const path = w.urlPathHidden ? "/…" : fullPath;
   const failing = w.lastStatusCode !== null && (w.lastStatusCode < 200 || w.lastStatusCode >= 300);
   const base = `/api/projects/${activeProject?.id}/webhooks/${w.id}`;
 

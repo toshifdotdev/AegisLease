@@ -4,6 +4,7 @@ import { PLAN_QUOTAS, PlanTierSchema, type UpdateDrillSettingsInput } from "@aeg
 import { prisma } from "../../config/prisma";
 import { HttpError } from "../../utils/http-error";
 import { log } from "../../utils/logger";
+import { withTransactionRetry } from "../../utils/transaction-retry";
 import { recordAuditEvent } from "../audit/audit.service";
 import { assertOrgRole, type AuthenticatedPrincipal } from "../auth/auth.middleware";
 import { assertPlanFeature, lockWorkspacePlan } from "../billing/plan-lock";
@@ -221,7 +222,7 @@ export async function listRevocationDrills(principal: AuthenticatedPrincipal, pr
 export async function updateDrillSettings(principal: AuthenticatedPrincipal, projectId: string, targetId: string, input: UpdateDrillSettingsInput) {
   const { project, target } = await loadTarget(principal, projectId, targetId, "ADMIN");
   // The change and its audit entry commit together: a failed request leaves the schedule as it was.
-  const updated = await prisma.$transaction(async (tx) => {
+  const updated = await withTransactionRetry(() => prisma.$transaction(async (tx) => {
     const { tier } = await lockWorkspacePlan(tx, project.organizationId);
     // Turning a schedule off, or changing the lease safeguard, stays open on every plan.
     if (input.enabled && (!target.drillEnabled || input.intervalHours !== target.drillIntervalHours)) {
@@ -236,7 +237,7 @@ export async function updateDrillSettings(principal: AuthenticatedPrincipal, pro
       metadata: { targetName: target.name, enabled: input.enabled, intervalHours: input.intervalHours, blocksLeases: input.blocksLeases },
     }, tx);
     return row;
-  });
+  }));
   return settingsOf(updated);
 }
 

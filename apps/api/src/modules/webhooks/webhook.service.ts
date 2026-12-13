@@ -121,7 +121,8 @@ export async function listProjectWebhooks(
   ]);
 
   return {
-    webhooks: fullUrls ? webhooks : webhooks.map((w) => ({ ...w, url: `${new URL(w.url).origin}/…` })),
+    // A plain origin stays a valid URL; the flag tells the console a path was left out.
+    webhooks: fullUrls ? webhooks : webhooks.map((w) => ({ ...w, url: new URL(w.url).origin, urlPathHidden: true })),
     pagination: buildPagination(total, offset, limit),
   };
 }

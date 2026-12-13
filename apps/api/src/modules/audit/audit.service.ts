@@ -7,6 +7,7 @@ import { buildPagination } from "../../utils/pagination";
 import { sendCriticalAlertEmail } from "../email/email.service";
 import { HttpError } from "../../utils/http-error";
 import { canonicalJsonStringify } from "../../utils/canonical-json";
+import { withTransactionRetry } from "../../utils/transaction-retry";
 import type { UpdateAuditRetentionPolicyInput } from "@aegislease/shared";
 import {
   assertOrgRole,
@@ -193,9 +194,9 @@ export async function recordAuditEvent(
 ) {
   const entry = tx
     ? await insertChainedAuditRow(tx, params)
-    : await prisma.$transaction((innerTx) =>
+    : await withTransactionRetry(() => prisma.$transaction((innerTx) =>
         insertChainedAuditRow(innerTx, params)
-      );
+      ));
 
   redis
     .publish(AUDIT_STREAM_CHANNEL, JSON.stringify(entry))

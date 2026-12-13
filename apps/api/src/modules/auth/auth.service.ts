@@ -1336,17 +1336,20 @@ export async function revokeAllMySessions(
 
   // Active sessions, plus recently rotated ones whose last access token may
   // still be live; marking them manual makes the middleware refuse it now.
-  const result = await prisma.refreshSession.updateMany({
-    where: {
-      userId: principal.userId,
-      ...(keep && { id: { not: keep } }),
-      OR: [
-        { revokedAt: null },
-        { revokedReason: "rotation", revokedAt: { gt: new Date(now.getTime() - ACCESS_TOKEN_LIFETIME_MS) } },
-      ],
-    },
-    data: { revokedAt: now, revokedReason: "manual" },
-  });
+  // Only the active ones are counted: they are the sessions the person saw listed.
+  const [result] = await prisma.$transaction([
+    prisma.refreshSession.updateMany({
+      where: { userId: principal.userId, ...(keep && { id: { not: keep } }), revokedAt: null },
+      data: { revokedAt: now, revokedReason: "manual" },
+    }),
+    prisma.refreshSession.updateMany({
+      where: {
+        userId: principal.userId, ...(keep && { id: { not: keep } }),
+        revokedReason: "rotation", revokedAt: { gt: new Date(now.getTime() - ACCESS_TOKEN_LIFETIME_MS) },
+      },
+      data: { revokedReason: "manual" },
+    }),
+  ]);
 
   await recordAuditEvent({
     organizationId: null,

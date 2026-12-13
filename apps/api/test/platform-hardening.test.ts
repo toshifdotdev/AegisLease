@@ -173,9 +173,11 @@ describe("Platform hardening — pagination, webhook delivery log, metrics, fail
       })
       .expect(201);
 
-    // Receiver got a signed call…
-    await new Promise((r) => setTimeout(r, 300));
-    expect(webhookReceiverRequests.length).toBeGreaterThanOrEqual(1);
+    // Receiver got a signed call… Delivery runs after the response, so wait for it
+    // (up to 10 s) instead of a fixed pause that a busy machine can miss.
+    await vi.waitFor(() => expect(webhookReceiverRequests.length).toBeGreaterThanOrEqual(1), { timeout: 10_000, interval: 50 });
+    // The delivery row is written once the receiver answered.
+    await vi.waitFor(async () => expect(await prisma.webhookDelivery.count({ where: { webhookId: hook.body.id } })).toBe(1), { timeout: 10_000, interval: 50 });
     expect(webhookReceiverRequests[0]!.event).toBe("SECRET_CREATED");
     expect(webhookReceiverRequests[0]!.signature).toMatch(/^t=\d+,v1=[0-9a-f]{64}$/);
 
