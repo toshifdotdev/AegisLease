@@ -6,7 +6,7 @@ import React, { useRef } from "react";
 export function SpotlightCard({
   children,
   className = "",
-  glowColor = "rgba(85, 168, 232, .1)",
+  glowColor = "rgba(255, 255, 255, .06)",
 }: {
   children: React.ReactNode;
   className?: string;

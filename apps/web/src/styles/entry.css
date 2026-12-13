@@ -1,33 +1,33 @@
 .auth-page, .transfer-page {
-  background: radial-gradient(ellipse at 50% -12%, #12283e, transparent 65%), #070d15;
+  background: radial-gradient(ellipse at 50% -12%, #1a1a1d, transparent 65%), #030304;
 }
-.auth-page.grid { background: #080e17; }
+.auth-page.grid { background: #030305; }
 .auth-panel {
-  border-right: 1px solid #223349;
-  background: radial-gradient(ellipse at center, #123458 0%, transparent 70%), #0a1523;
+  border-right: 1px solid #242426;
+  background: radial-gradient(ellipse at center, #1c1c1f 0%, transparent 70%), #070708;
 }
 .auth-art {
   background: url('/brand/lease-dial.svg') center/contain no-repeat;
   height: clamp(230px, 42vh, 370px);
 }
 :is(.auth-page, .transfer-page) .specular-card {
-  background: #0f1926;
-  border: 1px solid #2a3b50;
-  box-shadow: inset 0 1px #dff5ff0a, 0 18px 72px -32px #01040b;
+  background: linear-gradient(160deg, #141416, #0a0a0c);
+  border: 1px solid #2b2b30;
+  box-shadow: inset 0 1px #f0f0f30a, 0 18px 72px -32px #040407;
 }
 :is(.auth-page, .transfer-page) .noir-input {
-  background: #070f19;
-  border-color: #384b60;
+  background: #070708;
+  border-color: #363639;
   font-size: .875rem;
   line-height: 1.4rem;
 }
-:is(.auth-page, .transfer-page) .noir-input::placeholder { color: #8595a9; }
+:is(.auth-page, .transfer-page) .noir-input::placeholder { color: #949497; }
 :is(.auth-page, .transfer-page) .noir-input:focus {
-  border-color: #67b5ff;
-  box-shadow: 0 0 0 3px #398ad635;
+  border-color: #a3a3ae;
+  box-shadow: 0 0 0 3px #7f7f8235;
 }
-:is(.auth-page, .transfer-page) .text-neutral-500 { color: #94a8c0; }
-:is(.auth-page, .transfer-page) .text-neutral-400 { color: #afbed1; }
+:is(.auth-page, .transfer-page) .text-neutral-500 { color: #a6a6a9; }
+:is(.auth-page, .transfer-page) .text-neutral-400 { color: #bdbdc0; }
 .auth-page .specular-card label { letter-spacing: .035em; }
 .auth-page button { min-height: 36px; }
 .auth-page .grid-cols-3 button { padding-inline: .25rem; }
@@ -38,7 +38,7 @@
   box-shadow: none;
   transition: background-color .18s;
 }
-:is(.auth-page, .transfer-page) button.bg-white:hover:enabled { background-color: #b4f6ef; }
+:is(.auth-page, .transfer-page) button.bg-white:hover:enabled { background-color: #e6e6e8; }
 @media (max-width: 1023px) {
   .auth-panel {
     width: min(100%, 512px);

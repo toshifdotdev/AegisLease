@@ -302,7 +302,7 @@ export function LiveSqlSandbox() {
                   <span
                     className={
                       p.tone === "allow"
-                        ? "font-bold text-brand-teal"
+                        ? "font-bold text-white"
                         : "font-bold text-rose-400"
                     }
                   >

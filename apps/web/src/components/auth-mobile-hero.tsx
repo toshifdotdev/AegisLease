@@ -56,13 +56,13 @@ export function AuthPanel() {
 
       <div className="mx-auto hidden w-full max-w-md lg:block">
         <div className="auth-art" aria-hidden="true" />
-        <p className="mb-3 font-mono text-[11px] uppercase tracking-[.12em] text-[#9db6d3]">Example lease</p>
-        <div className="rounded-xl border border-[#37546e] bg-[#091424] p-4" role="img"
+        <p className="mb-3 font-mono text-[11px] uppercase tracking-[.12em] text-[#b3b3b6]">Example lease</p>
+        <div className="rounded-xl border border-[#343438] bg-[#0c0c0e] p-4" role="img"
         aria-label="Illustration: a database login that counts down, ends on its own, and is confirmed revoked">
           <div className="flex items-center gap-2 font-mono text-[11px]">
             <span className={`h-1.5 w-1.5 rounded-full ${phase === "revoked" ? "bg-[#3ddc97]" : soon ? "auth-hero-pulse bg-[#faac47]" : "bg-[#39e2d7]"}`} />
             <span className="text-white">{d.role}</span>
-            <span className="truncate text-[#9eb2c9]">{d.who}</span>
+            <span className="truncate text-[#b0b0b3]">{d.who}</span>
             <span className="ml-auto shrink-0 rounded border border-white/10 px-1.5 text-neutral-400">{d.scope}</span>
           </div>
           <div className="mt-2.5 h-1 overflow-hidden rounded-full bg-white/[0.07]">
@@ -74,13 +74,13 @@ export function AuthPanel() {
             ) : (
               <>
                 <span className={soon ? "text-[#faac47]" : "text-neutral-400"}>0:{String(left).padStart(2, "0")} left</span>
-                <span className="text-[#9eb2c9]">payments-prod-replica</span>
+                <span className="text-[#b0b0b3]">payments-prod-replica</span>
               </>
             )}
           </div>
         </div>
       </div>
-      <p className="hidden text-[13px] text-[#a7bed5] lg:block">Temporary credentials for people, services and agents.</p>
+      <p className="hidden text-[13px] text-[#bbbbbe] lg:block">Temporary credentials for people, services and agents.</p>
     </div>
   );
 }

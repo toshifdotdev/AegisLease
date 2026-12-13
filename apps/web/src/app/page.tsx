@@ -173,7 +173,7 @@ function HeroCommandWorkbench() {
                   <motion.span
                     layoutId="hero-cmd-pill"
                     transition={{ type: "spring", stiffness: 440, damping: 32 }}
-                    className="absolute inset-0 -z-10 rounded-lg bg-brand-teal"
+                    className="absolute inset-0 -z-10 rounded-lg bg-white"
                   />
                 )}
                 {tab.label}
@@ -203,7 +203,7 @@ function HeroCommandWorkbench() {
 
       <div className="px-4 py-4 font-mono text-xs leading-6 sm:px-6 sm:text-sm">
         <div className="flex items-start gap-3 [overflow-wrap:anywhere]">
-          <span className="select-none text-brand-teal">$</span>
+          <span className="select-none text-white">$</span>
           <AnimatePresence mode="wait" initial={false}>
             <motion.span
               key={active.id}
@@ -257,7 +257,7 @@ function AnimatedLeasePipeline() {
               key={stage.step}
               className={`relative overflow-hidden rounded-2xl border p-4 text-left transition-all duration-500 ${
                 isCurrent
-                  ? "border-brand-teal/40 bg-brand-teal/5 shadow-[0_0_30px_rgba(255,255,255,0.06)]"
+                  ? "border-white/40 bg-white/5 shadow-[0_0_30px_rgba(255,255,255,0.06)]"
                   : "border-white/8 bg-[#060608]/80"
               }`}
             >
@@ -310,7 +310,7 @@ export default function LandingPage() {
                 <KeyRound size={15} aria-hidden /> Access security <ArrowRight size={13} aria-hidden />
               </Link>
               <h1>Database access<br />that <em>expires.</em></h1>
-              <p className="max-w-[30rem] text-[15px] leading-relaxed text-[#b0bdcc] sm:text-[17px]">
+              <p className="max-w-[30rem] text-[15px] leading-relaxed text-[#bcbcbf] sm:text-[17px]">
                 Give people, CI jobs and AI agents temporary PostgreSQL credentials.
                 Set a time limit, revoke access early and keep a signed receipt.
               </p>
@@ -320,9 +320,9 @@ export default function LandingPage() {
                 </Link>
                 <a href="#sandbox" className="lease-try"><Terminal size={16} aria-hidden /> Try live SQL</a>
               </div>
-              <div className="mt-5 flex gap-5 text-[13px] font-medium text-[#a4b9cf]">
-                <Link className="hover:text-white" href="/docs">Read the docs ↗</Link>
-                <Link className="hover:text-white" href="/pricing">See pricing ↗</Link>
+              <div className="mt-5 flex gap-5 text-[13px] font-medium text-[#b6b6b9]">
+                <Link className="hover:text-white" href="/docs">Read the docs →</Link>
+                <Link className="hover:text-white" href="/pricing">See pricing →</Link>
               </div>
             </div>
             <div className="lease-instrument" aria-hidden="true" />
@@ -368,7 +368,7 @@ export default function LandingPage() {
         <div className="mx-auto max-w-6xl px-4 sm:px-6">
           <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
             <div>
-              <div className="font-mono text-xs text-brand-teal">
+              <div className="font-mono text-xs text-neutral-400">
                 01 / Live sandbox
               </div>
               <h2 className="mt-2 text-2xl font-semibold tracking-tight text-white sm:text-4xl">
@@ -402,7 +402,7 @@ export default function LandingPage() {
         <div className="mx-auto max-w-6xl px-4 sm:px-6">
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div className="max-w-2xl">
-              <div className="font-mono text-xs text-brand-teal">
+              <div className="font-mono text-xs text-neutral-400">
                 02 / Access controls
               </div>
               <h2 className="mt-2 text-2xl font-semibold tracking-tight text-white sm:text-4xl">
@@ -440,7 +440,7 @@ export default function LandingPage() {
         <div className="mx-auto max-w-6xl px-4 sm:px-6">
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div className="max-w-2xl">
-              <div className="font-mono text-xs text-brand-teal">
+              <div className="font-mono text-xs text-neutral-400">
                 03 / Integrations
               </div>
               <h2 className="mt-2 text-2xl font-semibold tracking-tight text-white sm:text-4xl">
@@ -504,7 +504,7 @@ export default function LandingPage() {
         <div className="mx-auto max-w-6xl px-4 sm:px-6">
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
-              <div className="font-mono text-xs text-brand-teal">
+              <div className="font-mono text-xs text-neutral-400">
                 04 / Plans
               </div>
               <h2 className="mt-2 text-2xl font-semibold tracking-tight text-white sm:text-4xl">

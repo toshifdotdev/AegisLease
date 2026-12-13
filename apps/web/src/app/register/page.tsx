@@ -139,7 +139,7 @@ export default function RegisterPage() {
         <div className="w-full max-w-md">
           <div className="specular-card rounded-2xl border border-white/11 bg-[#08080b] p-5 sm:p-8">
             {inviteToken && (
-              <div className="mb-5 flex items-center gap-2 rounded-lg border border-brand-teal/30 bg-brand-teal/[.065] px-3.5 py-2.5 text-xs text-neutral-200">
+              <div className="mb-5 flex items-center gap-2 rounded-lg border border-white/30 bg-white/[.065] px-3.5 py-2.5 text-xs text-neutral-200">
                 <Mail className="h-4 w-4 shrink-0 text-white" />
                 <span>
                   You’re invited. Create an account to join the workspace.
@@ -148,7 +148,7 @@ export default function RegisterPage() {
             )}
 
             {selectedPlan && !inviteToken && (
-              <div className="mb-5 flex items-center gap-2 rounded-lg border border-brand-teal/30 bg-brand-teal/[.065] px-3.5 py-2.5 text-xs text-neutral-200">
+              <div className="mb-5 flex items-center gap-2 rounded-lg border border-white/30 bg-white/[.065] px-3.5 py-2.5 text-xs text-neutral-200">
                 <Sparkles className="h-4 w-4 shrink-0 text-white" />
                 <span>
                   Creating workspace for <strong>{selectedPlan}</strong> (
@@ -262,7 +262,7 @@ export default function RegisterPage() {
                   autoComplete="new-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Minimum 8 characters (breach-screened)"
+                  placeholder="At least 8 characters"
                   className="noir-input mt-1.5 w-full rounded-lg px-3.5 py-2 text-sm"
                 />
                 <div className="mt-2 grid grid-cols-4 gap-1.5">
