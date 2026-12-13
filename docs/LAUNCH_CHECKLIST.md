@@ -98,7 +98,9 @@ Set `NEXT_PUBLIC_API_URL=https://api.<your-domain>` on the API and at web build 
 - [ ] **Provision two isolated PostgreSQL instances (TLS enabled):**
   1. **Primary Vault Metadata DB (`DATABASE_URL`):** stores encrypted envelopes, RBAC, sessions, billing records and the hash-chained audit ledger. Enable automated daily snapshots and PITR.
   2. **Public Sandbox Target DB (`SANDBOX_TARGET_DATABASE_URL`):** isolated database for the home page's SQL sandbox, so public `lease_*` roles never share an instance with vault metadata.
-- [ ] **Provision Redis 7+ (`REDIS_URL`, `rediss://...` in cloud)** for lease expiry workers, the proxy's rate and spend checks, burn links and revoked-token lists.
+- [ ] **Provision Redis 7+ (`REDIS_URL`, `rediss://...` in cloud)** for lease expiry workers, the proxy's rate and spend checks, burn links and revoked-token lists. On ElastiCache, use a custom parameter group with `maxmemory-policy noeviction` (the default `volatile-lru` can evict queued jobs and proxy policies) and a replica with automatic failover.
+- [ ] **Size the database pool:** add `connection_limit=10&pool_timeout=10` to `DATABASE_URL`, and keep API tasks × `connection_limit` below the RDS instance's `max_connections`.
+- [ ] **Load balancer and ECS settings:** ALB idle timeout 60 s or more, target group deregistration delay about 30 s, task `stopTimeout` 15 s or more, and the ALB health check on `/api/health`. Run `prisma migrate deploy` as a one-off task from the new image before each service update. See [HIGH_AVAILABILITY.md](HIGH_AVAILABILITY.md).
 - [ ] **Rehearse migrations on a fresh staging database:**
   ```bash
   npx --workspace=@aegislease/api prisma migrate deploy
