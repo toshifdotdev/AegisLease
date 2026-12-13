@@ -16,8 +16,8 @@ export function FormModal({ open, title, description, submitLabel, busyLabel = "
           <Modal.Dialog aria-label={title} className="font-console">
             <form onSubmit={(e) => { e.preventDefault(); onSubmit(); }}>
               <Modal.Header className="flex flex-col items-start gap-1">
-                <Modal.Heading className="text-[15px] font-semibold">{title}</Modal.Heading>
-                <p className="text-[13px] text-console-ink-3">{description}</p>
+                <Modal.Heading className="text-base font-semibold">{title}</Modal.Heading>
+                <p className="text-[13px] leading-5 text-console-ink-2">{description}</p>
               </Modal.Header>
               {children && <Modal.Body className="space-y-4 py-4 text-[13px]">{children}</Modal.Body>}
               <Modal.Footer className="flex justify-end gap-2">

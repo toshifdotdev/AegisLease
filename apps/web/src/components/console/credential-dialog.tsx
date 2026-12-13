@@ -23,14 +23,14 @@ export function ShownOnce({ credential, onDone }: { credential: ShownCredential;
           <span className="grid h-5 w-5 place-items-center rounded-full bg-[var(--al-green)]/15 text-[var(--al-green)]"><Check className="h-3 w-3" strokeWidth={3} /></span>
           {credential.title}
         </Modal.Heading>
-        <p className="text-[13px] text-console-ink-3">{credential.subtitle}. {credential.note ?? "Copy it now: it is shown once and stops working when the lease ends."}</p>
+        <p className="mt-1 rounded-lg border border-[var(--al-amber)]/25 bg-[var(--al-amber)]/5 p-2.5 text-[13px] text-console-ink-2">{credential.subtitle}. {credential.note ?? "Copy it now: it is shown once and stops working when the lease ends."}</p>
       </Modal.Header>
       <Modal.Body className="space-y-3 py-4 text-[13px]">
         {credential.rows.map((row) => (
           <div key={row.label}>
             <div className="mb-1.5 flex items-center justify-between">
               <span className="text-console-ink-2">{row.label}</span>
-              <button type="button" onClick={() => copyText(row.value, row.label)} className="flex items-center gap-1.5 text-xs text-[var(--al-accent)] hover:underline">
+              <button type="button" onClick={() => copyText(row.value, row.label)} className="flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs hover:bg-white/5 text-[var(--al-accent)] hover:underline">
                 <Copy className="h-3 w-3" aria-hidden />Copy
               </button>
             </div>

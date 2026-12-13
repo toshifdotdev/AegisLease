@@ -144,7 +144,7 @@
 
   /* Inbox drawer sizing on top of HeroUI's drawer. */
   /* The content element is a full-screen flex row that pins the panel to the right edge; size the panel itself. */
-  .console-inbox .drawer__dialog { width: min(400px, 100vw); max-width: 100vw; background: var(--al-surface); border-left: 1px solid var(--al-line); border-radius: 0; color: var(--al-ink); font-family: var(--font-console); font-size: 13px; }
+  .console-inbox .drawer__dialog { width: min(420px, 100vw); max-width: 100vw; background: var(--al-surface); border-left: 1px solid var(--al-line); border-radius: 0; color: var(--al-ink); font-family: var(--font-console); font-size: 13px; }
 
   /* ── HeroUI buttons: squarer corners, a lit edge, neutral secondary ───── */
   .button { border-radius: 8px; letter-spacing: -0.003em; }
@@ -173,7 +173,31 @@
     --button-fg: #fff;
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 1px 2px rgba(0, 0, 0, 0.45);
   }
-  .modal__dialog { border-radius: 14px; }
+  .modal__dialog {
+    border-radius: 14px;
+    box-shadow: var(--al-pop-shadow), inset 0 1px #b2deff12;
+    overflow-wrap: anywhere;
+  }
+  .modal__dialog .modal__header { align-items: flex-start; }
+  .modal__dialog .modal__heading { letter-spacing: -.015em; }
+  .modal__dialog .modal__body { min-width: 0; }
+  .modal__dialog .modal__footer {
+    flex-wrap: wrap;
+    border-top: 1px solid var(--al-line);
+    padding-top: 14px;
+  }
+  .toast {
+    font-family: var(--font-console);
+    border-radius: 12px;
+    box-shadow: var(--al-pop-shadow);
+  }
+  /* Keep the confirmation clear of Done on bottom-aligned phone dialogs. */
+  @media (max-width: 640px) {
+    body:has(.modal__dialog) .toast-region--bottom-end {
+      bottom: calc(5.5rem + env(safe-area-inset-bottom));
+    }
+    .modal__dialog .button--sm { min-height: 36px; }
+  }
 
   .console-fade-in { animation: console-fade 0.15s ease; }
   .console-pop-in { animation: console-pop 0.16s var(--al-ease); }
