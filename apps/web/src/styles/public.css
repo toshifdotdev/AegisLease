@@ -105,9 +105,9 @@
   }
 }
 
-/* Light across the brushed dial. Its position is independent of the moving pointer. */
+/* Diffuse light extends beyond the metal dial without a repeating texture. */
 @media (min-width: 761px) {
-  .lease-intro::after, .auth-panel::after {
+  .lease-intro::after {
     content: "";
     pointer-events: none;
     position: absolute;
@@ -119,40 +119,7 @@
     mask-image: linear-gradient(black, transparent min(680px, 85%));
   }
 }
-@media (min-width: 761px) and (max-width: 1023px) {
-  .auth-panel::after { display: none; }
-}
-@media (min-width: 1024px) {
-  .auth-panel {
-    position: relative;
-    isolation: isolate;
-    overflow: clip;
-  }
-  .auth-panel::after {
-    background:
-      radial-gradient(ellipse 65% 42% at 55% 0%, #e1d8ca14, transparent 87%),
-      linear-gradient(116deg, transparent 16%, #ffffff04 22%, transparent 24%, #fff0d812 31%, transparent 32% 36%, #fff0dc08 39%, transparent 48%);
-  }
-  .auth-panel::before {
-    content: "";
-    pointer-events: none;
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    background: radial-gradient(#ffffff26 .7px, transparent 1px) center / 22px 22px;
-    mask-image: radial-gradient(ellipse 72% 49% at 50% 43%, transparent 36%, #0009 64%, transparent);
-  }
-}
 .lease-instrument .key-body, .auth-art .key-body {
   filter: drop-shadow(0 3px 2.8px #0009);
 }
 .lease-instrument .minute-bit, .auth-art .minute-bit { filter: drop-shadow(0 0 2.6px #f3ce915c); }
-@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  .lease-intro .pointer-light::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    background: radial-gradient(#ffe9c949 .75px, transparent 1.15px) var(--grid-x, 0px) var(--grid-y, 0px) / 22px 22px;
-    mask-image: radial-gradient(closest-side, transparent 12%, #0009 42%, transparent 83%);
-  }
-}

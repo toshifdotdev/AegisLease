@@ -17,9 +17,6 @@ export function PointerLight() {
       const x = event.clientX - rect.left;
       const y = event.clientY - rect.top;
       glow.style.transform = `translate3d(${x}px, ${y}px, 0)`;
-      // Reveal a stationary pattern as the light passes over it.
-      glow.style.setProperty("--grid-x", `${-x}px`);
-      glow.style.setProperty("--grid-y", `${-y}px`);
       glow.style.opacity = "1";
     };
     const sync = () => {

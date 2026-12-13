@@ -4,7 +4,10 @@
 .auth-page.grid { position: relative; isolation: isolate; overflow: clip; background: #030305; }
 .auth-panel {
   border-right: 1px solid #242426;
-  background: radial-gradient(ellipse at 50% 42%, #222226, transparent 64%), linear-gradient(154deg, #111113, #060607 75%);
+  background:
+    radial-gradient(ellipse 67% 41% at 52% 43%, #212123, transparent 88%),
+    radial-gradient(ellipse 80% 55% at 14% -10%, #19191a, transparent 90%),
+    #070708;
 }
 .auth-art {
   pointer-events: none;
