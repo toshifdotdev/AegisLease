@@ -24,8 +24,8 @@ const param = (k: string) => (typeof window === "undefined" ? null : new URLSear
 const ROWS: Array<{ label: string; value: (q: PlanQuota, t: PlanTier) => string }> = [
   { label: "Seats", value: (q) => amount(q.maxSeats) },
   { label: "Projects", value: (q) => amount(q.maxProjects) },
-  // Same as the pricing page: Shield's 1,000 is a real limit; only Citadel's 100,000 reads as unlimited.
-  { label: "Secrets per project", value: (q) => (q.maxSecretsPerProject >= UNLIMITED * 10 ? "Unlimited" : q.maxSecretsPerProject.toLocaleString("en-US")) },
+  // Every plan's secret limit is enforced, Citadel's 100,000 included, so show the number.
+  { label: "Secrets per project", value: (q) => q.maxSecretsPerProject.toLocaleString("en-US") },
   { label: "Databases", value: (q) => amount(q.maxDbTargets) },
   { label: "Longest lease", value: (q) => (q.maxLeaseTtlSeconds >= 86400 ? `${q.maxLeaseTtlSeconds / 86400} ${q.maxLeaseTtlSeconds === 86400 ? "day" : "days"}` : formatLength(q.maxLeaseTtlSeconds)) },
   { label: "Canary keys", value: (q) => amount(q.maxCanaries) },
