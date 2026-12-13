@@ -134,7 +134,7 @@ function WorkspaceSwitcher({ collapsed }: { collapsed: boolean }) {
   const router = useRouter();
   return (
     <Dropdown>
-      <Dropdown.Trigger className={`group flex h-11 min-w-0 flex-1 border border-console-line bg-console-panel items-center gap-2.5 rounded-[10px] text-left outline-none transition-colors hover:bg-white/[0.04] data-[focus-visible=true]:ring-2 data-[focus-visible=true]:ring-[var(--al-accent)] ${collapsed ? "justify-center px-0" : "px-2"}`}>
+      <Dropdown.Trigger className={`group flex h-11 min-w-0 flex-1 items-center gap-2.5 rounded-[10px] text-left outline-none transition-colors hover:bg-white/[0.04] data-[focus-visible=true]:ring-2 data-[focus-visible=true]:ring-[var(--al-accent)] ${collapsed ? "justify-center px-0" : "px-2"}`}>
         <span className="sr-only">Switch workspace</span>
         <OrgAvatar org={activeOrg} size={28} />
         {!collapsed && (

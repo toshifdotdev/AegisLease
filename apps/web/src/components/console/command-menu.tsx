@@ -12,7 +12,7 @@ import { NAV, SECTIONS, sectionHref } from "./sections";
 
 const ENVS: Array<[EnvironmentName, string]> = [["prod", "Production"], ["staging", "Staging"], ["dev", "Development"]];
 
-const item = "flex h-9 cursor-pointer items-center gap-3 rounded-lg px-3 text-console-ink-2 data-[selected=true]:bg-[#1b3e60] data-[selected=true]:text-console-ink";
+const item = "flex h-9 cursor-pointer items-center gap-3 rounded-lg px-3 text-console-ink-2 data-[selected=true]:bg-[#24262c] data-[selected=true]:text-console-ink";
 const group = "px-1.5 pb-1 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:pt-3 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:text-console-ink-3";
 
 /** ⌘K: jump to any page, switch project or environment, and run common actions. */

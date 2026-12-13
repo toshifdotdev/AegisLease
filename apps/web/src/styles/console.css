@@ -44,7 +44,7 @@
   .console-nav-item:hover { background: rgba(255, 255, 255, 0.04); color: var(--al-ink); }
   .console-nav-item:hover svg { color: var(--al-ink-2); }
   .console-nav-item:focus-visible { outline: 2px solid var(--al-accent); outline-offset: -2px; }
-  .console-nav-item.is-active { color: #edf7ff; font-weight: 600; }
+  .console-nav-item.is-active { color: #f4f5f8; font-weight: 600; }
   .console-nav-item.is-active:hover { background: transparent; }
   .console-nav-item.is-active svg { color: var(--al-accent); }
   /* The highlight behind the current page. It slides between items (framer-motion layoutId). */
@@ -52,8 +52,8 @@
     position: absolute !important;
     inset: 0;
     border-radius: 8px;
-    background: linear-gradient(105deg, #173959, #102237);
-    box-shadow: inset 0 0 0 1px #2a5379, inset 3px 0 #66baff;
+    background: linear-gradient(105deg, #1b1d22, #131418);
+    box-shadow: inset 0 0 0 1px #292b31, inset 2px 0 var(--al-accent);
   }
   /* Number badges. Flex centring with line-height 1 keeps a single digit in the middle of the circle. */
   .console-count {
@@ -124,7 +124,7 @@
   .console-resize:focus-visible { outline: none; }
 
   /* ── Surfaces ─────────────────────────────────────────────────────────── */
-  .console-card tbody tr:focus-within { background-color: #64adff0c; }
+  .console-card tbody tr:focus-within { background-color: #ffffff08; }
   .console-card {
     border: 1px solid var(--al-line);
     border-radius: 12px;
@@ -134,7 +134,7 @@
   /* Separate the header from both the toolbar and the data rows. */
   .console-card > table > thead > tr,
   .console-card > div > table > thead > tr {
-    background: #14202e;
+    background: #16171b;
   }
   .console-card thead th {
     font-size: 12px;
@@ -154,9 +154,9 @@
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), inset 0 0 0 1px rgba(255, 255, 255, 0.04), 0 1px 2px rgba(0, 0, 0, 0.45);
   }
   .button--secondary {
-    --button-bg: #1b2a3b;
-    --button-bg-hover: #26394d;
-    --button-bg-pressed: #152434;
+    --button-bg: #1a1c21;
+    --button-bg-hover: #212329;
+    --button-bg-pressed: #212329;
     --button-fg: var(--al-ink);
     box-shadow: inset 0 0 0 1px var(--al-line-strong), inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 1px 2px rgba(0, 0, 0, 0.35);
   }
@@ -175,7 +175,7 @@
   }
   .modal__dialog {
     border-radius: 14px;
-    box-shadow: var(--al-pop-shadow), inset 0 1px #b2deff12;
+    box-shadow: var(--al-pop-shadow), inset 0 1px #ffffff12;
     overflow-wrap: anywhere;
   }
   .modal__dialog .modal__header { align-items: flex-start; }
@@ -211,7 +211,7 @@
    it wins over the utility; scoped to the console. */
 .console-root .animate-pulse {
   animation: console-shimmer 1.6s ease-in-out infinite;
-  background-image: linear-gradient(90deg, transparent, rgba(127, 188, 248, .09), transparent);
+  background-image: linear-gradient(90deg, transparent, rgba(255, 255, 255, .06), transparent);
   background-size: 200% 100%;
   background-repeat: no-repeat;
 }

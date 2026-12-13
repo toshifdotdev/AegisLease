@@ -144,7 +144,7 @@ export function Segmented<T extends string>({ label, value, onChange, options, s
 export const SEGMENT_TRACK_BASE = "items-center gap-0.5 rounded-[10px] border border-console-line bg-console-field p-[3px] shadow-[inset_0_1px_2px_rgba(0,0,0,0.5)]";
 export const SEGMENT_TRACK = `inline-flex max-w-full flex-wrap ${SEGMENT_TRACK_BASE}`;
 export const SEGMENT_ITEM = "relative flex items-center justify-center gap-1.5 rounded-[7px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[var(--al-accent)] disabled:opacity-40";
-export const SEGMENT_PILL = "absolute inset-0 rounded-[7px] bg-[linear-gradient(180deg,#254365,#19344f)] shadow-[0_1px_2px_rgba(0,0,0,0.55),inset_0_0_0_1px_rgba(255,255,255,0.08),inset_0_1px_0_rgba(255,255,255,0.07)]";
+export const SEGMENT_PILL = "absolute inset-0 rounded-[7px] bg-[linear-gradient(180deg,#2a2c32,#202127)] shadow-[0_1px_2px_rgba(0,0,0,0.55),inset_0_0_0_1px_rgba(255,255,255,0.08),inset_0_1px_0_rgba(255,255,255,0.07)]";
 export const SEGMENT_SPRING = { type: "spring", stiffness: 520, damping: 40, mass: 0.8 } as const;
 
 export type TagTone = "neutral" | "ok" | "warn" | "danger" | "accent";
