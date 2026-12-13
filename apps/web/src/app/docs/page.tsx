@@ -23,38 +23,38 @@ export default function DocsPage() {
         <div className="grid grid-cols-1 gap-10 lg:grid-cols-12">
           {/* Left Sticky Table of Contents */}
           <aside className="min-w-0 lg:col-span-3">
-            <div className="sticky top-24 space-y-4 rounded-xl border border-line bg-[#0b1725] p-4">
+            <div className="sticky top-24 space-y-4 rounded-xl border border-line bg-[#0b0b0c] p-4">
               <div className="font-mono text-[11px] uppercase tracking-wider text-neutral-400">
                 Documentation
               </div>
               <ul className="grid grid-cols-2 gap-1 text-xs text-neutral-400 lg:grid-cols-1 lg:text-[13px]">
                 <li>
-                  <a href="#quickstart" className="block rounded-md py-1.5 hover:text-brand-teal">
+                  <a href="#quickstart" className="block rounded-md py-1.5 hover:text-white">
                     1. 60-Second Quickstart
                   </a>
                 </li>
                 <li>
-                  <a href="#cli" className="block rounded-md py-1.5 hover:text-brand-teal">
+                  <a href="#cli" className="block rounded-md py-1.5 hover:text-white">
                     2. RAM-Only CLI Runner
                   </a>
                 </li>
                 <li>
-                  <a href="#sdk" className="block rounded-md py-1.5 hover:text-brand-teal">
+                  <a href="#sdk" className="block rounded-md py-1.5 hover:text-white">
                     3. TypeScript / Node SDK
                   </a>
                 </li>
                 <li>
-                  <a href="#mcp" className="block rounded-md py-1.5 hover:text-brand-teal">
+                  <a href="#mcp" className="block rounded-md py-1.5 hover:text-white">
                     4. MCP Server for AI Agents
                   </a>
                 </li>
                 <li>
-                  <a href="#cicd" className="block rounded-md py-1.5 hover:text-brand-teal">
+                  <a href="#cicd" className="block rounded-md py-1.5 hover:text-white">
                     5. CI/CD Service Tokens
                   </a>
                 </li>
                 <li>
-                  <a href="#openapi" className="block rounded-md py-1.5 hover:text-brand-teal">
+                  <a href="#openapi" className="block rounded-md py-1.5 hover:text-white">
                     6. OpenAPI 3.1 Contract
                   </a>
                 </li>

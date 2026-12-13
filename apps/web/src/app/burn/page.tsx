@@ -134,11 +134,11 @@ export default function CreateBurnLinkPage() {
 
         <main className="relative z-10 mx-auto max-w-3xl px-4 py-10 sm:px-6 sm:py-14">
           <div className="mb-8">
-            <div className="flex items-center gap-2 font-mono text-xs uppercase tracking-widest text-brand-amber">
+            <div className="flex items-center gap-2 font-mono text-xs uppercase tracking-widest text-neutral-300">
               <Flame className="h-4 w-4" aria-hidden /> Burn links
             </div>
             <h1 className="mt-4 text-4xl font-semibold tracking-tight text-white sm:text-5xl">
-              Share a secret <em className="font-display-serif font-normal text-[#ffca82]">once.</em>
+              Share a secret <em className="font-display-serif font-normal text-[#f7f7fa]">once.</em>
             </h1>
             <p className="mt-3 max-w-xl text-sm leading-6 text-neutral-400">
               The link expires when someone reveals the secret or the time runs out.
@@ -180,7 +180,7 @@ export default function CreateBurnLinkPage() {
                           onClick={() => setTtlSeconds(preset.value)}
                           className={`rounded-lg py-2 font-mono text-xs font-medium transition ${
                             active
-                              ? "bg-[#ffca82] text-[#1c1509]"
+                              ? "bg-[#f7f7fa] text-[#151518]"
                               : "border border-white/10 bg-white/3 text-neutral-400 hover:text-white"
                           }`}
                         >

@@ -73,7 +73,7 @@ export default function SecurityArchitecturePage() {
 
       <main className="mx-auto max-w-5xl px-4 py-10 sm:px-6 sm:py-16">
         <div className="max-w-3xl">
-          <div className="inline-flex items-center gap-2 font-mono text-xs uppercase tracking-widest text-brand-teal">
+          <div className="inline-flex items-center gap-2 font-mono text-xs uppercase tracking-widest text-white">
             <Lock className="h-4 w-4" aria-hidden /> Security architecture
           </div>
           <h1 className="mt-4 text-4xl font-semibold tracking-tight text-white sm:text-5xl">
@@ -92,8 +92,8 @@ export default function SecurityArchitecturePage() {
               className="specular-card rounded-2xl border border-white/10 bg-[#07070a] p-6 sm:p-8"
             >
               <div className="flex items-center gap-3">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-brand-teal/25 bg-brand-teal/10">
-                  <p.icon className="h-4 w-4 text-brand-teal" />
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/25 bg-white/10">
+                  <p.icon className="h-4 w-4 text-white" />
                 </span>
                 <h2 className="text-lg font-semibold text-white sm:text-xl">
                   {p.title}

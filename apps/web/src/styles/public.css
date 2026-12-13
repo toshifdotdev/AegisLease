@@ -1,28 +1,28 @@
-.site-nav { color: #dbe6f6; }
+.site-nav { color: #e5e5e8; }
 .site-nav nav :is(a, button) { font-size: 13px; }
 .site-nav a.bg-white { padding: .55rem 1rem; box-shadow: none; }
-.site-nav a.bg-white:hover { background: #aaf8ee; }
-.site-nav :is(nav, [aria-label="Quick navigation"]) { color: #b6c7da; }
+.site-nav a.bg-white:hover { background: #e4e4e7; }
+.site-nav :is(nav, [aria-label="Quick navigation"]) { color: #c5c5c8; }
 
 .public-site, .site-home {
-  --bg-canvas: #080f19;
-  --border-subtle: #223040;
-  --border-strong: #3a4e68;
+  --bg-canvas: #020204;
+  --border-subtle: #252528;
+  --border-strong: #3a3a40;
   background: var(--bg-canvas);
 }
 .public-site {
-  background: radial-gradient(ellipse 90% 520px at 70% 0, #102943, transparent), var(--bg-canvas);
+  background: radial-gradient(ellipse 75% 490px at 48% 0, #1c1c1e, transparent), var(--bg-canvas);
 }
 :is(.site-home, .public-site) .specular-card {
-  background: #0d1826;
-  border-color: #233448;
-  box-shadow: 0 1px 2px #05090f36;
+  background: linear-gradient(150deg, #111113, #08080a);
+  border-color: #28282c;
+  box-shadow: 0 1px 2px #09090c36;
 }
-:is(.site-home, .public-site) .text-neutral-500 { color: #93a8bf; }
-:is(.site-home, .public-site) .text-neutral-400 { color: #adbed2; }
+:is(.site-home, .public-site) .text-neutral-500 { color: #a6a6a9; }
+:is(.site-home, .public-site) .text-neutral-400 { color: #bcbcbf; }
 :is(.site-home, .public-site) :is(h1, h2) { text-wrap: balance; }
-:is(.site-home, .public-site) h2 .font-display-serif { color: #85e7df; }
-:is(.site-home, .public-site) :focus-visible { outline-color: #76deff; }
+:is(.site-home, .public-site) h2 .font-display-serif { color: #ffffff; }
+:is(.site-home, .public-site) :focus-visible { outline-color: #ffffff; }
 
 @media (prefers-reduced-motion: reduce) {
   :is(.site-nav, .site-home, .public-site, .auth-page, .transfer-page) * {
@@ -32,19 +32,19 @@
 }
 
 .pricing-site .production-tier {
-  background: linear-gradient(160deg, #11343e, #0e202f 60%);
-  border-color: #429d9d;
-  box-shadow: inset 0 2px #67e4d8;
+  background: linear-gradient(160deg, #28282a, #111113 60%);
+  border-color: #656568;
+  box-shadow: inset 0 2px #d9d9db;
 }
 .pricing-site table { border-collapse: separate; border-spacing: 0; }
 .pricing-site tr > :first-child {
   position: sticky;
   left: 0;
-  background: #0e1926;
-  box-shadow: 1px 0 #253448;
+  background: #0e0e10;
+  box-shadow: 1px 0 #333336;
 }
-.pricing-site tr > :nth-child(4) { color: #a5f8ed; background: #39e2d709; }
-.pricing-site tbody tr + tr > * { border-top: 1px solid #1e2a39; }
+.pricing-site tr > :nth-child(4) { color: #f5f5f7; background: #ffffff09; }
+.pricing-site tbody tr + tr > * { border-top: 1px solid #29292c; }
 @media (max-width: 639px) {
   .pricing-site tr > :first-child { width: 9rem; padding-inline: .75rem; }
 }
@@ -56,14 +56,14 @@
 }
 .reference-site section[id] { scroll-margin-top: 90px; }
 .reference-site main pre {
-  background: #070f19;
-  color: #d2e6ff;
-  border-color: #263c53;
+  background: #050506;
+  color: #e4e4e7;
+  border-color: #39393c;
   line-height: 1.8;
   tab-size: 2;
 }
 .reference-site main .specular-card p { font-size: .91rem; line-height: 1.7; }
 .reference-site main .specular-card h2 { letter-spacing: -.018em; }
-.reference-site aside li a:focus-visible { color: var(--al-teal); }
-.reference-site aside .font-mono { color: var(--al-teal); }
+.reference-site aside li a:focus-visible { color: #ededee; }
+.reference-site aside .font-mono { color: #ededee; }
 .policies main p { overflow-wrap: anywhere; }

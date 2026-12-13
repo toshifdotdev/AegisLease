@@ -54,7 +54,7 @@ const TIERS: Array<{
   {
     tier: "SHIELD",
     name: "Shield",
-    badge: "For production teams",
+    badge: "Production",
     featured: true,
     features: [
       `Up to ${count(q.SHIELD.maxSeats, "seat")}, ${count(q.SHIELD.maxProjects, "project")}`,
@@ -151,7 +151,7 @@ function WorkspaceEstimate({ annual }: { annual: boolean }) {
   const price = PLAN_PRICING[tier];
   const monthly = annual ? price.annualMonthlyEquivalentUsd : price.monthlyUsd;
   return (
-    <div className="mx-auto grid max-w-6xl items-center gap-6 rounded-xl border border-line bg-[#101e30] p-6 sm:grid-cols-2">
+    <div className="mx-auto grid max-w-6xl items-center gap-6 rounded-xl border border-line bg-[#0a0a0c] p-6 sm:grid-cols-2">
       <div>
         <h2 className="text-xl font-semibold text-white">Which plan fits your team?</h2>
         <label htmlFor="estimate-seats" className="mt-4 block text-sm text-neutral-300">
@@ -194,9 +194,9 @@ export default function PricingPage() {
             className="flex flex-col items-start gap-7"
           >
             <div className="max-w-3xl">
-              <p className="font-mono text-xs uppercase tracking-widest text-brand-teal">Pricing</p>
+              <p className="font-mono text-xs uppercase tracking-widest text-white">Pricing</p>
               <h1 className="mt-3 text-4xl font-semibold tracking-tight text-white sm:text-5xl">
-                One price per <em className="font-display-serif font-normal text-[#85e7df]">workspace.</em>
+                One price per <em className="font-display-serif font-normal text-white">workspace.</em>
               </h1>
               <p className="mt-4 max-w-2xl text-[15px] leading-6 text-neutral-400">
                 Every plan includes PostgreSQL leases, signed revocation receipts,
@@ -257,7 +257,7 @@ export default function PricingPage() {
           </motion.div>
 
           {/* 4 Cloud SaaS Tier Cards with Slot-Reel Animated Prices */}
-          <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             {TIERS.map((t, idx) => {
               const pricing = PLAN_PRICING[t.tier];
               const price = annual
@@ -292,22 +292,22 @@ export default function PricingPage() {
                     }`}
                   >
                     <div>
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="flex items-center gap-2 text-lg font-semibold text-white">
-                          <svg aria-hidden="true" width="22" height="24" viewBox="0 0 22 24" fill="none" className={t.featured ? "text-brand-teal" : "text-[#82b7f2]"}>
+                      <div className="flex flex-wrap items-center justify-between gap-2 sm:min-h-8">
+                        <span className="flex items-center gap-1.5 text-lg font-semibold text-white">
+                          <svg aria-hidden="true" width="19" height="22" viewBox="0 0 22 24" fill="none" className={t.featured ? "text-white" : "text-[#b2b2ba]"}>
                             <path d="m1 7 10-5 10 5-10 5z" fill="currentColor" fillOpacity=".22" stroke="currentColor" strokeLinejoin="round" />
                             {[0, 1, 2].map(level => <path key={level} d={`M1 ${10 + level * 3.5}l10 5 10-5`} stroke="currentColor" opacity={level < idx ? 1 : .2} />)}
                           </svg>
                           {t.name}
                         </span>
                         {t.badge && (
-                          <span className="rounded-md bg-brand-teal/10 px-2 py-1 text-[11px] font-semibold text-brand-teal">
+                          <span className="rounded-md bg-white/10 px-1.5 py-1 text-[10px] font-semibold text-white">
                             {t.badge}
                           </span>
                         )}
                       </div>
 
-                      <p className="mt-1 text-xs text-neutral-400">
+                      <p className="mt-1 text-xs text-neutral-400 sm:min-h-10">
                         {pricing.tagline}
                       </p>
 
@@ -346,7 +346,7 @@ export default function PricingPage() {
                       <ul className="mt-5 space-y-3 text-[13px] leading-[1.45] text-neutral-300">
                         {t.features.map((feat) => (
                           <li key={feat} className="flex items-start gap-2.5">
-                            <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-brand-teal" />
+                            <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-white" />
                             <span>{feat}</span>
                           </li>
                         ))}
@@ -357,7 +357,7 @@ export default function PricingPage() {
                       href={targetHref}
                       className={`mt-8 block rounded-xl py-2.5 text-center text-xs font-semibold transition ${
                         t.featured
-                          ? "bg-brand-teal text-[#01201f] hover:bg-[#92f6ec]"
+                          ? "bg-white text-[#101013] hover:bg-[#e5e5e7]"
                           : "border border-white/15 bg-white/4 text-white hover:border-white/30 hover:bg-white/8"
                       }`}
                     >

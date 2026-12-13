@@ -4,7 +4,7 @@ import { AegisLogoMark } from "@/components/aegis-logos";
 
 export function SiteFooter() {
   return (
-    <footer className="border-t border-white/8 bg-[#060d16] py-12">
+    <footer className="border-t border-white/8 bg-[#030304] py-12">
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
         <div className="grid grid-cols-2 gap-x-5 gap-y-8 pb-10 sm:gap-10 lg:grid-cols-5">
           <div className="col-span-2">
@@ -22,27 +22,27 @@ export function SiteFooter() {
           </div>
 
           <div>
-            <div className="font-mono text-[11px] uppercase tracking-wider text-[#96acd0]">
+            <div className="font-mono text-[11px] uppercase tracking-wider text-[#ababae]">
               Platform
             </div>
-            <ul className="mt-3 space-y-3 text-[13px] text-[#bac9db]">
+            <ul className="mt-3 space-y-3 text-[13px] text-[#c8c8cb]">
               <li>
-                <Link href="/#sandbox" className="transition hover:text-brand-teal">
+                <Link href="/#sandbox" className="transition hover:text-white">
                   Live SQL Sandbox
                 </Link>
               </li>
               <li>
-                <Link href="/security" className="transition hover:text-brand-teal">
+                <Link href="/security" className="transition hover:text-white">
                   Security &amp; Cryptography
                 </Link>
               </li>
               <li>
-                <Link href="/burn" className="transition hover:text-brand-teal">
+                <Link href="/burn" className="transition hover:text-white">
                   One-Time Burn Share
                 </Link>
               </li>
               <li>
-                <Link href="/pricing" className="transition hover:text-brand-teal">
+                <Link href="/pricing" className="transition hover:text-white">
                   Workspace Pricing
                 </Link>
               </li>
@@ -50,22 +50,22 @@ export function SiteFooter() {
           </div>
 
           <div>
-            <div className="font-mono text-[11px] uppercase tracking-wider text-[#96acd0]">
+            <div className="font-mono text-[11px] uppercase tracking-wider text-[#ababae]">
               Developers
             </div>
-            <ul className="mt-3 space-y-3 text-[13px] text-[#bac9db]">
+            <ul className="mt-3 space-y-3 text-[13px] text-[#c8c8cb]">
               <li>
-                <Link href="/docs" className="transition hover:text-brand-teal">
+                <Link href="/docs" className="transition hover:text-white">
                   CLI &amp; SDK Quickstart
                 </Link>
               </li>
               <li>
-                <Link href="/docs#mcp" className="transition hover:text-brand-teal">
+                <Link href="/docs#mcp" className="transition hover:text-white">
                   MCP Agent Server
                 </Link>
               </li>
               <li>
-                <Link href="/login" className="transition hover:text-brand-teal">
+                <Link href="/login" className="transition hover:text-white">
                   Security Console
                 </Link>
               </li>
@@ -73,24 +73,24 @@ export function SiteFooter() {
           </div>
 
           <div>
-            <div className="font-mono text-[11px] uppercase tracking-wider text-[#96acd0]">
+            <div className="font-mono text-[11px] uppercase tracking-wider text-[#ababae]">
               Legal &amp; Trust
             </div>
-            <ul className="mt-3 space-y-3 text-[13px] text-[#bac9db]">
+            <ul className="mt-3 space-y-3 text-[13px] text-[#c8c8cb]">
               <li>
-                <Link href="/terms" className="transition hover:text-brand-teal">
+                <Link href="/terms" className="transition hover:text-white">
                   Terms of Service
                 </Link>
               </li>
               <li>
-                <Link href="/privacy" className="transition hover:text-brand-teal">
+                <Link href="/privacy" className="transition hover:text-white">
                   Privacy Policy
                 </Link>
               </li>
               <li>
                 <Link
                   href="/security#audit"
-                  className="transition hover:text-brand-teal"
+                  className="transition hover:text-white"
                 >
                   SHA-256 Audit Spec
                 </Link>
@@ -99,7 +99,7 @@ export function SiteFooter() {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-4 border-t border-white/[0.07] pt-6 font-mono text-[11px] text-[#96acd0]">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-t border-white/[0.07] pt-6 font-mono text-[11px] text-[#ababae]">
           <span>© {new Date().getFullYear()} AegisLease. All rights reserved.</span>
           <div className="flex items-center gap-4">
             <Link href="/docs#openapi" className="transition hover:text-neutral-300">

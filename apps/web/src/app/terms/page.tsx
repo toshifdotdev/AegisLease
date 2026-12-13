@@ -15,7 +15,7 @@ export default function TermsPage() {
       <Navbar />
 
       <main className="mx-auto max-w-3xl px-4 py-10 sm:px-6 sm:py-16">
-        <div className="font-mono text-[11px] tracking-wider text-brand-teal">
+        <div className="font-mono text-[11px] tracking-wider text-neutral-400">
           EFFECTIVE DECEMBER 1, 2026
         </div>
         <h1 className="mt-2 text-3xl font-semibold tracking-tight text-white sm:text-5xl">
