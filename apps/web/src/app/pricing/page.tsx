@@ -7,7 +7,7 @@ import { Check, Minus, ChevronDown, Server } from "lucide-react";
 import { PLAN_PRICING, PLAN_QUOTAS, type PlanTier } from "@aegislease/shared";
 import { Navbar } from "@/components/navbar";
 import { SiteFooter } from "@/components/site-footer";
-import { InteractiveHeroField, SpotlightCard } from "@/components/visual-effects";
+import { SpotlightCard } from "@/components/visual-effects";
 import { AnimatedPrice } from "@/components/motion-primitives";
 import { getStoredSession } from "@/lib/api";
 
@@ -151,7 +151,7 @@ function WorkspaceEstimate({ annual }: { annual: boolean }) {
   const price = PLAN_PRICING[tier];
   const monthly = annual ? price.annualMonthlyEquivalentUsd : price.monthlyUsd;
   return (
-    <div className="mx-auto grid max-w-4xl gap-6 rounded-xl border border-line p-6 sm:grid-cols-2">
+    <div className="mx-auto grid max-w-6xl items-center gap-6 rounded-xl border border-line bg-[#101e30] p-6 sm:grid-cols-2">
       <div>
         <h2 className="text-xl font-semibold text-white">Which plan fits your team?</h2>
         <label htmlFor="estimate-seats" className="mt-4 block text-sm text-neutral-300">
@@ -182,37 +182,27 @@ export default function PricingPage() {
   }, []);
 
   return (
-    <div className="film-grain min-h-screen bg-canvas">
+    <div className="public-site pricing-site min-h-screen bg-canvas">
       <Navbar />
 
-      <section className="relative overflow-hidden border-b border-line pb-20 pt-14 sm:pb-24 sm:pt-20">
-        <div className="architectural-grid pointer-events-none absolute inset-0" />
-        <InteractiveHeroField />
-
+      <section className="relative overflow-hidden border-b border-line pb-14 pt-10 sm:pb-16 sm:pt-16">
         <div className="relative mx-auto max-w-6xl px-4 sm:px-6">
           <motion.div
             initial={{ opacity: 0, y: 14 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
-            className="flex flex-wrap items-end justify-between gap-6"
+            className="flex flex-col items-start gap-7"
           >
-            <div className="max-w-2xl">
-              <div className="font-mono text-xs text-neutral-400">
-                WORKSPACE ALLOCATIONS
-              </div>
-              <h1 className="mt-2 text-3xl font-semibold tracking-tight text-white sm:text-5xl">
-                Flat workspace tiers. Zero{" "}
-                <span className="font-display-serif font-normal italic">
-                  per-seat tax.
-                </span>
+            <div className="max-w-3xl">
+              <p className="font-mono text-xs uppercase tracking-widest text-brand-teal">Pricing</p>
+              <h1 className="mt-3 text-4xl font-semibold tracking-tight text-white sm:text-5xl">
+                One price per <em className="font-display-serif font-normal text-[#85e7df]">workspace.</em>
               </h1>
-              <p className="mt-3 text-sm leading-relaxed text-neutral-400">
-                Every plan includes dynamic PostgreSQL leases with signed
-                revocation receipts, the private-network connector, the MCP
-                server, RAM-only CLI injection and a hash-chained audit log.
+              <p className="mt-4 max-w-2xl text-[15px] leading-6 text-neutral-400">
+                Every plan includes PostgreSQL leases, signed revocation receipts,
+                the private network connector, MCP, the CLI and a hash-chained audit log.
               </p>
             </div>
-
             {/* Spring-Gliding Monthly / Annual Billing Switch */}
             <div
               role="group"
@@ -221,8 +211,9 @@ export default function PricingPage() {
             >
               <button
                 type="button"
+                aria-pressed={!annual}
                 onClick={() => setAnnual(false)}
-                className={`relative z-10 rounded-lg px-4 py-1.5 text-xs font-semibold transition-colors duration-200 ${
+                className={`relative z-10 rounded-lg px-4 py-2 text-[13px] font-semibold transition-colors duration-200 ${
                   !annual ? "text-neutral-950" : "text-neutral-400 hover:text-white"
                 }`}
               >
@@ -238,8 +229,9 @@ export default function PricingPage() {
 
               <button
                 type="button"
+                aria-pressed={annual}
                 onClick={() => setAnnual(true)}
-                className={`relative z-10 flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-xs font-semibold transition-colors duration-200 ${
+                className={`relative z-10 flex items-center gap-1.5 rounded-lg px-4 py-2 text-[13px] font-semibold transition-colors duration-200 ${
                   annual ? "text-neutral-950" : "text-neutral-400 hover:text-white"
                 }`}
               >
@@ -265,7 +257,7 @@ export default function PricingPage() {
           </motion.div>
 
           {/* 4 Cloud SaaS Tier Cards with Slot-Reel Animated Prices */}
-          <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {TIERS.map((t, idx) => {
               const pricing = PLAN_PRICING[t.tier];
               const price = annual
@@ -293,19 +285,23 @@ export default function PricingPage() {
                   }}
                 >
                   <SpotlightCard
-                    className={`flex h-full flex-col justify-between rounded-2xl border p-6 transition ${
+                    className={`flex h-full flex-col justify-between rounded-xl border p-5 transition ${
                       t.featured
-                        ? "featured-shield-card border-white/35"
+                        ? "production-tier"
                         : "specular-card border-white/10 hover:border-white/20"
                     }`}
                   >
                     <div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-lg font-semibold text-white">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="flex items-center gap-2 text-lg font-semibold text-white">
+                          <svg aria-hidden="true" width="22" height="24" viewBox="0 0 22 24" fill="none" className={t.featured ? "text-brand-teal" : "text-[#82b7f2]"}>
+                            <path d="m1 7 10-5 10 5-10 5z" fill="currentColor" fillOpacity=".22" stroke="currentColor" strokeLinejoin="round" />
+                            {[0, 1, 2].map(level => <path key={level} d={`M1 ${10 + level * 3.5}l10 5 10-5`} stroke="currentColor" opacity={level < idx ? 1 : .2} />)}
+                          </svg>
                           {t.name}
                         </span>
                         {t.badge && (
-                          <span className="rounded-md bg-white px-2 py-0.5 font-mono text-[10px] font-bold text-neutral-950">
+                          <span className="rounded-md bg-brand-teal/10 px-2 py-1 text-[11px] font-semibold text-brand-teal">
                             {t.badge}
                           </span>
                         )}
@@ -347,10 +343,10 @@ export default function PricingPage() {
                         </div>
                       </div>
 
-                      <ul className="mt-5 space-y-2.5 text-xs text-neutral-300">
+                      <ul className="mt-5 space-y-3 text-[13px] leading-[1.45] text-neutral-300">
                         {t.features.map((feat) => (
                           <li key={feat} className="flex items-start gap-2.5">
-                            <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-white" />
+                            <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-brand-teal" />
                             <span>{feat}</span>
                           </li>
                         ))}
@@ -361,7 +357,7 @@ export default function PricingPage() {
                       href={targetHref}
                       className={`mt-8 block rounded-xl py-2.5 text-center text-xs font-semibold transition ${
                         t.featured
-                          ? "bg-white text-neutral-950 shadow-[0_0_24px_rgba(255,255,255,0.18)] hover:bg-neutral-200"
+                          ? "bg-brand-teal text-[#01201f] hover:bg-[#92f6ec]"
                           : "border border-white/15 bg-white/4 text-white hover:border-white/30 hover:bg-white/8"
                       }`}
                     >
@@ -423,7 +419,7 @@ export default function PricingPage() {
             Detailed plan specifications
           </h2>
           <div className="specular-card mt-8 overflow-x-auto rounded-2xl border border-white/10 bg-[#07070a]">
-            <table className="w-full min-w-[680px] text-left text-xs">
+            <table className="w-full min-w-[745px] text-left text-[13px]">
               <thead className="border-b border-white/9 bg-white/2 font-mono text-[11px] uppercase tracking-wider text-neutral-400">
                 <tr>
                   <th className="px-5 py-4 font-semibold text-neutral-200">

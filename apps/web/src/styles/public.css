@@ -30,3 +30,21 @@
     scroll-behavior: auto;
   }
 }
+
+.pricing-site .production-tier {
+  background: linear-gradient(160deg, #11343e, #0e202f 60%);
+  border-color: #429d9d;
+  box-shadow: inset 0 2px #67e4d8;
+}
+.pricing-site table { border-collapse: separate; border-spacing: 0; }
+.pricing-site tr > :first-child {
+  position: sticky;
+  left: 0;
+  background: #0e1926;
+  box-shadow: 1px 0 #253448;
+}
+.pricing-site tr > :nth-child(4) { color: #a5f8ed; background: #39e2d709; }
+.pricing-site tbody tr + tr > * { border-top: 1px solid #1e2a39; }
+@media (max-width: 639px) {
+  .pricing-site tr > :first-child { width: 9rem; padding-inline: .75rem; }
+}
