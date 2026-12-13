@@ -1,23 +1,24 @@
 "use client";
 
-import "./globals.css";
-import { ErrorScreen } from "@/components/error-screen";
+import { Recovery, type ErrorProps } from "@/components/error-pages/recovery";
 
-/** Replaces the root layout when it fails, so it brings its own html and body. */
-export default function GlobalError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
+export default function GlobalError({ error }: ErrorProps) {
+  // The root layout itself failed. Start a fresh document without relying on the router.
   return (
     <html lang="en" data-theme="dark">
-      <body className="min-h-screen bg-canvas font-sans text-ink">
-        <ErrorScreen
-          code="Error"
-          title="AegisLease couldn't load"
-          message="Something went wrong before the page could start. Reload to try again. Your secrets and leases are not affected."
-          reference={error.digest}
-          actions={[
-            { label: "Reload", onClick: () => { reset(); window.location.reload(); }, primary: true },
-            { label: "Home", href: "/" },
-          ]}
-        />
+      <head>
+        <title>AegisLease couldn’t start</title>
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+      </head>
+      <body style={{ margin: 0, background: "#000", color: "#f4f4f6" }}>
+        <Recovery
+          kind="app"
+          title="AegisLease couldn’t start"
+          error={error}
+          retry={() => window.location.reload()}
+        >
+          Try again to restart the app. If it still won’t open, wait a few minutes and reload.
+        </Recovery>
       </body>
     </html>
   );
