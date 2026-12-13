@@ -1,14 +1,39 @@
 import Redis from "ioredis";
 import { env } from "./env";
 
+/**
+ * The shared client for request work. A command fails after one reconnect attempt
+ * or 5 seconds, instead of waiting for Redis to come back: with ioredis's
+ * `maxRetriesPerRequest: null`, a Redis outage made every request hang, and the
+ * rate limiters' fail-open and fail-closed paths never ran.
+ */
 export const redis = new Redis(env.REDIS_URL, {
-  maxRetriesPerRequest: null,
+  maxRetriesPerRequest: 1,
   enableReadyCheck: true,
+  connectTimeout: 5_000,
+  commandTimeout: 5_000,
 });
 
+/** A separate connection for a blocking command (BLPOP), which waits longer than `commandTimeout`. */
+export function blockingConnection(): Redis {
+  return redis.duplicate({ commandTimeout: undefined });
+}
+
+/** BullMQ workers: they must wait out an outage and resume (BullMQ requires `maxRetriesPerRequest: null`). */
 export function createBullMqConnection(): Redis {
   return new Redis(env.REDIS_URL, {
     maxRetriesPerRequest: null,
+  });
+}
+
+/**
+ * BullMQ queues that requests add jobs to. Without the offline queue, `add` fails at once
+ * while Redis is down, rather than holding the request until it returns.
+ */
+export function createBullMqQueueConnection(): Redis {
+  return new Redis(env.REDIS_URL, {
+    maxRetriesPerRequest: null,
+    enableOfflineQueue: false,
   });
 }
 
@@ -74,9 +99,13 @@ export async function markApiTokenRevokedInRedis(
   );
 }
 
+/**
+ * A fast "revoked" answer that every API instance shares. The database's `revokedAt`
+ * is the authority and is checked next, so an unreachable Redis answers "not known revoked".
+ */
 export async function isApiTokenRevokedInRedis(
   tokenHash: string
 ): Promise<boolean> {
-  const exists = await redis.exists(`${REVOKED_TOKEN_PREFIX}${tokenHash}`);
+  const exists = await redis.exists(`${REVOKED_TOKEN_PREFIX}${tokenHash}`).catch(() => 0);
   return exists === 1;
 }
