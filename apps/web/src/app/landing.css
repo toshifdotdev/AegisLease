@@ -4,82 +4,58 @@
   overflow: hidden;
   padding-bottom: clamp(3rem, 7vw, 6rem);
   border-bottom: 1px solid var(--border-subtle);
-  background: radial-gradient(ellipse 72% 56% at 50% 4%, #1d1d1e, #0a0a0c 57%, #040405);
-}
-.lease-intro::before, .lease-intro::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  z-index: -1;
+  background: radial-gradient(ellipse 48% 56% at 68% 22%, #19191b, #0b0b0d 52%, transparent),
+    linear-gradient(164deg, #080809, #040405 75%);
 }
 .lease-intro::before {
-  background: repeating-conic-gradient(at 46% -50%, #f3e8d914 0deg, transparent 5deg 7deg, #f3e8d90c 9deg, transparent 16deg);
-  filter: blur(14px);
-  mask-image: linear-gradient(#000, transparent 62%);
-}
-.lease-intro::after {
-  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.03'/%3E%3C/svg%3E");
-  opacity: .64;
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(#ffffff08 1px, transparent 1px), linear-gradient(90deg, #ffffff08 1px, transparent 1px);
+  background-size: 56px 56px;
+  mask-image: radial-gradient(ellipse 53% 48% at 74% 21%, #000c, transparent);
 }
 .lease-hero {
+  display: grid;
   position: relative;
-  text-align: center;
-  padding-block: clamp(115px, 9.4vw, 145px) 64px;
+  grid-template-columns: minmax(0, 1.04fr) minmax(0, 1fr);
+  padding-block: clamp(42px, 4.4vw, 78px) clamp(38px, 3.65vw, 62px);
 }
 .lease-kicker {
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  font: 500 10.5px var(--font-mono);
+  font: 500 11px var(--font-mono);
   text-transform: uppercase;
-  letter-spacing: .14em;
-  color: #dbd8d4;
-  text-shadow: 0 0 7px black;
+  letter-spacing: .11em;
+  color: #d4d2cf;
 }
-.lease-kicker::before, .lease-kicker::after {
-  content: "";
-  height: 1px;
-  width: 28px;
-  background: linear-gradient(90deg, transparent, #e4d6bb);
-}
-.lease-kicker::after { transform: scaleX(-1); }
+.lease-kicker svg:first-child { color: #e7d1b1; }
 .lease-kicker:hover { color: white; }
 .lease-hero h1 {
-  font-size: clamp(39px, 5.3vw, 81px);
-  letter-spacing: -.051em;
+  font-size: min(4.9vw, 65px);
+  letter-spacing: -.047em;
   font-weight: 600;
-  line-height: 1.12;
-  color: white;
-  text-shadow: 0 2px 16px #0909094d;
-  margin: 22px auto 26px;
+  line-height: 1.095;
+  color: #fcfcfd;
+  margin: 1.25rem 0 1.55rem;
 }
 .lease-hero em {
-  display: inline-block;
-  position: relative;
   font: italic 400 1.21em/.8 var(--font-display), serif;
-  letter-spacing: -.016em;
-  margin-left: .065em;
-  color: #fff8ee;
-  text-shadow: 0 0 32px #e3c09f33;
-}
-.lease-hero em canvas {
-  position: absolute;
-  left: -34%;
-  top: -158%;
-  pointer-events: none;
+  letter-spacing: -.022em;
+  margin-right: .07em;
+  color: #fff7ed;
 }
 .lease-hero p {
-  margin: auto;
-  max-width: 620px;
-  text-wrap: balance;
-  font-size: 16px;
-  line-height: 1.65;
-  background: radial-gradient(ellipse, #07070875, transparent);
-  color: #c4c4c8;
-  text-shadow: 0 1px 10px #0009;
+  max-width: 29rem;
+  width: 95%;
+  font-size: clamp(14px, 1.64vw, 16px);
+  line-height: 1.63;
+  color: #bfc0c6;
 }
-.lease-actions { margin-top: 31px; }
+.lease-actions { margin-top: 28px; }
 .lease-start, .lease-try {
   display: inline-flex;
   align-items: center;
@@ -106,42 +82,25 @@
 }
 .lease-try:hover { border-color: #b8b8bb; background: #2e2e31; }
 
-.lease-hero :is(.ribbons, .clock-face, .lease-instrument) {
-  position: absolute;
-  top: 0;
-  left: 50%;
-  transform: translateX(-50%);
-  pointer-events: none;
-  z-index: -1;
+/* Align the illustration independently of text wrapping and web font loading. */
+.lease-instrument {
+  position: relative;
+  grid-area: 1 / 2;
+  align-self: start;
+  width: 102%;
+  aspect-ratio: 560 / 458;
+  margin: clamp(10px, 142px - 10vw, 65px) 0 0 -.6%;
+  background: url('/brand/lease-dial.svg') center / contain no-repeat;
 }
-.lease-hero .clock-face {
-  width: min(1450px, 120vw);
-  opacity: .44;
-  mask-image: linear-gradient(#000, #0008 56%, transparent 95%);
-}
-.lease-hero .lease-instrument {
-  width: clamp(915px, 95vw, 1380px);
-  aspect-ratio: 560/458;
-  top: 47%;
-  transform: translate(-50%, -50%) rotate(-12deg);
-  z-index: 0;
-}
-.lease-instrument > svg {
-  position: absolute;
-  inset: 0;
-  overflow: visible;
-  opacity: .36;
-  mask-image: linear-gradient(160deg, #fff 29%, #fff7 43%, #fff4 55%, #fff8 71%);
-}
-.lease-instrument .minute-bit { filter: drop-shadow(0 0 2.2px #edd4b27a); }
+.lease-instrument > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.lease-instrument .minute-bit { filter: drop-shadow(0 0 2px #f8d6947a); }
+.lease-hero .clock-face, .lease-hero .dial-lights { display: none; }
 
 .lease-terminal {
   position: relative;
-  max-width: 816px;
-  margin: 0 auto;
-  border: 1px solid #323234;
-  background: linear-gradient(170deg, #171719, #080809 45%);
-  box-shadow: 0 -1px 0 #ffffff15, 0 -28px 96px #edecff06, 0 14px 42px #000a;
+  border: 1px solid #343438;
+  background: linear-gradient(162deg, #151517, #09090b 44%);
+  box-shadow: inset 0 1px #ffffff0d, 0 16px 40px -18px #000a;
 }
 .lease-terminal::before {
   content: "";
@@ -157,32 +116,119 @@
 .site-home :is(#sandbox, #architecture) { scroll-margin-top: 58px; }
 .site-home h2 { text-wrap: balance; }
 .sql-bench { background: #09090b; border: 1px solid #303035; }
+
+@media (max-width: 760px) {
+  .lease-intro {
+    background: radial-gradient(ellipse 72% 56% at 50% 4%, #1d1d1e, #0a0a0c 57%, #040405);
+  }
+  .lease-intro::before {
+    background: repeating-conic-gradient(at 46% -50%, #f3e8d914 0deg, transparent 5deg 7deg, #f3e8d90c 9deg, transparent 16deg);
+    filter: blur(14px);
+    mask-image: linear-gradient(#000, transparent 62%);
+  }
+  .lease-hero {
+    display: block;
+    text-align: center;
+    padding-block: clamp(68px, 20vw, 100px) 44px;
+  }
+  .lease-hero .clock-face {
+    display: block;
+    position: absolute;
+    pointer-events: none;
+    top: 0;
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(164vw, 800px);
+    opacity: .44;
+    mask-image: linear-gradient(#000, #0008 56%, transparent 95%);
+  }
+  .lease-instrument {
+    position: absolute;
+    pointer-events: none;
+    top: clamp(186px, 53vw, 246px);
+    left: 50%;
+    width: min(218vw, 977px);
+    margin: 0;
+    background: none;
+    transform: translate(-50%, -50%) rotate(-12deg);
+    opacity: .29;
+    mask-image: linear-gradient(160deg, #fff 29%, #fff7 43%, #fff4 55%, #fff8 71%);
+  }
+  .lease-instrument .key-face { fill-opacity: .39; stroke: white; stroke-width: .24; }
+  .lease-instrument .key-edge { opacity: .43; }
+  .lease-instrument .key-shadow { opacity: .3; }
+  .lease-instrument .key-hatch { opacity: .48; }
+  .lease-kicker { font-size: 10.5px; letter-spacing: .14em; }
+  .lease-kicker svg { display: none; }
+  .lease-kicker::before, .lease-kicker::after {
+    content: "";
+    height: 1px;
+    width: 28px;
+    background: linear-gradient(90deg, transparent, #e4d6bb);
+  }
+  .lease-kicker::after { transform: scaleX(-1); }
+  .lease-hero h1 {
+    font-size: clamp(31px, 9.8vw, 50px);
+    line-height: 1.13;
+    letter-spacing: -.051em;
+    margin: 20px auto 22px;
+  }
+  .lease-hero em { letter-spacing: -.016em; margin-inline: .065em .04em; }
+  .lease-hero p { width: auto; margin: auto; font-size: 14px; max-width: 350px; text-wrap: balance; color: #c4c4c8; }
+  .lease-actions, .lease-links { justify-content: center; }
+  .lease-actions { margin-top: 23px; }
+  .lease-links { font-size: 12px; }
+  .lease-start, .lease-try { padding: 0 1rem; }
+  .lease-terminal button { font-size: 10.5px; padding: 7px 4px; }
+}
+@media (max-width: 365px) {
+  .lease-start, .lease-try { padding-inline: 12px; gap: 6px; font-size: 13px; }
+  .lease-kicker { font-size: 10px; }
+}
+
 @media (prefers-reduced-motion: no-preference) {
-  .lease-instrument .key-body {
-    transform-box: fill-box;
-    transform-origin: 37% 40%;
-    animation: reveal-metal 2.5s cubic-bezier(.25,.67,.18,1) both;
-  }
-  .lease-instrument .minute-bit { animation: seat-bit 1.45s .27s cubic-bezier(.2,0,.15,1) both; }
-  .lease-instrument .reflection { animation: polish 2.6s 1.1s ease-in-out both; }
-  .lease-hero em { animation: flash-script 3.3s 1.05s ease both; }
-  .lease-hero .elapsed {
-    stroke-dasharray: 1;
-    animation: track-time 2.8s .12s cubic-bezier(.25,.1,.24,1) both;
-  }
-  .lease-hero .moving-light { animation: arc-fire 2.8s .12s cubic-bezier(.25,.1,.24,1) both; }
+  .lease-instrument .reflection { animation: polish 2.1s .45s ease-in-out backwards; }
+  .lease-hero .elapsed { stroke-dasharray: 1; animation: track-time 2.8s .12s ease-out both; }
+  .lease-hero .moving-light { animation: arc-fire 2.8s .12s ease-out both; }
   .lease-start, .lease-try { transition: transform .15s ease, background .18s, border-color .18s; }
   .lease-start:active, .lease-try:active { transform: translateY(1px) scale(.985); }
   .lease-start svg { transition: transform .2s ease; }
   .lease-start:hover svg { transform: translateX(3px); }
 }
-@keyframes reveal-metal {
-  from { opacity: .1; transform: translateY(4px) rotate(-14deg) scale(.94); }
-  to { opacity: 1; transform: none; }
+
+@media (min-width: 761px) and (prefers-reduced-motion: no-preference) {
+  .lease-hero .dial-lights { display: block; }
+  .dial-lights .outer-light { animation: orbit-once 5.25s .3s cubic-bezier(.23,.4,.39,.97) both; }
+  .dial-lights .dial-hand { animation: dial-sweep 2.72s .6s ease-in-out both; }
+  .dial-lights .elapsed { animation: dial-arc 2.72s .6s ease-in-out both; }
+  .dial-lights .signal {
+    stroke: #efeee9;
+    stroke-width: 1.5;
+    stroke-dasharray: 38 200;
+    animation: lease-signal .7s ease-in-out both;
+  }
+  .dial-lights .revoked { animation-delay: 3.4s; }
+  .dial-lights .recorded { animation-delay: 3.95s; }
 }
-@keyframes flash-script {
-  0%, 100% { text-shadow: 0 0 32px #e3c09f33; }
-  40% { text-shadow: 0 0 9px #ffe2c45e, 0 -5px 33px #ffe2c495; }
+@keyframes orbit-once {
+  from { opacity: 0; transform: rotate(-120deg); }
+  23%, 72% { opacity: .86; }
+  to { opacity: 0; transform: rotate(121deg); }
+}
+@keyframes dial-sweep {
+  from { transform: rotate(0); opacity: 0; }
+  10%, 85% { opacity: 1; }
+  to { transform: rotate(90deg); opacity: 0; }
+}
+@keyframes dial-arc {
+  from { stroke-dashoffset: 1; }
+  80% { opacity: 1; }
+  to { stroke-dashoffset: 0; opacity: 0; }
+}
+@keyframes lease-signal {
+  from { stroke-dashoffset: 39; opacity: 0; }
+  50% { opacity: 1; }
+  to { stroke-dashoffset: -155; opacity: 0; }
 }
 @keyframes track-time {
   from { stroke-dashoffset: 1; }
@@ -193,45 +239,7 @@
   10%, 84% { opacity: 1; }
   to { opacity: 0; transform: rotate(50deg); }
 }
-@keyframes seat-bit {
-  from { transform: translate(9px, -12px); }
-  72% { transform: translate(-.35px, .4px); }
-  to { transform: none; }
-}
 @keyframes polish {
   from { transform: translateX(-52px); }
   to { transform: translateX(94px); }
-}
-@media (max-width: 950px) {
-  .lease-hero { padding-block: 96px 54px; }
-  .lease-hero h1 { font-size: 5.9vw; }
-  .lease-hero p { max-width: 510px; font-size: 15px; }
-  .lease-terminal { max-width: 90%; }
-}
-@media (max-width: 760px) {
-  .lease-start, .lease-try { padding: 0 1rem; }
-  .lease-terminal button { font-size: 10.5px; padding: 7px 4px; }
-}
-@media (max-width: 680px) {
-  .lease-hero { padding-block: clamp(68px, 20vw, 100px) 44px; }
-  .lease-hero h1 {
-    font-size: clamp(31px, 9.8vw, 50px);
-    line-height: 1.13;
-    max-width: 10.5em;
-    margin: 20px auto 22px;
-  }
-  .lease-hero em { margin-right: .04em; }
-  .lease-hero .desktop-break { display: none; }
-  .lease-hero .clock-line { display: block; }
-  .lease-hero p { font-size: 14px; max-width: 350px; }
-  .lease-actions { margin-top: 23px; }
-  .lease-hero .clock-face { width: min(164vw, 800px); }
-  .lease-hero .lease-instrument { width: min(218vw, 977px); top: 42%; }
-  .lease-instrument > svg { opacity: .29; }
-  .lease-hero .ribbons { opacity: .52; }
-  .lease-terminal { max-width: 100%; }
-}
-@media (max-width: 365px) {
-  .lease-start, .lease-try { padding-inline: 12px; gap: 6px; font-size: 13px; }
-  .lease-kicker { font-size: 10px; }
 }

@@ -1,5 +1,5 @@
 /** The outer scale is shared with the static dial so the two layers align at any size. */
-export function MinuteKey({ translucent = false }: { translucent?: boolean }) {
+export function MinuteKey() {
   return (
     <svg aria-hidden="true" className="h-full w-full" viewBox="0 0 560 458" fill="none">
       <defs>
@@ -31,14 +31,13 @@ export function MinuteKey({ translucent = false }: { translucent?: boolean }) {
       </defs>
       <g transform="translate(160 114) scale(3)">
         <g className="key-body">
-          <use href="#minute-key" y="6" fill="#0c0c0f" opacity={translucent ? .3 : .8}/>
-          <g fill="url(#minute-edge)" opacity={translucent ? .43 : 1} stroke="#4d4d50" strokeWidth=".34">
+          <use href="#minute-key" y="6" fill="#0c0c0f" className="key-shadow" opacity=".8"/>
+          <g fill="url(#minute-edge)" className="key-edge" stroke="#4d4d50" strokeWidth=".34">
             <use href="#minute-key" y="4"/><use href="#minute-key" y="3"/><use href="#minute-key" y="2"/><use href="#minute-key" y="1"/>
           </g>
           <use href="#minute-key" fill="url(#minute-face)"
-            fillOpacity={translucent ? .39 : 1}
-            stroke={translucent ? "white" : "url(#minute-rim)"} strokeWidth={translucent ? .24 : .56}/>
-          <use href="#minute-key" fill="url(#minute-hatch)" opacity={translucent ? .48 : 1}/>
+            className="key-face" stroke="url(#minute-rim)" strokeWidth=".56"/>
+          <use href="#minute-key" fill="url(#minute-hatch)" className="key-hatch"/>
           <path d="M32 10A22 22 0 1 0 45 50" stroke="#f3f3f6" strokeWidth=".36" opacity=".65"/>
           <path d="M47 45l17 17" stroke="#dddde0" strokeWidth=".56"/>
           <circle cx="30" cy="27" r="9" stroke="#f1f1f4" strokeWidth=".45"/>
