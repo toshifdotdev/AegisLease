@@ -206,22 +206,22 @@ export function Navbar() {
           setHorizonX(null);
           setHoveredKey(null);
         }}
-        className={`sticky top-0 z-50 transition-colors duration-300 ${
+        className={`site-nav sticky top-0 z-50 transition-colors duration-300 ${
           scrolled
-            ? "bg-[#030305]/90 backdrop-blur-2xl"
-            : "bg-[#020204]/75 backdrop-blur-xl"
+            ? "bg-[#07101b]/95 backdrop-blur-2xl"
+            : "bg-[#080f19]/95 backdrop-blur-xl"
         }`}
       >
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
+        <div className="mx-auto flex h-[68px] max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
           {/* Left: Sculpted Brand Mark */}
           <Link
             href="/"
             className="group flex shrink-0 items-center gap-2.5 focus:outline-hidden"
           >
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/16 bg-linear-to-b from-white/11 to-white/2 shadow-[inset_0_1px_0_rgba(255,255,255,0.25)] transition duration-200 group-hover:border-white/35 group-hover:from-white/18">
-              <AegisLogoMark className="h-4 w-4" />
+            <span className="flex h-8 w-8 items-center justify-center">
+              <AegisLogoMark className="h-8 w-8" />
             </span>
-            <span className="text-[15px] font-semibold tracking-[-0.02em] text-white">
+            <span className="text-[17px] font-semibold tracking-[-0.02em] text-white">
               AegisLease
             </span>
           </Link>
@@ -273,7 +273,7 @@ export function Navbar() {
                     onMouseLeave={scheduleClosePlatform}
                     className="absolute left-1/2 top-full z-50 w-[520px] -translate-x-1/2 pt-2.5"
                   >
-                    <div className="overflow-hidden rounded-2xl border border-white/[0.14] bg-[#08080c] shadow-[0_28px_70px_rgba(0,0,0,0.95),inset_0_1px_0_rgba(255,255,255,0.14)]">
+                    <div className="overflow-hidden rounded-2xl border border-white/[0.14] bg-[#101d2c] shadow-[0_28px_70px_rgba(0,0,0,0.95),inset_0_1px_0_rgba(255,255,255,0.14)]">
                       <div className="grid grid-cols-2 gap-1.5 p-2.5">
                         {PLATFORM_ITEMS.map((item) => (
                           <Link
@@ -431,13 +431,13 @@ export function Navbar() {
               animate={{ height: "auto", opacity: 1 }}
               exit={{ height: 0, opacity: 0 }}
               transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-              className="overflow-hidden border-b border-white/8 bg-[#060609] lg:hidden"
+              className="overflow-hidden border-b border-white/8 bg-[#091522] lg:hidden"
             >
               <nav className="flex flex-col gap-1 px-4 py-3 text-xs">
                 <Link
                   href="/"
                   onClick={() => setMenuOpen(false)}
-                  className="rounded-lg px-3 py-2 text-neutral-200 hover:bg-white/6"
+                  className="rounded-lg px-3 py-3 text-neutral-200 hover:bg-white/6"
                 >
                   Platform Overview
                 </Link>
@@ -446,7 +446,7 @@ export function Navbar() {
                     key={item.href}
                     href={item.href}
                     onClick={() => setMenuOpen(false)}
-                    className="rounded-lg px-3 py-2 text-neutral-300 hover:bg-white/6 hover:text-white"
+                    className="rounded-lg px-3 py-3 text-neutral-300 hover:bg-white/6 hover:text-white"
                   >
                     {item.label}
                   </Link>
@@ -477,7 +477,7 @@ export function Navbar() {
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.14 }}
                 onClick={() => setLauncherOpen(false)}
-                className="fixed inset-0 z-9998 flex items-start justify-center bg-black/75 px-4 pt-24 backdrop-blur-md"
+                className="fixed inset-0 z-9998 flex items-start justify-center bg-[#030913]/80 px-4 pt-[10dvh] backdrop-blur-md"
               >
                 <motion.div
                   initial={{ opacity: 0, y: -10, scale: 0.98 }}
@@ -485,7 +485,7 @@ export function Navbar() {
                   exit={{ opacity: 0, y: -8, scale: 0.98 }}
                   transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
                   onClick={(e) => e.stopPropagation()}
-                  className="w-full max-w-lg overflow-hidden rounded-2xl border border-white/16 bg-[#09090d] shadow-[0_28px_80px_rgba(0,0,0,0.95),inset_0_1px_0_rgba(255,255,255,0.14)]"
+                  className="w-full max-w-lg overflow-hidden rounded-xl border border-white/16 bg-[#101e2e] shadow-[0_28px_80px_rgba(0,0,0,0.95),inset_0_1px_0_rgba(255,255,255,0.14)]"
                 >
                   <div className="flex items-center gap-3 border-b border-white/8 px-4 py-3">
                     <Search className="h-4 w-4 text-neutral-400" />
@@ -493,8 +493,8 @@ export function Navbar() {
                       autoFocus
                       value={query}
                       onChange={(e) => setQuery(e.target.value)}
-                      placeholder="Jump to sandbox, pricing, docs, burn link, console..."
-                      className="w-full bg-transparent text-xs text-white placeholder:text-neutral-500 focus:outline-hidden"
+                      placeholder="Search pages and tools…"
+                      className="min-w-0 flex-1 bg-transparent text-sm text-white placeholder:text-[#a2b4c8] focus:outline-hidden"
                     />
                     <button
                       type="button"
@@ -520,10 +520,10 @@ export function Navbar() {
                             setQuery("");
                             router.push(cmd.href);
                           }}
-                          className="flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left text-xs text-neutral-200 transition hover:bg-white/[0.07] hover:text-white"
+                          className="flex w-full items-center justify-between gap-3 rounded-xl px-3 py-3 text-left text-[13px] text-neutral-200 transition hover:bg-white/[0.07] hover:text-white"
                         >
                           <span className="flex items-center gap-2.5">
-                            <cmd.icon className="h-3.5 w-3.5 text-neutral-400" />
+                            <cmd.icon className="h-4 w-4 text-[#7ebcff]" />
                             <span className="font-medium">{cmd.label}</span>
                           </span>
                           <span className="font-mono text-[10px] text-neutral-500">
