@@ -1,39 +1,85 @@
 .lease-intro {
+  position: relative;
+  isolation: isolate;
   overflow: hidden;
   padding-bottom: clamp(3rem, 7vw, 6rem);
   border-bottom: 1px solid var(--border-subtle);
-  background: radial-gradient(ellipse 52% 52% at 73% 22%, #171719 0%, transparent 82%),
-    linear-gradient(175deg, #060607, var(--bg-canvas) 82%);
+  background: radial-gradient(ellipse 72% 56% at 50% 4%, #1d1d1e, #0a0a0c 57%, #040405);
+}
+.lease-intro::before, .lease-intro::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: -1;
+}
+.lease-intro::before {
+  background: repeating-conic-gradient(at 46% -50%, #f3e8d914 0deg, transparent 5deg 7deg, #f3e8d90c 9deg, transparent 16deg);
+  filter: blur(14px);
+  mask-image: linear-gradient(#000, transparent 62%);
+}
+.lease-intro::after {
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.03'/%3E%3C/svg%3E");
+  opacity: .64;
 }
 .lease-hero {
-  display: grid;
-  align-items: center;
-  grid-template-columns: 1.04fr 1fr;
-  padding: clamp(2rem, 4vw, 4rem) 0;
+  position: relative;
+  text-align: center;
+  padding-block: clamp(115px, 9.4vw, 145px) 64px;
 }
 .lease-kicker {
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  font: 500 11px var(--font-mono);
+  font: 500 10.5px var(--font-mono);
   text-transform: uppercase;
-  letter-spacing: .11em;
-  color: #b7b7bc;
+  letter-spacing: .14em;
+  color: #dbd8d4;
+  text-shadow: 0 0 7px black;
 }
+.lease-kicker::before, .lease-kicker::after {
+  content: "";
+  height: 1px;
+  width: 28px;
+  background: linear-gradient(90deg, transparent, #e4d6bb);
+}
+.lease-kicker::after { transform: scaleX(-1); }
+.lease-kicker:hover { color: white; }
 .lease-hero h1 {
-  font-size: clamp(2.35rem, 4.8vw, 4rem);
-  letter-spacing: -.054em;
+  font-size: clamp(39px, 5.3vw, 81px);
+  letter-spacing: -.051em;
   font-weight: 600;
-  line-height: 1.08;
-  color: #f9f9fc;
-  margin: 1.15rem 0 1.5rem;
+  line-height: 1.12;
+  color: white;
+  text-shadow: 0 2px 16px #0909094d;
+  margin: 22px auto 26px;
 }
 .lease-hero em {
-  font: italic 400 1.18em/.8 var(--font-display), serif;
-  letter-spacing: -.015em;
-  margin-left: -.02em;
-  color: #ededee;
+  display: inline-block;
+  position: relative;
+  font: italic 400 1.21em/.8 var(--font-display), serif;
+  letter-spacing: -.016em;
+  margin-left: .065em;
+  color: #fff8ee;
+  text-shadow: 0 0 32px #e3c09f33;
 }
+.lease-hero em canvas {
+  position: absolute;
+  left: -34%;
+  top: -158%;
+  pointer-events: none;
+}
+.lease-hero p {
+  margin: auto;
+  max-width: 620px;
+  text-wrap: balance;
+  font-size: 16px;
+  line-height: 1.65;
+  background: radial-gradient(ellipse, #07070875, transparent);
+  color: #c4c4c8;
+  text-shadow: 0 1px 10px #0009;
+}
+.lease-actions { margin-top: 31px; }
 .lease-start, .lease-try {
   display: inline-flex;
   align-items: center;
@@ -46,31 +92,106 @@
   border-radius: 9px;
   transition: background .18s, border-color .18s;
 }
-.lease-start { color: #141417; background: #f7f7fa; }
-.lease-start:hover { background: #e0e0e3; }
-.lease-try { border: 1px solid #37373b; color: #ececef; background: #22222566; }
-.lease-try:hover { border-color: #b8b8bb; background: #2e2e31; }
-.lease-instrument {
-  position: relative;
-  aspect-ratio: 560/458;
-  background: center / contain no-repeat url('/brand/lease-dial.svg');
+.lease-start {
+  color: #141417;
+  background: linear-gradient(#fff, #e2e1df);
+  box-shadow: 0 1px 2px #000a, inset 0 1px white, 0 0 28px #ffeed41c;
 }
-.lease-instrument > svg { position: absolute; inset: 0; }
-.lease-trace { display: none; }
-/* The key turns once about the bow. Keep the resting paths as the fallback. */
+.lease-start:hover { background: #e0e0e3; }
+.lease-try {
+  border: 1px solid #37373b;
+  color: #ececef;
+  background: linear-gradient(#19191a, #111112);
+  box-shadow: inset 0 1px #ffffff0d;
+}
+.lease-try:hover { border-color: #b8b8bb; background: #2e2e31; }
+
+.lease-hero :is(.ribbons, .clock-face, .lease-instrument) {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: none;
+  z-index: -1;
+}
+.lease-hero .clock-face {
+  width: min(1450px, 120vw);
+  opacity: .44;
+  mask-image: linear-gradient(#000, #0008 56%, transparent 95%);
+}
+.lease-hero .lease-instrument {
+  width: clamp(915px, 95vw, 1380px);
+  aspect-ratio: 560/458;
+  top: 47%;
+  transform: translate(-50%, -50%) rotate(-12deg);
+  z-index: 0;
+}
+.lease-instrument > svg {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  opacity: .36;
+  mask-image: linear-gradient(160deg, #fff 29%, #fff7 43%, #fff4 55%, #fff8 71%);
+}
+.lease-instrument .minute-bit { filter: drop-shadow(0 0 2.2px #edd4b27a); }
+
+.lease-terminal {
+  position: relative;
+  max-width: 816px;
+  margin: 0 auto;
+  border: 1px solid #323234;
+  background: linear-gradient(170deg, #171719, #080809 45%);
+  box-shadow: 0 -1px 0 #ffffff15, 0 -28px 96px #edecff06, 0 14px 42px #000a;
+}
+.lease-terminal::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 10%;
+  width: 80%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, #e4d9ca66, transparent);
+}
+.lease-terminal button:not([aria-pressed="true"]):hover { background: #ffffff0a; }
+.lease-terminal button:active { box-shadow: inset 0 0 0 1px #ffffff30; }
+.site-home :is(#sandbox, #architecture) { scroll-margin-top: 58px; }
+.site-home h2 { text-wrap: balance; }
+.sql-bench { background: #09090b; border: 1px solid #303035; }
 @media (prefers-reduced-motion: no-preference) {
   .lease-instrument .key-body {
     transform-box: fill-box;
     transform-origin: 37% 40%;
-    animation: seat-key 1.45s .12s cubic-bezier(.2,.7,.24,1) both;
+    animation: reveal-metal 2.5s cubic-bezier(.25,.67,.18,1) both;
   }
-  .lease-instrument .minute-bit { animation: seat-bit 1.1s .24s cubic-bezier(.3,.05,.14,1) both; }
-  .lease-instrument .reflection { animation: polish 1.8s 1.16s ease-in-out both; }
+  .lease-instrument .minute-bit { animation: seat-bit 1.45s .27s cubic-bezier(.2,0,.15,1) both; }
+  .lease-instrument .reflection { animation: polish 2.6s 1.1s ease-in-out both; }
+  .lease-hero em { animation: flash-script 3.3s 1.05s ease both; }
+  .lease-hero .elapsed {
+    stroke-dasharray: 1;
+    animation: track-time 2.8s .12s cubic-bezier(.25,.1,.24,1) both;
+  }
+  .lease-hero .moving-light { animation: arc-fire 2.8s .12s cubic-bezier(.25,.1,.24,1) both; }
+  .lease-start, .lease-try { transition: transform .15s ease, background .18s, border-color .18s; }
+  .lease-start:active, .lease-try:active { transform: translateY(1px) scale(.985); }
+  .lease-start svg { transition: transform .2s ease; }
+  .lease-start:hover svg { transform: translateX(3px); }
 }
-@keyframes seat-key {
-  from { transform: translate(-2px, 1px) rotate(-20deg); }
-  74% { transform: rotate(1.6deg); }
-  to { transform: none; }
+@keyframes reveal-metal {
+  from { opacity: .1; transform: translateY(4px) rotate(-14deg) scale(.94); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes flash-script {
+  0%, 100% { text-shadow: 0 0 32px #e3c09f33; }
+  40% { text-shadow: 0 0 9px #ffe2c45e, 0 -5px 33px #ffe2c495; }
+}
+@keyframes track-time {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
+}
+@keyframes arc-fire {
+  from { opacity: 0; transform: rotate(-60deg); }
+  10%, 84% { opacity: 1; }
+  to { opacity: 0; transform: rotate(50deg); }
 }
 @keyframes seat-bit {
   from { transform: translate(9px, -12px); }
@@ -81,64 +202,36 @@
   from { transform: translateX(-52px); }
   to { transform: translateX(94px); }
 }
-
-.lease-start {
-  box-shadow: inset 0 1px white, inset 0 -1px #bcbcc1, 0 2px 4px #0006;
-}
-.lease-try { box-shadow: inset 0 1px #ffffff0d; }
-.lease-terminal button:not([aria-pressed="true"]):hover { background: #ffffff0a; }
-.lease-terminal button:active { box-shadow: inset 0 0 0 1px #ffffff30; }
-.lease-terminal {
-  border: 1px solid #303034;
-  background: #0a0a0ceb;
-  box-shadow: inset 0 1px #e9e9ec0d, 0 16px 55px -30px #000;
-}
-.site-home :is(#sandbox, #architecture) { scroll-margin-top: 58px; }
-.site-home h2 { text-wrap: balance; }
-.sql-bench { background: #09090b; border: 1px solid #303035; }
-@media (prefers-reduced-motion: no-preference) {
-  .lease-trace { display: block; width: 100%; }
-  /* Trace a single grant, expiry and receipt. Leave the dial still afterwards. */
-  .lease-hand {
-    animation: lease-sweep 2.4s .6s cubic-bezier(.45,0,.25,1) both;
-  }
-  .lease-trace-arc {
-    stroke-dasharray: 1;
-    animation: lease-arc 2.4s .6s cubic-bezier(.45,0,.25,1) both;
-  }
-  .lease-signal {
-    stroke: #efeee9;
-    stroke-width: 1.5;
-    stroke-dasharray: 38 200;
-    animation: lease-signal .7s ease-in-out both;
-  }
-  .lease-revoked { animation-delay: 3s; }
-  .lease-recorded { animation-delay: 3.4s; }
-  .lease-start, .lease-try { transition: transform .15s ease, background .18s, border-color .18s; }
-  .lease-start:active, .lease-try:active { transform: translateY(1px) scale(.985); }
-  .lease-start svg, .lease-kicker svg:last-child { transition: transform .2s ease; }
-  :is(.lease-start,.lease-kicker):hover svg:last-child { transform: translateX(3px); }
-}
-@keyframes lease-sweep {
-  from { transform: rotate(0); opacity: 0; }
-  10%, 85% { opacity: 1; }
-  to { transform: rotate(90deg); opacity: 0; }
-}
-@keyframes lease-arc {
-  from { stroke-dashoffset: 1; }
-  80% { opacity: 1; }
-  to { stroke-dashoffset: 0; opacity: 0; }
-}
-@keyframes lease-signal {
-  from { stroke-dashoffset: 39; opacity: 0; }
-  50% { opacity: 1; }
-  to { stroke-dashoffset: -155; opacity: 0; }
+@media (max-width: 950px) {
+  .lease-hero { padding-block: 96px 54px; }
+  .lease-hero h1 { font-size: 5.9vw; }
+  .lease-hero p { max-width: 510px; font-size: 15px; }
+  .lease-terminal { max-width: 90%; }
 }
 @media (max-width: 760px) {
-  .lease-intro { background: radial-gradient(ellipse 90% 22% at 50% 28%, #171719, transparent), #040405; }
-  .lease-hero { grid-template-columns: 1fr; padding: 2.5rem 0 1rem; }
-  .lease-hero h1 { font-size: clamp(1.85rem, 10.2vw, 3.8rem); margin: .9rem 0 1.25rem; }
-  .lease-instrument { width: min(100%, 420px); margin: 1rem auto 0; }
   .lease-start, .lease-try { padding: 0 1rem; }
   .lease-terminal button { font-size: 10.5px; padding: 7px 4px; }
+}
+@media (max-width: 680px) {
+  .lease-hero { padding-block: clamp(68px, 20vw, 100px) 44px; }
+  .lease-hero h1 {
+    font-size: clamp(31px, 9.8vw, 50px);
+    line-height: 1.13;
+    max-width: 10.5em;
+    margin: 20px auto 22px;
+  }
+  .lease-hero em { margin-right: .04em; }
+  .lease-hero .desktop-break { display: none; }
+  .lease-hero .clock-line { display: block; }
+  .lease-hero p { font-size: 14px; max-width: 350px; }
+  .lease-actions { margin-top: 23px; }
+  .lease-hero .clock-face { width: min(164vw, 800px); }
+  .lease-hero .lease-instrument { width: min(218vw, 977px); top: 42%; }
+  .lease-instrument > svg { opacity: .29; }
+  .lease-hero .ribbons { opacity: .52; }
+  .lease-terminal { max-width: 100%; }
+}
+@media (max-width: 365px) {
+  .lease-start, .lease-try { padding-inline: 12px; gap: 6px; font-size: 13px; }
+  .lease-kicker { font-size: 10px; }
 }

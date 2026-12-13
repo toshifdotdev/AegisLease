@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { MinuteKey } from "@/components/minute-key";
+import { LeaseHero } from "@/components/lease-hero";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   Check,
@@ -306,49 +306,7 @@ export default function LandingPage() {
 
       <section className="lease-intro">
         <div className="mx-auto max-w-6xl px-5 sm:px-6">
-          <div className="lease-hero">
-            <div className="relative z-10">
-              <Link href="/security" className="lease-kicker">
-                <KeyRound size={15} aria-hidden /> Access security <ArrowRight size={13} aria-hidden />
-              </Link>
-              <h1>
-                Secrets that <br />
-                <em>evaporate</em> when <br />
-                the clock hits zero.
-              </h1>
-              <p className="max-w-[30rem] text-[15px] leading-relaxed text-[#bcbcbf] sm:text-[17px]">
-                Give people, CI jobs and AI agents temporary PostgreSQL credentials.
-                Set a time limit, revoke access early and keep a signed receipt.
-              </p>
-              <div className="mt-7 flex flex-wrap items-center gap-3">
-                <Link href={loggedIn ? "/dashboard" : "/register"} className="lease-start">
-                  {loggedIn ? "Open console" : "Start free"} <ArrowRight size={16} aria-hidden />
-                </Link>
-                <a href="#sandbox" className="lease-try"><Terminal size={16} aria-hidden /> Try live SQL</a>
-              </div>
-              <div className="mt-5 flex gap-5 text-[13px] font-medium text-[#b6b6b9]">
-                <Link className="hover:text-white" href="/docs">Read the docs →</Link>
-                <Link className="hover:text-white" href="/pricing">See pricing →</Link>
-              </div>
-            </div>
-            <div className="lease-instrument" aria-hidden="true">
-              <MinuteKey />
-              {/* Same origin and units as lease-dial.svg so the trace stays on its engraved track. */}
-              <svg viewBox="0 0 560 458" fill="none" className="lease-trace">
-                <g transform="translate(280 218)">
-                  <path className="lease-trace-arc" d="M0-161A161 161 0 0 1 161 0" pathLength="1" stroke="#fff4de" strokeWidth="3" />
-                  <g className="lease-hand">
-                    <path d="M0-134V-185" stroke="#fbf4e7" strokeWidth="1.5" />
-                    <circle cy="-161" r="10" fill="#ffebc8" opacity=".18" />
-                    <circle cy="-161" r="4" fill="#fffce9" />
-                  </g>
-                  <path className="lease-signal lease-issued" d="M-256-108h45l20 20h54" />
-                  <path className="lease-signal lease-revoked" d="M-116 115h-83l-19 19h-38" />
-                  <path className="lease-signal lease-recorded" d="M130 97h59l22 22h44" />
-                </g>
-              </svg>
-            </div>
-          </div>
+          <LeaseHero loggedIn={loggedIn} />
           <HeroCommandWorkbench />
           <AnimatedLeasePipeline />
 
