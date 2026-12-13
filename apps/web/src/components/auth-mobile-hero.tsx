@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { MinuteKey } from "@/components/minute-key";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type PointerEvent } from "react";
 import { AegisLogoMark } from "@/components/aegis-logos";
 
 // Sample grants for the illustration only; nothing here talks to the API.
@@ -12,6 +12,19 @@ const DEMO = [
   { role: "lease_b91e04", who: "clara@kestrel", scope: "Read & write", ttl: 16 },
 ];
 const CONFIRM_MS = 1600;
+
+// Move light across the illustration without rerendering the lease or observing the form.
+function followLight(event: PointerEvent<HTMLDivElement>) {
+  if (event.pointerType !== "mouse" || window.innerWidth < 1024) return;
+  const panel = event.currentTarget;
+  const bounds = panel.getBoundingClientRect();
+  const x = event.clientX - bounds.left;
+  panel.style.setProperty("--light-x", `${x}px`);
+  panel.style.setProperty("--light-y", `${event.clientY - bounds.top}px`);
+  // Sweep the clipped reflection across the key in its own SVG coordinates.
+  panel.style.setProperty("--glint-x", `${(x / bounds.width) * 120 - 20}px`);
+  panel.dataset.lit = "";
+}
 
 /** Keep a sample lease beside the form and a compact brand row on phones. */
 export function AuthPanel() {
@@ -46,7 +59,11 @@ export function AuthPanel() {
   const soon = left <= 5;
 
   return (
-    <div className="auth-panel flex flex-col px-5 pt-5 sm:px-10 lg:col-span-5 lg:justify-between lg:py-10">
+    <div
+      className="auth-panel flex flex-col px-5 pt-5 sm:px-10 lg:col-span-5 lg:justify-between lg:py-10"
+      onPointerMove={reduced ? undefined : followLight}
+      onPointerLeave={event => { delete event.currentTarget.dataset.lit; }}
+    >
 
       <Link href="/" className="relative inline-flex items-center gap-2.5">
         <span className="flex h-9 w-9 items-center justify-center rounded-md border border-white/15 bg-white/[0.04] backdrop-blur-sm">
