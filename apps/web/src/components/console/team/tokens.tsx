@@ -1,5 +1,7 @@
 "use client";
 
+import { EmptyMark } from "../empty-mark";
+
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Modal } from "@heroui/react";
@@ -52,7 +54,7 @@ export function CliTokensPanel({ now, onRevoke }: { now: number; onRevoke: (r: R
         ) : tokens.isError ? (
           <p role="alert" className="px-4 py-10 text-center text-console-ink-2">CLI tokens could not be loaded. <button type="button" className="text-[var(--al-accent)] underline" onClick={() => void tokens.refetch()}>Try again</button></p>
         ) : !list.length ? (
-          <p className="px-6 py-12 text-center text-console-ink-3">No CLI tokens yet. Create one to use <span className="font-console-mono text-xs">aegislease run</span> on your machine.</p>
+          <p className="px-6 py-9 text-center text-console-ink-3"><EmptyMark kind="tokens" />No CLI tokens yet. Create one to use <span className="font-console-mono text-xs">aegislease run</span> on your machine.</p>
         ) : (
           <div className="relative overflow-x-auto">
             <table className="w-full border-collapse text-[13px]" aria-label="CLI tokens">
@@ -204,7 +206,7 @@ export function ServiceTokensPanel({ now, onRevoke }: { now: number; onRevoke: (
         ) : tokens.isError ? (
           <p role="alert" className="px-4 py-10 text-center text-console-ink-2">Service tokens could not be loaded. <button type="button" className="text-[var(--al-accent)] underline" onClick={() => void tokens.refetch()}>Try again</button></p>
         ) : !list.length ? (
-          <p className="px-6 py-12 text-center text-console-ink-3">No live service tokens in this project.</p>
+          <p className="px-6 py-9 text-center text-console-ink-3"><EmptyMark kind="tokens" />No live service tokens in this project.</p>
         ) : (
           <div className="relative overflow-x-auto">
             <table className="w-full border-collapse text-[13px]" aria-label="Service tokens">
