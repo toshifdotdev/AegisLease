@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import { PointerLight } from "@/components/pointer-light";
 import { LeaseHero } from "@/components/lease-hero";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -305,6 +306,7 @@ export default function LandingPage() {
       <Navbar />
 
       <section className="lease-intro">
+        <PointerLight />
         <div className="mx-auto max-w-6xl px-5 sm:px-6">
           <LeaseHero loggedIn={loggedIn} />
           <HeroCommandWorkbench />

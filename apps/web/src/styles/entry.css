@@ -1,10 +1,10 @@
 .auth-page, .transfer-page {
   background: radial-gradient(ellipse at 50% -12%, #1a1a1d, transparent 65%), #030304;
 }
-.auth-page.grid { background: #030305; }
+.auth-page.grid { position: relative; isolation: isolate; overflow: clip; background: #030305; }
 .auth-panel {
   border-right: 1px solid #242426;
-  background: radial-gradient(ellipse at center, #1c1c1f 0%, transparent 70%), #070708;
+  background: radial-gradient(ellipse at 50% 42%, #222226, transparent 64%), linear-gradient(154deg, #111113, #060607 75%);
 }
 .auth-art {
   pointer-events: none;
@@ -12,27 +12,6 @@
   height: clamp(230px, 42vh, 370px);
 }
 @media (min-width: 1024px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  .auth-panel {
-    position: relative;
-    isolation: isolate;
-    overflow: clip;
-  }
-  .auth-panel::before {
-    content: "";
-    position: absolute;
-    z-index: -1;
-    pointer-events: none;
-    top: -290px;
-    left: -290px;
-    width: 580px;
-    height: 580px;
-    background:
-      radial-gradient(circle, #fff1d91c, transparent 90px),
-      radial-gradient(closest-side, #ffeac21a, #fff1d90a 48%, transparent);
-    transform: translate(var(--light-x, 0px), var(--light-y, 0px));
-    transition: opacity .35s ease, transform .12s ease-out;
-    opacity: 0;
-  }
   /* Keep the sweep wider than the cutout in the key. */
   .auth-art .reflection rect { x: -9px; width: 39px; }
   .auth-art .reflection {
@@ -40,7 +19,7 @@
     transition: opacity .3s ease, transform .14s ease-out;
     opacity: 0;
   }
-  .auth-panel[data-lit]::before, .auth-panel[data-lit] .reflection { opacity: 1; }
+  .auth-panel[data-lit] .reflection { opacity: 1; }
 }
 :is(.auth-page, .transfer-page) .specular-card {
   background: linear-gradient(160deg, #141416, #0a0a0c);

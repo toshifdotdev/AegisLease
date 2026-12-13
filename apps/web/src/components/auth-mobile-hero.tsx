@@ -14,13 +14,11 @@ const DEMO = [
 const CONFIRM_MS = 1600;
 
 // Move light across the illustration without rerendering the lease or observing the form.
-function followLight(event: PointerEvent<HTMLDivElement>) {
+function followReflection(event: PointerEvent<HTMLDivElement>) {
   if (event.pointerType !== "mouse" || window.innerWidth < 1024) return;
   const panel = event.currentTarget;
   const bounds = panel.getBoundingClientRect();
   const x = event.clientX - bounds.left;
-  panel.style.setProperty("--light-x", `${x}px`);
-  panel.style.setProperty("--light-y", `${event.clientY - bounds.top}px`);
   // Sweep the clipped reflection across the key in its own SVG coordinates.
   panel.style.setProperty("--glint-x", `${(x / bounds.width) * 120 - 20}px`);
   panel.dataset.lit = "";
@@ -61,7 +59,7 @@ export function AuthPanel() {
   return (
     <div
       className="auth-panel flex flex-col px-5 pt-5 sm:px-10 lg:col-span-5 lg:justify-between lg:py-10"
-      onPointerMove={reduced ? undefined : followLight}
+      onPointerMove={reduced ? undefined : followReflection}
       onPointerLeave={event => { delete event.currentTarget.dataset.lit; }}
     >
 

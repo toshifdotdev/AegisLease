@@ -5,6 +5,7 @@ import "@/styles/entry.css";
 import React, { useEffect, useState } from "react";
 import { localDestination, rememberAuthDestination } from "@/lib/auth-destination";
 import Link from "next/link";
+import { PointerLight } from "@/components/pointer-light";
 import { useRouter } from "next/navigation";
 import {
   ArrowRight,
@@ -172,6 +173,7 @@ export default function LoginPage() {
 
   return (
     <div className="auth-page grid min-h-screen bg-canvas lg:grid-cols-12">
+      <PointerLight />
       <AuthPanel />
       <div className="flex flex-col items-center justify-start px-4 pb-12 pt-4 sm:px-8 lg:col-span-7 lg:justify-center lg:py-12">
         <div className="w-full max-w-md">
