@@ -1,1 +1,1 @@
-AegisLease. Database access that expires. A key on a 15-minute lease dial.
+AegisLease. Secrets that evaporate when the clock hits zero. A key on a 15-minute lease dial.

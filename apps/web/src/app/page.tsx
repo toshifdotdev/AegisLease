@@ -310,7 +310,11 @@ export default function LandingPage() {
               <Link href="/security" className="lease-kicker">
                 <KeyRound size={15} aria-hidden /> Access security <ArrowRight size={13} aria-hidden />
               </Link>
-              <h1>Database access<br />that <em>expires.</em></h1>
+              <h1>
+                Secrets that <br />
+                <em>evaporate</em> when <br />
+                the clock hits zero.
+              </h1>
               <p className="max-w-[30rem] text-[15px] leading-relaxed text-[#bcbcbf] sm:text-[17px]">
                 Give people, CI jobs and AI agents temporary PostgreSQL credentials.
                 Set a time limit, revoke access early and keep a signed receipt.

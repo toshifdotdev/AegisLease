@@ -21,7 +21,7 @@
   color: #b7b7bc;
 }
 .lease-hero h1 {
-  font-size: clamp(2.5rem, 5vw, 4.35rem);
+  font-size: clamp(2.35rem, 4.8vw, 4rem);
   letter-spacing: -.054em;
   font-weight: 600;
   line-height: 1.08;
@@ -31,7 +31,7 @@
 .lease-hero em {
   font: italic 400 1.18em/.8 var(--font-display), serif;
   letter-spacing: -.015em;
-  margin-left: .035em;
+  margin-left: -.02em;
   color: #ededee;
 }
 .lease-start, .lease-try {
@@ -111,7 +111,7 @@
 @media (max-width: 760px) {
   .lease-intro { background: radial-gradient(ellipse 90% 22% at 50% 28%, #171719, transparent), #040405; }
   .lease-hero { grid-template-columns: 1fr; padding: 2.5rem 0 1rem; }
-  .lease-hero h1 { font-size: clamp(2.1rem, 10.8vw, 3.8rem); margin: .9rem 0 1.25rem; }
+  .lease-hero h1 { font-size: clamp(1.85rem, 10.2vw, 3.8rem); margin: .9rem 0 1.25rem; }
   .lease-instrument { width: min(100%, 420px); margin: 1rem auto 0; }
   .lease-start, .lease-try { padding: 0 1rem; }
   .lease-terminal button { font-size: 10.5px; padding: 7px 4px; }
