@@ -396,6 +396,11 @@ export async function issueDynamicPostgresLease(
       throw new HttpError(403, "CI/CD service tokens can only provision READ_ONLY database leases", "FORBIDDEN_SERVICE_TOKEN_SCOPE");
     }
     if (options?.bypassProdWriteRbac) return;
+    // Production data needs a working role or a reviewer's approval. Service tokens report
+    // as READER here, but a prod token is environment-locked and was minted by an admin.
+    if (input.environment === "prod" && membership.role === "READER" && principal.authType !== "SERVICE_TOKEN") {
+      throw new HttpError(403, "Readers can't open production databases directly. Submit an access request instead.", "INSUFFICIENT_ROLE");
+    }
     if (membership.role === "READER" && scope !== "READ_ONLY") {
       throw new HttpError(403, "READER role can only request READ_ONLY database leases", "INSUFFICIENT_ROLE");
     }
