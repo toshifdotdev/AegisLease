@@ -185,7 +185,7 @@ export function LiveSqlSandbox() {
   const sqlLines = sql.split("\n");
 
   return (
-    <div className="specular-card overflow-hidden rounded-2xl border border-white/11 bg-[#08080b]">
+    <div className="sql-bench overflow-hidden rounded-xl">
       {/* Studio IDE Titlebar */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/8 bg-white/2 px-5 py-3.5 font-mono text-[11px] tabular-nums">
         <div className="flex flex-wrap items-center gap-3">
@@ -252,7 +252,7 @@ export function LiveSqlSandbox() {
 
       <div className="grid lg:grid-cols-12">
         {/* Left 8 Cols: IDE SQL Workbench */}
-        <div className="space-y-4 border-b border-white/8 p-5 sm:p-6 lg:col-span-8 lg:border-b-0 lg:border-r">
+        <div className="min-w-0 space-y-4 border-b border-white/8 p-3 sm:p-6 lg:col-span-8 lg:border-b-0 lg:border-r">
           <div className="flex flex-wrap items-center justify-between gap-3">
             {!lease ? (
               <button
@@ -302,7 +302,7 @@ export function LiveSqlSandbox() {
                   <span
                     className={
                       p.tone === "allow"
-                        ? "font-bold text-white"
+                        ? "font-bold text-brand-teal"
                         : "font-bold text-rose-400"
                     }
                   >
@@ -334,7 +334,7 @@ export function LiveSqlSandbox() {
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/8 bg-white/2 px-4 py-2.5">
-              <div className="flex items-center gap-3 font-mono text-[11px] text-neutral-400">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] text-neutral-400">
                 <span>statement_timeout = 5s</span>
                 <span className="text-neutral-700">·</span>
                 <span>connection_limit = 3</span>
@@ -417,7 +417,7 @@ export function LiveSqlSandbox() {
         </div>
 
         {/* Right 4 Cols: Live Hash-Chained Audit Ledger */}
-        <div className="flex flex-col justify-between bg-black/30 p-5 sm:p-6 lg:col-span-4">
+        <div className="flex min-w-0 flex-col justify-between bg-black/30 p-4 sm:p-6 lg:col-span-4">
           <div>
             <div className="flex items-center justify-between">
               <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-neutral-400">

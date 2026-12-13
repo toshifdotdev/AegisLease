@@ -18,7 +18,8 @@ import { PLAN_PRICING, type PlanTier } from "@aegislease/shared";
 import { Navbar } from "@/components/navbar";
 import { SiteFooter } from "@/components/site-footer";
 import { LiveSqlSandbox } from "@/components/live-sql-sandbox";
-import { InteractiveHeroField, SpotlightCard } from "@/components/visual-effects";
+import "./landing.css";
+import { SpotlightCard } from "@/components/visual-effects";
 import { AnimatedPrice } from "@/components/motion-primitives";
 import { NoirArchitectureBento } from "@/components/noir-bento";
 import { getStoredSession } from "@/lib/api";
@@ -28,7 +29,7 @@ const HERO_COMMANDS = [
     id: "cli",
     label: "RAM-Only CLI",
     cmd: "npx aegislease run --project core --env prod --db -- npm start",
-    note: "Injects decrypted secrets and a fresh dynamic DATABASE_URL into child RAM, scrubs [REDACTED:AEGIS] stdout leaks, and revokes on Ctrl+C.",
+    note: "Start your app with secrets and a temporary DATABASE_URL in memory. Press Ctrl+C to revoke access.",
   },
   {
     id: "mcp",
@@ -46,32 +47,32 @@ const HERO_COMMANDS = [
     id: "burn",
     label: "One-Time Burn Link",
     cmd: "npx aegislease burn --ttl 15m --file ./prod-hotfix.env",
-    note: "Creates an unfurl-bot-safe link shredded via single-instruction Redis GETDEL on the first human click.",
+    note: "Share a file with a link that expires after 15 minutes or when the recipient opens it, whichever comes first.",
   },
 ] as const;
 
 const LIFECYCLE_STAGES = [
   {
     step: "01",
-    title: "Authenticated Request",
+    title: "Authenticate",
     detail: "CLI, CI service token, or MCP agent requests scoped access",
     icon: KeyRound,
   },
   {
     step: "02",
-    title: "Tenant Envelope Unwrap",
+    title: "Decrypt in memory",
     detail: "Per-org KEK unwraps 256-bit DEK strictly in volatile RAM",
     icon: Cpu,
   },
   {
     step: "03",
-    title: "Ephemeral Broker",
+    title: "Grant access",
     detail: "CREATE ROLE VALID UNTIL or Redis Lua request firewall",
     icon: Database,
   },
   {
     step: "04",
-    title: "Zero-Clock Drop",
+    title: "Revoke access",
     detail: "pg_terminate_backend(pid) plus SHA-256 audit block",
     icon: ShieldAlert,
   },
@@ -152,9 +153,9 @@ function HeroCommandWorkbench() {
   };
 
   return (
-    <div className="specular-card mx-auto mt-10 max-w-3xl overflow-hidden rounded-2xl border border-white/12 bg-[#060608]/95 text-left shadow-[0_24px_70px_rgba(0,0,0,0.88)] backdrop-blur-xl">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/8 bg-white/2 px-4 py-2.5">
-        <div className="flex flex-wrap items-center gap-1">
+    <div className="lease-terminal overflow-hidden rounded-xl text-left">
+      <div className="flex items-center justify-between gap-2 border-b border-white/10 bg-white/[.025] px-3 py-2.5 sm:px-4">
+        <div className="grid grid-cols-2 gap-1 sm:flex">
           {HERO_COMMANDS.map((tab) => {
             const isSelected = tab.id === activeId;
             return (
@@ -172,7 +173,7 @@ function HeroCommandWorkbench() {
                   <motion.span
                     layoutId="hero-cmd-pill"
                     transition={{ type: "spring", stiffness: 440, damping: 32 }}
-                    className="absolute inset-0 -z-10 rounded-lg bg-white"
+                    className="absolute inset-0 -z-10 rounded-lg bg-brand-teal"
                   />
                 )}
                 {tab.label}
@@ -200,9 +201,9 @@ function HeroCommandWorkbench() {
         </button>
       </div>
 
-      <div className="overflow-x-auto px-5 py-4 font-mono text-xs sm:text-[13px]">
-        <div className="flex items-center gap-3 whitespace-nowrap">
-          <span className="select-none text-neutral-500">$</span>
+      <div className="px-4 py-4 font-mono text-xs leading-6 sm:px-6 sm:text-sm">
+        <div className="flex items-start gap-3 [overflow-wrap:anywhere]">
+          <span className="select-none text-brand-teal">$</span>
           <AnimatePresence mode="wait" initial={false}>
             <motion.span
               key={active.id}
@@ -239,6 +240,7 @@ function AnimatedLeasePipeline() {
   const [activeStage, setActiveStage] = useState(0);
 
   useEffect(() => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const id = setInterval(() => {
       setActiveStage((s) => (s + 1) % LIFECYCLE_STAGES.length);
     }, 2200);
@@ -246,7 +248,7 @@ function AnimatedLeasePipeline() {
   }, []);
 
   return (
-    <div className="mx-auto mt-14 max-w-5xl">
+    <div className="mx-auto mt-10">
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {LIFECYCLE_STAGES.map((stage, idx) => {
           const isCurrent = activeStage === idx;
@@ -255,7 +257,7 @@ function AnimatedLeasePipeline() {
               key={stage.step}
               className={`relative overflow-hidden rounded-2xl border p-4 text-left transition-all duration-500 ${
                 isCurrent
-                  ? "border-white/35 bg-white/6 shadow-[0_0_30px_rgba(255,255,255,0.06)]"
+                  ? "border-brand-teal/40 bg-brand-teal/5 shadow-[0_0_30px_rgba(255,255,255,0.06)]"
                   : "border-white/8 bg-[#060608]/80"
               }`}
             >
@@ -297,90 +299,35 @@ export default function LandingPage() {
   }, []);
 
   return (
-    <div className="film-grain min-h-screen bg-canvas">
+    <div className="site-home min-h-screen bg-canvas">
       <Navbar />
 
-      {/* ====================================================================
-          HERO SECTION (Interactive Cursor-Reactive Lattice + Torch Field)
-         ==================================================================== */}
-      <section className="relative overflow-hidden border-b border-line">
-        <div className="architectural-grid pointer-events-none absolute inset-0" />
-        <InteractiveHeroField />
-
-        <div className="relative mx-auto max-w-5xl px-4 pb-20 pt-16 text-center sm:px-6 sm:pb-24 sm:pt-24">
-          <motion.div
-            initial={{ opacity: 0, y: 14 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
-          >
-            <Link
-              href="/security"
-              className="inline-flex items-center gap-2 rounded-md border border-white/12 bg-white/3 px-3 py-1 font-mono text-[11px] text-neutral-300 backdrop-blur-md transition hover:border-white/25 hover:text-white"
-            >
-              <span className="text-white">Zero-Trust Vault</span>
-              <span className="text-neutral-600">/</span>
-              <span>Dynamic PostgreSQL &amp; MCP Broker →</span>
-            </Link>
-
-            <h1 className="mx-auto mt-7 max-w-4xl bg-linear-to-b from-white via-white to-neutral-400 bg-clip-text text-4xl font-semibold tracking-[-0.035em] text-transparent sm:text-7xl sm:leading-[1.03]">
-              Secrets that{" "}
-              <span className="font-display-serif font-normal italic text-white">
-                evaporate
-              </span>{" "}
-              when the clock hits zero.
-            </h1>
-
-            <p className="mx-auto mt-6 max-w-2xl text-sm leading-relaxed text-neutral-400 sm:text-base sm:leading-6">
-              Replace static{" "}
-              <code className="rounded-sm bg-white/[0.07] px-1.5 py-0.5 font-mono text-xs text-neutral-200">
-                .env
-              </code>{" "}
-              files, standing root database passwords, and exposed upstream API
-              keys. AegisLease mints short-lived PostgreSQL roles, enforces
-              request quotas for AI agents in Redis Lua, and terminates compromised
-              sessions in milliseconds.
-            </p>
-
-            {/* Instant Primary + Direct Quick-Jump Actions */}
-            <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
-              <Link
-                href={loggedIn ? "/dashboard" : "/register"}
-                className="inline-flex items-center gap-2 rounded-xl bg-white px-6 py-3 text-xs font-semibold text-neutral-950 shadow-[0_0_28px_rgba(255,255,255,0.2)] transition hover:bg-neutral-200"
-              >
-                <span>
-                  {loggedIn ? "Open Security Console" : "Start Building Free"}
-                </span>
-                <ArrowRight className="h-3.5 w-3.5" />
+      <section className="lease-intro">
+        <div className="mx-auto max-w-6xl px-5 sm:px-6">
+          <div className="lease-hero">
+            <div className="relative z-10">
+              <Link href="/security" className="lease-kicker">
+                <KeyRound size={15} aria-hidden /> Access security <ArrowRight size={13} aria-hidden />
               </Link>
-              <a
-                href="#sandbox"
-                className="rounded-xl border border-white/20 bg-white/4 px-5 py-3 text-xs font-medium text-white backdrop-blur-md transition hover:border-white/35 hover:bg-white/9"
-              >
-                Live SQL Engine ↓
-              </a>
-              <Link
-                href="/pricing"
-                className="rounded-xl border border-white/12 bg-black/50 px-5 py-3 text-xs font-medium text-neutral-300 backdrop-blur-md transition hover:border-white/25 hover:text-white"
-              >
-                Pricing
-              </Link>
-              <Link
-                href="/docs"
-                className="rounded-xl border border-white/12 bg-black/50 px-5 py-3 text-xs font-medium text-neutral-300 backdrop-blur-md transition hover:border-white/25 hover:text-white"
-              >
-                Docs
-              </Link>
+              <h1>Database access<br />that <em>expires.</em></h1>
+              <p className="max-w-[30rem] text-[15px] leading-relaxed text-[#b0bdcc] sm:text-[17px]">
+                Give people, CI jobs and AI agents temporary PostgreSQL credentials.
+                Set a time limit, revoke access early and keep a signed receipt.
+              </p>
+              <div className="mt-7 flex flex-wrap items-center gap-3">
+                <Link href={loggedIn ? "/dashboard" : "/register"} className="lease-start">
+                  {loggedIn ? "Open console" : "Start free"} <ArrowRight size={16} aria-hidden />
+                </Link>
+                <a href="#sandbox" className="lease-try"><Terminal size={16} aria-hidden /> Try live SQL</a>
+              </div>
+              <div className="mt-5 flex gap-5 text-[13px] font-medium text-[#a4b9cf]">
+                <Link className="hover:text-white" href="/docs">Read the docs ↗</Link>
+                <Link className="hover:text-white" href="/pricing">See pricing ↗</Link>
+              </div>
             </div>
-          </motion.div>
-
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.6, delay: 0.1, ease: [0.22, 1, 0.36, 1] }}
-          >
-            <HeroCommandWorkbench />
-          </motion.div>
-
+            <div className="lease-instrument" aria-hidden="true" />
+          </div>
+          <HeroCommandWorkbench />
           <AnimatedLeasePipeline />
 
           {/* Measured Cloud Benchmark Telemetry Bar */}
@@ -421,15 +368,11 @@ export default function LandingPage() {
         <div className="mx-auto max-w-6xl px-4 sm:px-6">
           <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
             <div>
-              <div className="font-mono text-xs text-neutral-500">
-                01 / Interactive Testing Engine
+              <div className="font-mono text-xs text-brand-teal">
+                01 / Live sandbox
               </div>
               <h2 className="mt-2 text-2xl font-semibold tracking-tight text-white sm:text-4xl">
-                Prove it on a live{" "}
-                <span className="font-display-serif font-normal italic">
-                  PostgreSQL
-                </span>{" "}
-                database.
+                Try a 45-second PostgreSQL lease.
               </h2>
               <p className="mt-1.5 text-sm text-neutral-400">
                 Mint a real 45-second database role below. Run{" "}
@@ -459,8 +402,8 @@ export default function LandingPage() {
         <div className="mx-auto max-w-6xl px-4 sm:px-6">
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div className="max-w-2xl">
-              <div className="font-mono text-xs text-neutral-500">
-                02 / Core Subsystems
+              <div className="font-mono text-xs text-brand-teal">
+                02 / Access controls
               </div>
               <h2 className="mt-2 text-2xl font-semibold tracking-tight text-white sm:text-4xl">
                 Built for engineers, CI pipelines, and{" "}
@@ -469,9 +412,7 @@ export default function LandingPage() {
                 </span>
               </h2>
               <p className="mt-2 text-sm text-neutral-400">
-                Interact with every subsystem below: rotate per-tenant KEKs,
-                simulate AI proxy request quotas, and inspect MCP, canary
-                honey-traps, and Citadel SSO enforcement.
+                Explore key rotation, AI request limits, canary alerts and SSO in these interactive examples.
               </p>
             </div>
             <Link
@@ -499,14 +440,11 @@ export default function LandingPage() {
         <div className="mx-auto max-w-6xl px-4 sm:px-6">
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div className="max-w-2xl">
-              <div className="font-mono text-xs text-neutral-500">
-                03 / Integration Surfaces
+              <div className="font-mono text-xs text-brand-teal">
+                03 / Integrations
               </div>
               <h2 className="mt-2 text-2xl font-semibold tracking-tight text-white sm:text-4xl">
-                Three surfaces. Zero{" "}
-                <span className="font-display-serif font-normal italic">
-                  disk footprint.
-                </span>
+                From your terminal to production.
               </h2>
               <p className="mt-2 text-sm text-neutral-400">
                 One unified lease model across developer terminals, automated
@@ -566,14 +504,11 @@ export default function LandingPage() {
         <div className="mx-auto max-w-6xl px-4 sm:px-6">
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
-              <div className="font-mono text-xs text-neutral-500">
-                04 / Workspace Plans
+              <div className="font-mono text-xs text-brand-teal">
+                04 / Plans
               </div>
               <h2 className="mt-2 text-2xl font-semibold tracking-tight text-white sm:text-4xl">
-                Predictable workspace pricing. Zero{" "}
-                <span className="font-display-serif font-normal italic">
-                  per-seat tax.
-                </span>
+                One price per workspace.
               </h2>
             </div>
 
