@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import { MinuteKey } from "@/components/minute-key";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   Check,
@@ -331,6 +332,7 @@ export default function LandingPage() {
               </div>
             </div>
             <div className="lease-instrument" aria-hidden="true">
+              <MinuteKey />
               {/* Same origin and units as lease-dial.svg so the trace stays on its engraved track. */}
               <svg viewBox="0 0 560 458" fill="none" className="lease-trace">
                 <g transform="translate(280 218)">

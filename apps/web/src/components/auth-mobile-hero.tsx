@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { MinuteKey } from "@/components/minute-key";
 import { useEffect, useState } from "react";
 import { AegisLogoMark } from "@/components/aegis-logos";
 
@@ -55,7 +56,7 @@ export function AuthPanel() {
       </Link>
 
       <div className="mx-auto hidden w-full max-w-md lg:block">
-        <div className="auth-art" aria-hidden="true" />
+        <div className="auth-art" aria-hidden="true"><MinuteKey /></div>
         <p className="mb-3 font-mono text-[11px] uppercase tracking-[.12em] text-[#b3b3b6]">Example lease</p>
         <div className="rounded-xl border border-[#343438] bg-[#0c0c0e] p-4" role="img"
         aria-label="Illustration: a database login that counts down, ends on its own, and is confirmed revoked">
