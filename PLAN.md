@@ -60,38 +60,38 @@ Visible Google Chrome on the production build at `9e47953`. The local walkthroug
 
 ## Design decisions and review evidence
 
-- The final palette follows the original black and graphite theme. Light & Vapor centers the original headline over a translucent Minute Key. The engraved arc, moving light, reflection and rising particles make the time limit visible. The dial and background stay still for reduced motion. The production build includes no WebGL background or continuous cursor-rendering loop.
+- The final palette follows the original black and graphite theme. The desktop and tablet hero pairs the left-aligned headline with the silver Minute Key on the right. At 760 px and below the translucent key is centered behind the text. The key and its gold inset stay fixed. Only the lighting and dial details animate.
 - The command examples, SQL engine, integrations, pricing and copy actions remain. A local sandbox run returned four synthetic rows from the preset read-only query. I checked the launcher, mobile menu, footer, monthly and annual switch, invite and plan registration states, password recovery, OIDC challenge and recovery code entry. I used a synthetic callback fragment and mocked burn payloads for the one-time screens.
 - The 820 px console trades the search caption for room in the breadcrumb. The 390 px canary alert wraps the key. Proxy token header choices wrap, and a notification that intercepted Done on a phone now clears the credential footer. I repeated the Done click successfully at all three sizes. Table layouts, env colours, buttons by role and one-time copy warnings remain.
 - The local [comparison gallery](screenshots/design/index.html) includes 327 matched captures. Use the area and viewport menus, then open either image for the native resolution. Additional screenshots document transitions, loading, one-time states and dialogs. The large review captures are separate from the versioned visual regression fixtures.
 - Dialog review included the shared modal primitives and individual flows across leases, connectors, approval settings, tokens, agents, secrets, canaries, webhooks, retention, workspace and account lifecycle, image cropping and sign-in security. The console capture set includes 48 dialog examples each at desktop and phone widths, plus 15 at tablet width. The review link is a state of the existing access-requests route. Its copy and decision controls still use the caller's permissions.
 - The existing Minute Key favicon reads clearly from 16 to 64 px and stays unchanged. The new 1200 × 630 [social image](apps/web/src/app/opengraph-image.png) was rendered locally. Pass the existing `APP_BASE_URL` to the web build for the deployed site's absolute preview URL. Its development default is `http://localhost:3000`.
-- No library was added or removed. Inline SVG and CSS draw and move the key. Two local canvas layers draw the ribbons, stars and vapor. Existing Framer Motion, Lucide and HeroUI primitives cover transitions and controls. No budget, API, CSP, dependency manifest or form field changed. No proposed design requires a new backend field.
+- No library was added or removed. Inline SVG and CSS draw the stationary key and handle the light sweep. The text sampling and particle renderer were removed. Existing Framer Motion, Lucide and HeroUI primitives cover transitions and controls. No budget, API, CSP, dependency manifest or form field changed. No proposed design requires a new backend field.
 
 ## Final verification
 
-The approved homepage is **Light & Vapor**. “Secrets that evaporate when the clock hits zero.” remains real, selectable text. The browser samples the italic word once to place the rising flecks. A single six-second pass ends on a still frame. When reduced motion is enabled the sky is drawn once, with no text sampling or animation loop. The sign-in illustration keeps its solid finish.
+The [combined homepage](screenshots/design/homepage-review/combined-review.html) uses a fixed key on both layouts. “Secrets that evaporate when the clock hits zero.” stays selectable. The italic word has no particles, glow or animation. The desktop key aligns to the top of its grid cell. The phone key has a viewport-based anchor independent of text height.
 
-Sign-in and registration use a [cursor light](screenshots/design/auth-cursor-light.webm) over the desktop illustration. Below 1024 px, the [original mobile glow and grid](screenshots/design/auth-mobile-glow.webm) sit behind the brand row. The forms keep their position and the small key stays removed. The background uses CSS alone and stays still with reduced motion. I checked 320, 390, 820 and 1440 px in visible Chrome. The background update changes only the mobile login baseline, `public-login-mobile.png`.
+A [smooth pointer light](screenshots/design/pointer-light.webm) follows the mouse across the homepage intro and both sides of sign-in and registration. The authentication dial sits against smooth graphite shading. The repeated dots were removed from both the background and the pointer effect. Below 1024 px, the [original mobile glow and grid](screenshots/design/auth-mobile-glow.webm) sit behind the brand row. The forms keep their position and the small key stays removed. The background uses CSS alone and stays still with reduced motion. I checked 320, 390, 820 and 1440 px in visible Chrome. The mobile glow changed `public-login-mobile.png`.
 
-| Visible Chrome | Before | Light & Vapor | In motion | Recording |
+| Visible Chrome | Before | Combined homepage | In motion | Recording |
 | --- | --- | --- | --- | --- |
 | 1440 px | [Original](screenshots/design/before/home-1440.png) | [Homepage](screenshots/design/after/home-1440.png) | [Frame](screenshots/design/after/motion-1440.png) | [WebM](screenshots/design/lease-motion.webm) |
 | 820 px | [Original](screenshots/design/before/home-820.png) | [Homepage](screenshots/design/after/home-820.png) | [Frame](screenshots/design/after/motion-820.png) | [WebM](screenshots/design/lease-motion-820.webm) |
 | 390 px | [Original](screenshots/design/before/home-390.png) | [Homepage](screenshots/design/after/home-390.png) | [Frame](screenshots/design/after/motion-390.png) | [WebM](screenshots/design/lease-motion-390.webm) |
 
-At all three widths I checked for the key turn and visible particles, the resting frame, reduced motion, overflow, and the signed-in and signed-out primary links. I opened the launcher and navigation, changed to the MCP command, followed Try live SQL and entered the console from a synthetic session. Two reduced-motion captures of the settled hero matched at each width. The local [concept comparison](screenshots/design/centered/side-by-side.html) preserves the earlier split layout.
+At all three widths I checked the key and inset across initial load and refresh, reduced motion, overflow, and the signed-in and signed-out primary links. I opened the launcher and navigation, changed to the MCP command, followed Try live SQL and entered the console from a synthetic session. Two reduced-motion captures of the settled hero matched at each width. The local [concept comparison](screenshots/design/centered/side-by-side.html) preserves the earlier split layout.
 
 | Check | Result |
 | --- | --- |
 | Production build | Passed. All 35 static outputs generated. |
-| Bundle check | All routes passed without budget changes. Home uses 793,844 of 855,192 bytes, up 4,591 bytes from the split layout. |
+| Bundle check | All routes passed without budget changes. Home uses 793,228 of 855,192 bytes. |
 | Typecheck | Passed |
 | Contrast | All 72 WCAG AA text pairs passed |
-| Playwright | All 81 tests passed on the Light & Vapor build in 5.3 minutes. |
+| Playwright | All 81 tests passed on the combined homepage build. |
 | Chrome review | 327 before/after pairs and 95 additional after captures. The gallery was opened and tested at desktop, tablet and phone sizes. |
 
-I ran `npx playwright test` in `apps/web` with one worker. I used `--update-snapshots` for the redesigned page tests only. For Light & Vapor I refreshed only `public-home.png` to capture the approved centered layout and its reduced-motion artwork. The changed baselines under `apps/web/tests/visual/__screenshots__` are
+I ran `npx playwright test` in `apps/web` with one worker. I used `--update-snapshots` for the redesigned page tests only. I refreshed `public-home.png`, `public-login.png` and `public-register.png` for the new hero, artwork and smooth lighting. The changed baselines under `apps/web/tests/visual/__screenshots__` are
 
 - `public-home.png`
 - `public-login.png`
