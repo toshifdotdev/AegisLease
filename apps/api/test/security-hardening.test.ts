@@ -218,3 +218,42 @@ describe("concurrent writes", () => {
     expect(await prisma.auditLog.count({ where: { organizationId, actor: { in: ["holder", "appender"] } } })).toBe(2);
   });
 });
+
+describe("review and production access rules", () => {
+  const ask = (auth: Record<string, string>, projectId: string, environment: string) =>
+    request(app).post("/api/access-requests").set(auth).send({
+      projectId, environment, leaseType: "STATIC_ENV_BUNDLE", scope: "READ_ONLY", requestedTtlSeconds: 300,
+      reason: "Exercise the review rules",
+    });
+
+  it("keeps readers out of production databases unless a reviewer approves", async () => {
+    const owner = await person();
+    const reader = await person();
+    const { organizationId } = owner;
+    await request(app).post(`/api/orgs/${organizationId}/members`).set(owner.auth).send({ email: reader.email, role: "READER" }).expect(201);
+    const projectId = (await request(app).post("/api/projects").set(owner.auth).send({ organizationId, name: "Readers" }).expect(201)).body.id;
+
+    const direct = await request(app).post("/api/leases").set(reader.auth)
+      .send({ projectId, environment: "prod", scope: "READ_ONLY", ttlSeconds: 60 }).expect(403);
+    expect(direct.body.error).toBe("INSUFFICIENT_ROLE");
+    await ask(reader.auth, projectId, "prod").expect(201);
+  });
+
+  it("lets an owner approve their own request only when nobody else can", async () => {
+    const owner = await person();
+    const { organizationId } = owner;
+    const projectId = (await request(app).post("/api/projects").set(owner.auth).send({ organizationId, name: "Solo" }).expect(201)).body.id;
+    const review = (id: string) => request(app).post(`/api/access-requests/${id}/review`).set(owner.auth).send({ decision: "APPROVED" });
+
+    const alone = (await ask(owner.auth, projectId, "dev").expect(201)).body.id as string;
+    await review(alone).expect(200);
+    const audit = await prisma.auditLog.findFirstOrThrow({ where: { organizationId, action: "ACCESS_REQUEST_APPROVED", targetId: alone } });
+    expect(audit.metadata).toMatchObject({ selfApproved: true });
+
+    const admin = await person();
+    await request(app).post(`/api/orgs/${organizationId}/members`).set(owner.auth).send({ email: admin.email, role: "ADMIN" }).expect(201);
+    const withAdmin = (await ask(owner.auth, projectId, "dev").expect(201)).body.id as string;
+    expect((await review(withAdmin).expect(403)).body.error).toBe("SELF_APPROVAL_FORBIDDEN");
+    await request(app).post(`/api/access-requests/${withAdmin}/review`).set(admin.auth).send({ decision: "APPROVED" }).expect(200);
+  });
+});
