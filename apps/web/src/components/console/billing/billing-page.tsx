@@ -4,7 +4,7 @@ import { Fragment, useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@heroui/react";
 import { ExternalLink, TriangleAlert } from "lucide-react";
-import type { BillingInterval, PaidPlanTier, PlanQuota, PlanTier } from "@aegislease/shared";
+import { REFUND_GUARANTEE_DAYS, type BillingInterval, type PaidPlanTier, type PlanQuota, type PlanTier } from "@aegislease/shared";
 import { apiFetch } from "@/lib/api";
 import type { BillingSummary } from "@/components/dashboard/types";
 import { useConsole } from "../console-context";
@@ -106,6 +106,9 @@ export function BillingPage() {
                 : !s.dodoConfigured ? "Payments aren't set up on this server, so plans can't be bought here. Whoever runs it can add a Dodo Payments key."
                   : subscribed ? "To switch plans or cancel, use Manage billing. Starting a new checkout would add a second subscription, so it's turned off while this one is active."
                     : "Checkout opens Dodo Payments, which handles payment, tax and invoices. You come back here afterwards."}
+            </p>
+            <p className="mt-1 text-xs text-console-ink-3">
+              Your first payment has a {REFUND_GUARANTEE_DAYS}-day money-back guarantee. <a href="/refund" className="underline hover:text-console-ink">Refund policy</a>
             </p>
           </section>
         </>

@@ -10,6 +10,7 @@ import { SiteFooter } from "@/components/site-footer";
 import { SpotlightCard } from "@/components/visual-effects";
 import { AnimatedPrice } from "@/components/motion-primitives";
 import { getStoredSession } from "@/lib/api";
+import { LEGAL } from "@/lib/legal";
 
 const ORDER: PlanTier[] = ["SPARK", "WARD", "SHIELD", "CITADEL"];
 const UNLIMITED = 1000;
@@ -141,6 +142,10 @@ const FAQS = [
     a: "No. Each workspace has its own plan, its own encryption key and its own audit log, and its limits count across all of its projects. Most teams need one workspace with several projects. Each person can own one free workspace; further workspaces need a paid plan.",
   },
   {
+    q: "Can we get a refund?",
+    a: `Yes. Your first payment comes with a ${LEGAL.refundDays}-day money-back guarantee, once per customer: we cancel the subscription, the workspace moves to Spark and nothing is deleted. After that you can cancel at any time and keep the plan until the end of the period you paid for. The refund policy has the details.`,
+  },
+  {
     q: "What happens if we move to a lower plan?",
     a: "Nothing is deleted. Anything over the new limits keeps working, but you can't add more until you're back under them. Webhooks stop sending and scheduled drills stop running until you upgrade again. Canary keys keep watching, approval policies keep applying until an owner clears them, and your audit history keeps its current retention.",
   },
@@ -167,7 +172,9 @@ function WorkspaceEstimate({ annual }: { annual: boolean }) {
         <p className="mt-1 text-sm text-neutral-300">
           {annual ? `$${monthly * 12} billed annually` : "Billed monthly"} · up to {PLAN_QUOTAS[tier].maxSeats.toLocaleString("en-US")} seats.
         </p>
-        <p className="mt-1 text-sm text-neutral-400">{teamSize >= PLAN_QUOTAS.CITADEL.maxSeats ? "More than 50 people? Ask us about more Citadel seats." : "Estimate based on seats. Check project, target and secret limits below."}</p>
+        <p className="mt-1 text-sm text-neutral-400">{teamSize >= PLAN_QUOTAS.CITADEL.maxSeats
+            ? <>More than 50 people? <a href={`mailto:${LEGAL.supportEmail}?subject=Citadel%20seats`} className="underline hover:text-white">Ask us about more Citadel seats</a>.</>
+            : "Estimate based on seats. Check project, target and secret limits below."}</p>
       </div>
     </div>
   );

@@ -1,6 +1,7 @@
 import React from "react";
 import Link from "next/link";
 import { AegisLogoMark } from "@/components/aegis-logos";
+import { LEGAL } from "@/lib/legal";
 
 export function SiteFooter() {
   return (
@@ -88,6 +89,21 @@ export function SiteFooter() {
                 </Link>
               </li>
               <li>
+                <Link href="/refund" className="transition hover:text-white">
+                  Refunds &amp; Cancellation
+                </Link>
+              </li>
+              <li>
+                <Link href="/subprocessors" className="transition hover:text-white">
+                  Subprocessors
+                </Link>
+              </li>
+              <li>
+                <Link href="/contact" className="transition hover:text-white">
+                  Contact
+                </Link>
+              </li>
+              <li>
                 <Link
                   href="/security#audit"
                   className="transition hover:text-white"
@@ -100,7 +116,7 @@ export function SiteFooter() {
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-4 border-t border-white/[0.07] pt-6 font-mono text-[11px] text-[#ababae]">
-          <span>© {new Date().getFullYear()} AegisLease. All rights reserved.</span>
+          <span>© {new Date().getFullYear()} {LEGAL.ownerName}, trading as AegisLease · <a href={`mailto:${LEGAL.supportEmail}`} className="transition hover:text-neutral-300">{LEGAL.supportEmail}</a></span>
           <div className="flex items-center gap-4">
             <Link href="/docs#openapi" className="transition hover:text-neutral-300">
               OpenAPI 3.1
