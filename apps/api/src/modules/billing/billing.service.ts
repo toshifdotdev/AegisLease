@@ -11,6 +11,7 @@ import { env } from "../../config/env";
 import { prisma } from "../../config/prisma";
 import { HttpError } from "../../utils/http-error";
 import { recordAuditEvent } from "../audit/audit.service";
+import { applyRefundOrDisputeWebhook } from "./refund.service";
 import {
   assertOrgRole,
   type AuthenticatedPrincipal,
@@ -24,7 +25,7 @@ interface BillingRuntimeConfig {
   products: Record<PaidPlanTier, Record<BillingInterval, string>>;
 }
 
-function readBillingConfig(): BillingRuntimeConfig {
+export function readBillingConfig(): BillingRuntimeConfig {
   const rawEnv = process.env.DODO_PAYMENTS_ENVIRONMENT ?? env.DODO_PAYMENTS_ENVIRONMENT;
   return {
     apiKey: (process.env.DODO_PAYMENTS_API_KEY ?? env.DODO_PAYMENTS_API_KEY).trim(),
@@ -62,7 +63,7 @@ function readBillingConfig(): BillingRuntimeConfig {
   };
 }
 
-function createDodoClient(cfg: BillingRuntimeConfig): DodoPayments {
+export function createDodoClient(cfg: BillingRuntimeConfig): DodoPayments {
   return new DodoPayments({
     bearerToken: cfg.apiKey || "unconfigured",
     webhookKey: cfg.webhookKey || null,
@@ -322,6 +323,11 @@ export async function processDodoWebhook(
 
     if (claim.count === 0) {
       return { received: true, duplicate: true, eventType: event.type };
+    }
+
+    // Refunds and disputes carry no subscription, so they don't touch the plan.
+    if (event.type.startsWith("refund.") || event.type.startsWith("dispute.")) {
+      return applyRefundOrDisputeWebhook(tx, event.type, data, customerId, webhookId);
     }
 
     // Locate target workspace via metadata.organization_id, subscriptionId, or customerId

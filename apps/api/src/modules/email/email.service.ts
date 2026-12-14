@@ -175,3 +175,41 @@ export function sendOrgInviteEmail(
     html,
   });
 }
+
+/** Tells a workspace owner that a refund was asked for, and the subscription ended if it was. */
+export function sendRefundRequestedEmail(
+  to: string,
+  orgName: string,
+  amountLabel: string,
+  subscriptionCancelled: boolean
+): void {
+  const { text, html } = layout({
+    title: "Your AegisLease refund",
+    paragraphs: [
+      subscriptionCancelled
+        ? `We have cancelled the subscription for the "${orgName}" workspace and asked for a refund of ${amountLabel}. The workspace is now on the free Spark plan, and nothing in it was deleted.`
+        : `We have asked for a refund of ${amountLabel} for the "${orgName}" workspace. Your subscription continues as before.`,
+      "Dodo Payments, who processed your payment, sends you a receipt as soon as the refund is made. The money then takes 5 to 10 business days to reach your card or bank.",
+      "If you have a question, reply to this email or write to the support address on our contact page.",
+    ],
+    ctaLabel: "Open billing",
+    ctaUrl: `${env.APP_BASE_URL}/dashboard/billing`,
+  });
+  void deliverEmail({ to, subject: "Your AegisLease refund", text, html });
+}
+
+/** Billing problems that need a person: delayed or expired refunds and card disputes. */
+export function sendBillingOperatorEmail(subject: string, lines: string[]): void {
+  const to = env.AEGIS_OPERATOR_EMAIL.trim();
+  if (!to) {
+    console.warn(`[AegisLease Billing] ${subject} (set AEGIS_OPERATOR_EMAIL to be emailed)\n${lines.join("\n")}`);
+    return;
+  }
+  const { text, html } = layout({
+    title: subject,
+    paragraphs: lines,
+    ctaLabel: "Open Dodo Payments",
+    ctaUrl: "https://app.dodopayments.com/",
+  });
+  void deliverEmail({ to, subject: `[AegisLease billing] ${subject}`, text, html });
+}

@@ -38,6 +38,7 @@ export const CATEGORY: Record<AuditAction, AuditCategory> = {
   SCIM_TOKEN_CREATED: "people", SCIM_TOKEN_REVOKED: "people", SCIM_USER_PROVISIONED: "people", SCIM_USER_UPDATED: "people",
   SCIM_USER_DEACTIVATED: "people",
   PROJECT_CREATED: "workspace", PROJECT_RENAMED: "workspace", PROJECT_DELETED: "workspace", BILLING_SUBSCRIPTION_UPDATED: "workspace",
+  BILLING_REFUND_UPDATED: "workspace", BILLING_DISPUTE_UPDATED: "workspace",
   ACCOUNT_DELETED: "people", ACCOUNT_DATA_EXPORTED: "people", ORG_DELETED: "workspace", ORG_UPDATED: "workspace", ORG_LOGO_UPDATED: "workspace", ORG_LOGO_REMOVED: "workspace",
   REVOCATION_RECEIPT_ISSUED: "access", LEASE_REVOCATION_STALLED: "access",
   REVOCATION_DRILL_PASSED: "access", REVOCATION_DRILL_FAILED: "access", REVOCATION_DRILL_SETTINGS_UPDATED: "access",
@@ -158,6 +159,13 @@ export function describe(e: Pick<AuditEntry, "action" | "metadata" | "targetId">
       return m.previousTier && m.newTier && m.previousTier !== m.newTier
         ? `Plan changed from ${String(m.previousTier).toLowerCase()} to ${String(m.newTier).toLowerCase()}`
         : `Subscription updated${str(m.subscriptionStatus) ? ` (${m.subscriptionStatus})` : ""}`;
+    case "BILLING_REFUND_UPDATED": {
+      const amount = typeof m.amount === "number" ? ` of ${(m.amount / 100).toFixed(2)} ${str(m.currency) ?? ""}`.trimEnd() : "";
+      const what = { requested: "Asked for a refund", pending: "Refund accepted by the payment provider", succeeded: "Refunded",
+        retrying: "Refund delayed, retrying", expired: "Refund window closed before the refund went through" }[String(m.status)] ?? "Refund updated";
+      return `${what}${amount}`;
+    }
+    case "BILLING_DISPUTE_UPDATED": return `Card dispute ${String(m.status ?? "updated").replace(/^dispute_/, "").replace(/_/g, " ")}`;
     default: return e.action.toLowerCase().replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
   }
 }

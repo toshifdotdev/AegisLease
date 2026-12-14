@@ -34,6 +34,7 @@ async function bootstrap() {
     { performWebhookDelivery },
     { leaseReaperQueue, startLeaseReaperRuntime, startWebhookDeliveryRuntime },
     { closeAuditStreams },
+    { retryDueRefunds },
   ] = await Promise.all([
     import("./app"),
     import("./config/env"),
@@ -44,12 +45,15 @@ async function bootstrap() {
     import("./modules/webhooks/webhook.service"),
     import("./modules/reaper/reaper.queue"),
     import("./modules/audit/audit-stream"),
+    import("./modules/billing/refund.service"),
   ]);
 
   const app = createApp();
   const reaper = startLeaseReaperRuntime(reapOrRevokeLease, undefined, async () => {
     await alertStalledRevocations();
     await runDueRevocationDrills();
+    // Refunds Dodo refused (often for balance) are retried until its 30-day window closes.
+    await retryDueRefunds().catch(() => console.error("Refund retry sweep failed; will retry"));
   });
   const webhookRunner = startWebhookDeliveryRuntime(performWebhookDelivery);
 

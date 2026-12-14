@@ -143,6 +143,8 @@ enum AuditAction {
   MEMBER_LEFT
   PROJECT_RENAMED
   PROJECT_DELETED
+  BILLING_REFUND_UPDATED
+  BILLING_DISPUTE_UPDATED
 }
 
 model User {
@@ -238,6 +240,7 @@ model Organization {
   canaries       CanaryToken[]
   auditLogs      AuditLog[]
   revocationReceipts RevocationReceipt[]
+  refunds        BillingRefund[]
 }
 
 model OrgMember {
@@ -720,6 +723,53 @@ model AuditLog {
   @@index([projectId, sequence])
   // Finds a lease's latest entry of one kind without scanning the org's whole log.
   @@index([targetId, action, sequence])
+}
+
+enum BillingRefundStatus {
+  /// Recorded, not yet sent to Dodo.
+  REQUESTED
+  /// Dodo refused it (often a balance too low to cover it); retried until the deadline.
+  RETRYING
+  /// Dodo accepted it and is processing it.
+  PENDING
+  SUCCEEDED
+  /// Dodo's refund window closed before it went through. Needs a person.
+  EXPIRED
+}
+
+/// One refund of one Dodo payment. Refunds are retried here because Dodo pays them
+/// from the merchant balance and refuses them while the balance is too low.
+model BillingRefund {
+  id             String              @id @default(uuid())
+  /// Kept as null after the workspace is deleted, so the record outlives it.
+  organizationId String?
+  /// The workspace owners at the time, for "once per customer" after a deletion.
+  ownerUserIds   String[]
+  dodoCustomerId String?
+  dodoPaymentId  String              @unique
+  dodoRefundId   String?             @unique
+  /// Smallest currency unit, as Dodo reports the payment.
+  amount         Int
+  currency       String
+  /// Refunded under the money-back guarantee, which applies once per customer.
+  guarantee      Boolean
+  reason         String
+  status         BillingRefundStatus @default(REQUESTED)
+  attempts       Int                 @default(0)
+  lastError      String?
+  nextAttemptAt  DateTime?
+  /// Dodo refuses refunds after this, 30 days from the payment.
+  deadlineAt     DateTime
+  escalatedAt    DateTime?
+  requestedBy    String
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+
+  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+
+  @@index([status, nextAttemptAt])
+  @@index([organizationId])
+  @@index([dodoCustomerId])
 }
 
 model BillingWebhookEvent {
