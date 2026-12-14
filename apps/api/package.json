@@ -10,7 +10,8 @@
     "test:watch": "vitest",
     "db:validate": "prisma validate",
     "db:generate": "prisma generate",
-    "db:migrate": "prisma migrate dev"
+    "db:migrate": "prisma migrate dev",
+    "refund": "tsx src/modules/billing/refund-cli.ts"
   },
   "dependencies": {
     "@aegislease/connector": "*",

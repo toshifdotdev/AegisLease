@@ -26,14 +26,14 @@ The steps to take AegisLease from this repository to a live, paying service, in 
 
 ## 1. Domain and business email (You)
 
-- [ ] Buy the domain. Turn on auto-renew, registrar lock and 2FA at the registrar. If the domain lapses, every account tied to its email can be lost.
+- [ ] Buy the domain (`aegislease.com`, the address the site, legal pages and `security.txt` already use). Turn on auto-renew, registrar lock and 2FA at the registrar. If the domain lapses, every account tied to its email can be lost.
 - [ ] Set up a mailbox on the domain (Google Workspace or Zoho Mail).
 - [ ] Create these aliases on that mailbox, so each service has its own address and can be handed to someone later:
   - `accounts@` for GitHub, Docker or package registries, Resend and Dodo
   - `aws@` for the AWS account root user (AWS needs a unique email per account)
-  - `security@` for security reports and the `EMAIL_FROM` sender
-  - `support@` for customers
-  - `billing@` for invoices
+  - `security@` for security reports (published in `/.well-known/security.txt`)
+  - `support@` for customers, refunds and the Grievance Officer, and the `EMAIL_FROM` sender (`AegisLease <support@aegislease.com>`)
+  - `billing@` for invoices and `AEGIS_OPERATOR_EMAIL`, which receives refund delays and card disputes
 - [ ] On every account below, use the business address as the main email and add your personal Gmail as the recovery email. Turn on 2FA everywhere.
 
 ## 2. GitHub organization and the connector image
@@ -114,7 +114,7 @@ Set `NEXT_PUBLIC_API_URL=https://api.<your-domain>` on the API and at web build 
 
 ## 8. Dodo Payments (merchant of record)
 
-- [ ] **You:** complete Dodo's business verification with the company details and `billing@<your-domain>`.
+- [ ] **You:** complete Dodo's verification as an Individual (sole proprietor) with `billing@<your-domain>`. Submit it only after the site is live: Dodo checks that pricing, Terms, Privacy, the refund policy (`/refund`) and a contact route (`/contact`) are reachable without an account, and that the site matches the form.
 - [ ] **Use Dodo test mode in staging:**
   - `DODO_PAYMENTS_ENVIRONMENT=test_mode`
   - `DODO_PAYMENTS_API_KEY=<test-api-key>`
@@ -127,14 +127,18 @@ Set `NEXT_PUBLIC_API_URL=https://api.<your-domain>` on the API and at web build 
   6. **Citadel Annual:** `$2,388.00 / year` -> `DODO_PRODUCT_CITADEL_ANNUAL=pdt_...`
 - [ ] **Register the signed webhook endpoint:**
   - URL: `https://api.<your-domain>/api/webhooks/dodo`
-  - Events: `subscription.active`, `subscription.renewed`, `subscription.on_hold`, `subscription.cancelled`, `subscription.failed`, `subscription.expired`, `subscription.plan_changed`
+  - Events: `subscription.active`, `subscription.renewed`, `subscription.on_hold`, `subscription.cancelled`, `subscription.failed`, `subscription.expired`, `subscription.plan_changed`, `dunning.recovered`, `refund.succeeded`, `refund.failed`, and every `dispute.*` event
   - Copy the signing secret (`whsec_...`) into `DODO_PAYMENTS_WEBHOOK_KEY`.
+- [ ] Set `AEGIS_OPERATOR_EMAIL=billing@<your-domain>`. Rehearse one guarantee refund in test mode with the refund command ([BILLING_OPERATIONS.md](BILLING_OPERATIONS.md)).
+- [ ] Once payouts start, keep enough Dodo balance to cover the largest refund (2,388 USD), for example with a higher payout threshold. Dodo refuses refunds the balance can't cover.
 - [ ] Repeat the products and webhook in live mode for production.
 
 ## 9. Legal and company details (You)
 
-- [ ] Put the company's legal name, address and contact emails into `/privacy` and `/terms`, and have them reviewed.
-- [ ] Publish `security@<your-domain>` for vulnerability reports and `support@<your-domain>` for customers.
+- [x] Terms, Privacy, Refund and Cancellation, Subprocessors and Contact (with the Grievance Officer) pages, filled from `apps/web/src/lib/legal.ts`.
+- [ ] Update `effectiveDate` in `apps/web/src/lib/legal.ts` to the launch date, and the entity there if the business is incorporated.
+- [ ] Keep RDS automated backups at 35 days or less: the privacy policy says deleted data leaves backups within 35 days.
+- [ ] Before adding a new provider, update `/subprocessors` and email workspace owners 30 days ahead, as the page promises.
 
 ## 10. Developer package rehearsal
 

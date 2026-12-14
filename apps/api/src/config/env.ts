@@ -80,6 +80,8 @@ const EnvSchema = z.object({
   DODO_PRODUCT_SHIELD_ANNUAL: z.string().default(""),
   DODO_PRODUCT_CITADEL_MONTHLY: z.string().default(""),
   DODO_PRODUCT_CITADEL_ANNUAL: z.string().default(""),
+  // Where refund delays, expired refunds and card disputes are reported (billing@ in production).
+  AEGIS_OPERATOR_EMAIL: z.string().default(""),
 });
 
 export const env = EnvSchema.parse(process.env);

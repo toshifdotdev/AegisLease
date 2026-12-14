@@ -167,6 +167,9 @@ export const PLAN_PRICING: Record<PlanTier, PlanPricing> = {
   },
 };
 
+/** Money back on a customer's first payment within this many days, once per customer. */
+export const REFUND_GUARANTEE_DAYS = 7;
+
 export const CreateBillingCheckoutSchema = z.object({
   tier: PaidPlanTierSchema,
   interval: BillingIntervalSchema.default("monthly"),
@@ -306,6 +309,8 @@ export const AuditActionSchema = z.enum([
   "REVOCATION_DRILL_PASSED",
   "REVOCATION_DRILL_FAILED",
   "REVOCATION_DRILL_SETTINGS_UPDATED",
+  "BILLING_REFUND_UPDATED",
+  "BILLING_DISPUTE_UPDATED",
 ]);
 export type AuditAction = z.infer<typeof AuditActionSchema>;
 
